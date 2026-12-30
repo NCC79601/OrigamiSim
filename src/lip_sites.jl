@@ -19,6 +19,21 @@ function _lip_ends(panels, tip, root, w, h)
     return ends
 end
 
+# The pinch rises along the table normal, independently of the camera.
+# At overlapping tips, a ray on the boundary itself can miss a covering
+# layer by a fraction of a millimetre. Test the inside of each leaf.
+function _open_above(m, site, side)
+    uv=(site.at+site.root+side)/3
+    x=m.positions
+    p=_pin_sample(m.rest_uv, x, _hit_face(m, uv), uv)
+    for tri in m.triangles
+        w=_bond_project(x, tri, p, LIP_UP)
+        (isnothing(w) || minimum(w)<-1e-8) && continue
+        _bond_interp(x, tri, w)[3]>p[3]+1e-7 && return false
+    end
+    return true
+end
+
 function lip_sites(b)
     sites=LipSite[]
     !isnothing(b.hand) && return [b.hand.site]
@@ -48,6 +63,7 @@ function lip_sites(b)
             # brace against. Retain an ordinary grab for that case.
             site=LipSite(at, root, side, other)
             any(t->!_wedge(site, sum(i->m.rest_uv[i], t)/3), m.triangles) || continue
+            (_open_above(m, site, side) || _open_above(m, site, other)) || continue
             push!(sites, site)
         end
     end

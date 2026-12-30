@@ -84,7 +84,9 @@ folded run, supports the paper outside that region and distributes
 springs along the rim. As the fingers separate, temporary torque
 relaxes the existing hinge. Angular subdivision at the junction adds
 elastic hinges. It can influence where a bend localizes. No operation
-sets a target outline. A grip can fail if the rim is pinned, the edges
+sets a target outline. The grip checks the space above each leaf. A
+layer hidden under another fold has to be uncovered before it can
+rise. A grip can fail if the rim is pinned, the edges
 are offset, a bond crosses the opening or the paper buckles under load.
 Use **Pull** for a freely directed single-point drag.
 

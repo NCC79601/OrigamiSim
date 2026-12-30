@@ -49,6 +49,11 @@ function move_lips(b, op, motion)
     else
         op.progress>lift && spread==0 || throw(ArgumentError("Continue lifting or let go."))
         _lift!(m, b, hand, op.progress, motion)
+        # The fingers use springs. Their full travel can leave a caught
+        # tip on the table, in which case opening the grip is unsafe.
+        if op.progress==1 && _lip_at(m, s.at)[3]-hand.origin[3]<hand.radius/2
+            throw(ArgumentError("Another layer is holding the tip down. Lift the covering flap first."))
+        end
         lift=op.progress
     end
     return _held_result(

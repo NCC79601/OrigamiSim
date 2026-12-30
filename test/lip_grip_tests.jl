@@ -25,6 +25,16 @@
     tips=O.lip_sites(initial)
     @test isempty(O.lip_sites(h.states[2]))
     @test length(tips)==2
+    # Unpinning exposes extra coincident material edges to the picker.
+    # Only the outer leaves have room to travel towards the fingers.
+    loose=O.advance(initial, O.Unpin())
+    @test isempty(loose.anchors)
+    @test O.lip_sites(loose)==tips
+    @test_throws ArgumentError O.advance(loose, O.LipGrip(V(0, 0), 1.0, false))
+    for tip in tips
+        up=O.advance(loose, O.LipGrip(tip.at, 1.0, false))
+        @test O._lip_at(up.mesh, tip.at)[3]>0.08
+    end
     @test isempty(initial.scores)
     wire(x) = JSON.parse(JSON.json(x))
     growth=O.RefineMesh(V[])
