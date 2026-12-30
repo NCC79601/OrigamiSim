@@ -1,9 +1,35 @@
-# Single folds
+# Flexible paper and single folds
 
 Run `make setup` once at the repository root, then `make demo` and open
 [the local studio](http://127.0.0.1:8765). The studio supports a single
 straight crease on an A4 sheet. Adding a new line replaces the active crease.
 Undo restores the previous one.
+
+## Pull on the paper
+
+In **Bend** mode, drag a point on either panel up or down. Press **M** to show
+the simulation mesh. The ray hit becomes a material point, and a spring pulls
+the nearest vertex towards the requested position. Vertices within 75 mm of
+the most distant material corner are temporarily fixed to suppress rigid drift.
+The other vertices respond through constant-strain triangles and bending
+hinges [Grinspun2003](@cite). The current interactive preset uses a 0.20 mm
+mechanical thickness, an 8 N/m grab spring and 10 s⁻¹ damping. These are
+provisional settings without a physical paper calibration.
+
+Each grab sample advances XPBD [Macklin2016](@cite) by 1/60 s. Blank A4 and
+the example use 24 substeps. The coarse panels are split into 5 to 12
+segments per edge, sharing the hinge chain. For smaller triangle counts
+the preset spends up to 96 substeps on strain resolution. Meshes with
+altitudes under 5 mm are excluded from dynamic interaction. The guard
+against severe edge distortion cannot enforce exact inextensibility.
+
+Let go to remove the grip. The studio runs 60 unloaded steps, two per
+display update, then restores the known zero-load solution. This temporary
+experiment leaves history unchanged. For a replayable grip, select **Hold**
+before dragging. The history stores the picked UV and ordered displacement
+targets in meters, one per solver frame. Undo or open the saved file to
+reconstruct the frozen motion state, including velocities. **Release** adds
+a history step after unloading. Holding does not create plastic curvature.
 
 ## Try a diagonal fold
 
@@ -37,11 +63,11 @@ For example, the following document stores the line in meters and a
 
 Changing the cursor to 1 restores the unfolded crease and leaves the second
 operation available for redo. A preview leaves the cursor unchanged. Each
-completed edit records the final angle, so replay is independent of the
+completed angle edit records the final angle, so replay is independent of the
 number of pointer events. The mesh sent to the browser is display data.
 Keep the operation document to reproduce a fold.
 
-## Why one rotation suffices
+## Unloaded equilibrium
 
 A straight crease splits the sheet into two planar panels. A rigid rotation
 around the crease preserves the metric of every triangle and changes
@@ -50,9 +76,8 @@ contact, rotating by the signed rest angle satisfies both the membrane
 and bending terms. The studio evaluates the discrete shell residual in
 newtons to check this equilibrium [Grinspun2003](@cite).
 
-The [Julia API](api.md) also provides an XPBD time step for compliant
-constraints [Macklin2016](@cite). The single-fold calculation above uses
-the direct rotation. The studio limits the angle to ±175° and does not
+The [Julia API](api.md) exposes the energy, residual and XPBD step.
+The single-fold calculation above uses the direct rotation. The studio limits the angle to ±175° and does not
 model self-contact. A small residual cannot certify that layers stay apart.
 
 The following example checks the area of the initial sheet and evaluates

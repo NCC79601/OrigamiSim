@@ -30,25 +30,26 @@ async function save(page: Page) {
 test('drag, cancel, undo, redo and replay a saved history', async ({ page }) => {
   const count = page.locator('#count'),
     value = page.locator('#number');
-  await expect(value).toHaveValue('145');
+  await expect(value).toHaveValue('35');
+  await page.locator('#fold').click();
   const [x, y] = await point(page, 0.105, 0.192);
   await page.mouse.move(x, y);
   await page.mouse.down();
   await page.mouse.move(x, y + 80, { steps: 5 });
-  await expect(value).not.toHaveValue('145');
+  await expect(value).not.toHaveValue('35');
   await expect(count).toHaveText('2 / 2');
   await page.keyboard.press('Escape');
   await page.mouse.up();
-  await expect(value).toHaveValue('145');
+  await expect(value).toHaveValue('35');
   await page.mouse.move(x, y);
   await page.mouse.down();
   await page.mouse.move(x, y + 120, { steps: 10 });
   await page.mouse.up();
   await expect(count).toHaveText('3 / 3');
   const final = await value.inputValue();
-  expect(Number(final)).toBeLessThan(145);
+  expect(Number(final)).toBeLessThan(35);
   await page.locator('#undo').click();
-  await expect(value).toHaveValue('145');
+  await expect(value).toHaveValue('35');
   const { doc, path } = await save(page);
   expect(doc.cursor).toBe(2);
   expect(doc.ops).toHaveLength(3);
@@ -105,7 +106,7 @@ test('narrow layout, precise edit and keyboard undo', async ({ page }) => {
   await expect(page.locator('#count')).toHaveText('3 / 3');
   await expect(angle).toHaveValue('37.5');
   await page.keyboard.press('Control+z');
-  await expect(angle).toHaveValue('145');
+  await expect(angle).toHaveValue('35');
   await page.locator('#details').click();
   await expect(page.locator('#stats')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);

@@ -1,4 +1,4 @@
-# OrigamiSim protocol 1.0.0
+# OrigamiSim protocol 1.1.0
 
 A localhost WebSocket at `/ws` carries UTF-8 JSON and little-endian binary mesh snapshots. Each connection owns a separate history. Reconnect by loading the last acknowledged document. A flat A4 sheet occupies [0, 0.210] × [0, 0.297] m with its origin at lower left, front normal +Z. Geometry uses SI units. A positive angle in radians is a valley, a negative angle a mountain. No self-contact in v1. The interactive range is ±175 degrees.
 
@@ -10,17 +10,26 @@ A document is `{"version":1,"paper":"a4","ops":[],"cursor":0}`. The cursor count
 - `{"op":"fold","angle":1.2}` changes the absolute rest angle of the existing crease. Zero unfolds without erasing. Both operations require an explicit finite angle.
 - `{"op":"clear"}` returns to an uncreased sheet.
 
-The server sends `{"type":"hello","version":"1.0.0"}` and an initial snapshot with request id 0. Every client command has a positive integer `id` in the uint32 range, increasing within a connection, and a `type`. Commands are applied in order.
+- `{"op":"bend","at":[0.16,0.23],"path":[[0,0,0.04]]}` holds a transient grab at its last simulated frame. `at` is on the A4 sheet. Each world-space displacement triple (m) has length at most 0.060 m and advances the solver by one fixed frame from the preceding state. Paths contain 1 to 600 samples. A held state freezes the trajectory for inspection. It is not a new plastic rest shape. Release before starting another bend.
+- `{"op":"release"}` ends a held bend and returns to the unloaded state. A crease, fold or clear also removes the hold. Release requires a preceding hold. Saved documents must fit the 2 MB file limit including their redo suffix.
+
+The server sends `{"type":"hello","version":"1.1.0"}` and an initial snapshot with request id 0. Every client command has a positive integer `id` in the uint32 range, increasing within a connection, and a `type`. Commands are applied in order.
 
 | type | additional fields | result |
 | --- | --- | --- |
 | commit | op, one complete operation object | Apply to the committed state and truncate redo on a change |
 | preview | angle, in radians | Evaluate a temporary fold without touching history |
+| bend | delta, optional at, optional hold | Start a grab when at is present, otherwise continue it. A true hold commits the sampled path in one step. |
+| relax | none | Remove the grab and advance two unloaded frames. After 30 requests restore the unloaded solution, committing release only for a held bend. |
 | cancel | none | Restore the committed state |
 | undo, redo | none | Move one operation if available |
 | load | document | Validate all operations and replay to the cursor atomically |
 
 A successful command produces one JSON `state` followed by one binary mesh. State has `id`, `preview` (boolean), `crease` (null or {a,b,angle,side} with side 1 for left or -1 for right), `residual` (N), `solveMs`, and on non-preview frames `document`. A rejected command yields only `{"type":"error","id":1,"message":"..."}` (0 if the id cannot be read). It never changes committed state. Clients must pair a frame with its state and discard outdated previews. Disconnecting drops temporary state.
+
+## Flexible preview
+
+Each connection owns one temporary grab. Each accepted bend sample advances the same refined discrete shell (fixed support near the farthest corner, soft grab at the closest material vertex). No time values or mesh indices enter the document. Supplying a new starting point replaces any uncommitted gesture. Once relaxation starts the grab cannot resume. Other commands discard temporary motion. An ordinary drag followed by relaxation leaves history and redo intact. Cancelling restores the committed state, including a previous hold. Failed requests discard transient state. Loading or stepping back to a held bend replays the recorded displacements on the same unloaded material pattern. The final unloaded solution uses the exact single-fold geometry. Residuals on free vertices include the grab spring while active. Reactions at pinned nodes are excluded. Intermediate values do not imply convergence. A refined triangle altitude below 5 mm precludes bending. Unstable steps with nonfinite values or edge length ratios outside [0.5, 1.5] are rejected.
 
 ## Mesh snapshot
 

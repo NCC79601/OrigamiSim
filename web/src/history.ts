@@ -1,4 +1,4 @@
-import { createElement, Eraser, File, FlipVertical2, PenLine } from 'lucide';
+import { createElement, Eraser, File, FlipVertical2, Hand, PenLine, Waves } from 'lucide';
 import type { FoldDocument, Op } from './protocol';
 
 /** Signed display degrees, rounded independently of the stored rest angle. */
@@ -11,13 +11,15 @@ export const diagonal: Op = { op: 'crease', a: [0, 0.297], b: [0.21, 0.087], ang
 export const example: FoldDocument = {
   version: 1,
   paper: 'a4',
-  ops: [diagonal, { op: 'fold', angle: radians(145) }],
+  ops: [diagonal, { op: 'fold', angle: radians(35) }],
   cursor: 2,
 };
 
 /** History entries are indexed by the number of operations already applied. */
 export function stepName(op?: Op): string {
   if (!op) return 'A4 sheet';
+  if (op.op === 'bend') return 'Hold bend';
+  if (op.op === 'release') return 'Release';
   if (op.op === 'clear') return 'Clear crease';
   if (op.op === 'crease') return 'Draw crease';
   return op.angle > 0 ? 'Valley fold' : op.angle < 0 ? 'Mountain fold' : 'Unfold';
@@ -31,20 +33,24 @@ export function renderHistory(container: HTMLElement, doc: FoldDocument) {
   for (let i = 0; i <= ops.length; i++) {
     const op = ops[i - 1];
     let row = rows.item(i);
-    const key = JSON.stringify(op ?? null);
+    const key = op && 'angle' in op ? op.op + op.angle : (op?.op ?? 'sheet');
     if (!row || row.getAttribute('data-key') !== key) {
       const button = document.createElement('button');
       button.dataset.index = String(i);
       button.dataset.key = key;
       const icon = !op
         ? File
-        : op.op === 'crease'
-          ? PenLine
-          : op.op === 'clear'
-            ? Eraser
-            : FlipVertical2;
+        : op.op === 'bend'
+          ? Waves
+          : op.op === 'release'
+            ? Hand
+            : op.op === 'crease'
+              ? PenLine
+              : op.op === 'clear'
+                ? Eraser
+                : FlipVertical2;
       button.append(createElement(icon), stepName(op));
-      if (op && op.op !== 'clear') {
+      if (op && 'angle' in op) {
         const value = document.createElement('span');
         value.textContent = `${degrees(op.angle)}°`;
         button.append(value);

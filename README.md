@@ -1,8 +1,8 @@
 # OrigamiSim
 
 A local paper-folding studio with a Julia mechanics kernel and a Three.js viewport.
-Try a straight fold across an A4 sheet, adjust it directly in 3D and replay the
-material-space edits from a JSON document.
+Bend a flexible A4 sheet, watch it spring back, or hold a deformation and
+replay the material-space inputs from a JSON document.
 
 ## Run
 
@@ -19,16 +19,21 @@ and run `make dev` in a second terminal.
 
 ## Try the first fold
 
-1. Drag the blue handle up and down. Drag the background to orbit and scroll
-   to zoom. Press **R** to restore the camera.
-2. Press **Esc** while dragging to cancel. Release to record one edit.
+1. **Bend** (B) is active at startup. Pull up and down on the paper, then let
+   go. The far corner stays supported. Press **M** to see the triangles.
+   Try the same gesture on a blank sheet by selecting **A4 sheet** in History.
+2. Turn on **Hold** before dragging to save the deformed state as a single edit.
+   Orbit by dragging the background and scroll to zoom. Press **R** to reset.
+   **Release** removes the grip and restores the unloaded shape.
+3. Switch to **Fold** (F) and drag the blue handle up or down to change the
+   crease rest angle. Press **Esc** while dragging to cancel.
    Click the angle to type a signed value in degrees. **Unfold** keeps the line.
-3. Choose **Crease** or press **C**. Drag from the top-left corner to the
+4. Choose **Crease** or press **C**. Drag from the top-left corner to the
    marked point on the right edge 87 mm above the bottom. The new crease
    replaces the previous one. Press **F** to leave drawing mode.
-4. Click a history entry to move the cursor. Undo and redo also work with
+5. Click a history entry to move the cursor. Undo and redo also work with
    Ctrl/Command+Z and Ctrl/Command+Shift+Z. A new edit replaces the redo tail.
-5. **Save** downloads a `.origami.json` document with the complete history.
+6. **Save** downloads a `.origami.json` document with the complete history.
    **Open** validates and replays it. Save before refreshing or closing the
    page. Each tab owns its own session.
 
@@ -42,7 +47,13 @@ The studio supports **one active straight crease**. In the absence of loads
 and self-contact, the single-fold equilibrium has a direct solution. Rotating
 one panel through its rest angle preserves every triangle's metric and all
 other hinge angles. Julia checks the solution with a discrete shell residual.
-The package also includes a substepped XPBD integrator for dynamic experiments.
+During a grab, a substepped XPBD integrator updates all free vertices of
+the refined mesh, including hinges away from the crease. The default diagonal
+has 247 vertices and 432 triangles, the blank sheet has 315 and 560.
+Hold freezes an intermediate state under a temporary load. A saved grip
+replays its sampled trajectory. The studio limits each grip to 60 mm and 600
+solver frames. Very narrow panels still support Fold but can be too thin for
+the current dynamic mesh.
 
 There is no self-contact, stacked-layer editing, plastic pressing or inverse
 design yet. The residual checks elastic balance only. See the

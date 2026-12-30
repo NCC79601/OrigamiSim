@@ -687,3 +687,61 @@ footer {
     min-width: 0.6ch;
   }
 }
+
+#wire {
+  top: 68px;
+}
+#hold,
+#release {
+  left: 20px;
+  right: auto;
+  top: 76px;
+  width: auto;
+  padding-inline: 13px;
+}
+#release {
+  background: var(--blue);
+  color: white;
+}
+@media (max-width: 800px) {
+  #wire {
+    top: 62px;
+  }
+  #hold,
+  #release {
+    left: 12px;
+    top: 66px;
+  }
+}
+@media (max-width: 650px) {
+  #wire {
+    top: 58px;
+  }
+  #hold,
+  #release {
+    left: 8px;
+    top: 61px;
+    height: 33px;
+    font-size: 12px;
+    padding-inline: 9px;
+  }
+}
+@media (max-width: 405px) {
+  #bend svg,
+  #fold svg,
+  #draw svg {
+    display: none;
+  }
+  #meshInfo {
+    font-size: 10px;
+  }
+}
+@media (max-width: 360px) {
+  #stage .toolbar button {
+    padding-inline: 4px;
+  }
+  #meshInfo,
+  footer .sep {
+    display: none;
+  }
+}

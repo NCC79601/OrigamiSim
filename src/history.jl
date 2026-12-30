@@ -12,7 +12,14 @@ struct Fold
     angle::Float64
 end
 struct Clear end
-const Operation = Union{Crease, Fold, Clear}
+const Offset3 = SVector{3, Float64}
+const MAX_SAMPLES = 600
+struct Bend
+    at::PointUV
+    path::Vector{Offset3}
+end
+struct Release end
+const Operation = Union{Crease, Fold, Clear, Bend, Release}
 const Pattern = Union{Nothing, Crease}
 
 struct History
@@ -22,6 +29,8 @@ struct History
 end
 History() = History(Operation[], Pattern[], 0)
 active(h::History) = h.cursor == 0 ? nothing : h.states[h.cursor]
+
+held(h::History) = h.cursor > 0 && h.ops[h.cursor] isa Bend
 
 function field(obj, key)
     obj isa AbstractDict && haskey(obj, key) ? obj[key] :
@@ -47,9 +56,24 @@ function material_point(x)
     return PointUV(number(x[1]), number(x[2]))
 end
 
+function read_offset(raw)
+    raw isa AbstractVector && length(raw) == 3 ||
+        throw(ArgumentError("Expected a 3D offset"))
+    delta = Offset3(number(raw[1]), number(raw[2]), number(raw[3]))
+    sum(abs2, delta) <= (0.060+1e-12)^2 || throw(ArgumentError("Grab exceeds 60 mm"))
+    return delta
+end
+
 function read_op(raw)::Operation
     kind = field(raw, "op")
     kind == "clear" && return Clear()
+    kind == "release" && return Release()
+    if kind == "bend"
+        path = field(raw, "path")
+        path isa AbstractVector && 1 <= length(path) <= MAX_SAMPLES ||
+            throw(ArgumentError("Invalid grab path length"))
+        return Bend(material_point(field(raw, "at")), Offset3[read_offset(p) for p in path])
+    end
     angle = angle_value(field(raw, "angle"))
     kind == "fold" && return Fold(angle)
     kind == "crease" &&
@@ -60,16 +84,34 @@ end
 record(c::Crease) = (; op = "crease", a = Tuple(c.a), b = Tuple(c.b), angle = c.angle)
 record(f::Fold) = (; op = "fold", angle = f.angle)
 record(::Clear) = (; op = "clear")
+record(::Release) = (; op = "release")
+record(b::Bend) = (; op = "bend", at = Tuple(b.at), path = map(Tuple, b.path))
 function document(h::History)
     (; version = 1, paper = "a4", ops = map(record, h.ops), cursor = h.cursor)
 end
 
+advance(c::Pattern, ::Union{Bend, Release}) = c
 advance(::Pattern, ::Clear) = nothing
 advance(::Pattern, c::Crease) = c
 advance(::Nothing, ::Fold) = throw(ArgumentError("Draw a crease first"))
 advance(c::Crease, f::Fold) = Crease(c.a, c.b, f.angle)
 solve(c::Crease) = single_fold(c.a, c.b, c.angle)
 solve(::Nothing) = single_fold()
+
+function check_grip(isheld, op)
+    isheld && op isa Bend && throw(ArgumentError("Release the current bend first"))
+    !isheld && op isa Release && throw(ArgumentError("No bend to release"))
+end
+
+function append_op(h::History, op::Operation)
+    check_grip(held(h), op)
+    state = advance(active(h), op)
+    if state == active(h) && !held(h) && !(op isa Bend)
+        return h
+    end
+    h.cursor < MAX_OPS || throw(ArgumentError("History limit reached"))
+    return History(push!(h.ops[1:h.cursor], op), push!(h.states[1:h.cursor], state), h.cursor+1)
+end
 
 function read_history(raw)
     integer(field(raw, "version"), 1, 1)
@@ -84,6 +126,8 @@ function read_history(raw)
     # Validate the redo suffix before replacing the current document.
     for item in ops
         op = read_op(item)
+        check_grip(!isempty(parsed) && last(parsed) isa Bend, op)
+        op isa Bend && start_bend(state, op.at)
         state = advance(state, op)
         op isa Crease && solve(op)
         push!(parsed, op)
@@ -97,12 +141,7 @@ function transition(h::History, cmd)
     if kind == "preview"
         return h, advance(active(h), Fold(angle_value(field(cmd, "angle")))), true
     elseif kind == "commit"
-        op = read_op(field(cmd, "op"))
-        state = advance(active(h), op)
-        state == active(h) && return h, state, false
-        h.cursor < MAX_OPS || throw(ArgumentError("History limit reached"))
-        # Build a candidate. Publish only after solving and encoding succeed.
-        next = History(push!(h.ops[1:h.cursor], op), push!(h.states[1:h.cursor], state), h.cursor+1)
+        next = append_op(h, read_op(field(cmd, "op")))
     elseif kind == "load"
         next = read_history(field(cmd, "document"))
     elseif kind == "undo" || kind == "redo"

@@ -1,4 +1,4 @@
-const PROTOCOL_VERSION = "1.0.0"
+const PROTOCOL_VERSION = "1.1.0"
 const MAGIC = UInt32(0x314d534f)
 const MAX_MESSAGE_BYTES = 2^21
 
@@ -34,15 +34,29 @@ function decode_mesh(bytes::Vector{UInt8})
     return (; id, positions, uvs, indices)
 end
 
-function snapshot(h::History, c::Pattern, preview::Bool, id::UInt32)
-    start = time_ns()
-    result = solve(c)
+function render_pair(
+        h::History, c::Pattern, preview::Bool, id::UInt32, mesh, residual, start)
     solveMs = (time_ns()-start)/1e6
     crease = c === nothing ? nothing :
-             (; a = Tuple(c.a), b = Tuple(c.b), angle = c.angle, side = result.side)
-    state = (; type = "state", id, preview, crease, residual = result.residual, solveMs)
+             (;
+        a = Tuple(c.a), b = Tuple(c.b), angle = c.angle, side = moving_side(c.a, c.b))
+    state = (; type = "state", id, preview, crease, residual, solveMs)
     event = preview ? state : merge(state, (; document = document(h)))
-    return JSON.json(event), mesh_bytes(result.mesh, id)
+    text = JSON.json(event)
+    ncodeunits(text) <= 2_000_000 || throw(ArgumentError("Document too large"))
+    return text, mesh_bytes(mesh, id)
+end
+
+function snapshot(h::History, c::Pattern, preview::Bool, id::UInt32)
+    start = time_ns()
+    if !preview && held(h)
+        draft = replay_bend(c, h.ops[h.cursor]::Bend)
+        return render_pair(h, c, false, id, draft.state.mesh, draft.residual, start)
+    end
+    mesh = flex_sheet(c)
+    residual = max_residual_norm(mesh.positions, build_physics_data(mesh, BEND_MATERIAL))
+    isfinite(residual) || throw(ArgumentError("Invalid shell residual"))
+    return render_pair(h, c, preview, id, mesh, residual, start)
 end
 
 function parse_command(raw::AbstractString)

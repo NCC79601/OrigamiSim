@@ -76,7 +76,7 @@ export class StudioClient {
           }
         }
         if (state.document) this.acknowledged = state.document;
-        if (!state.preview || mesh.id > this.barrier) this.listeners.frame(state, mesh, start);
+        if (!state.preview || mesh.id >= this.barrier) this.listeners.frame(state, mesh, start);
         this.finishPreview(mesh.id);
         if (mesh.id === this.barrier) {
           for (const callback of this.afterReply.splice(0)) callback();

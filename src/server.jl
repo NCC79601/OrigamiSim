@@ -9,6 +9,7 @@ end
 
 function connection(ws)
     history = History()
+    draft = nothing
     last_id = UInt32(0)
     WS.send(ws, JSON.json((; type = "hello", version = PROTOCOL_VERSION)))
     send_pair(ws, snapshot(history, nothing, false, last_id)...)
@@ -20,11 +21,12 @@ function connection(ws)
             id = UInt32(integer(field(cmd, "id"), 1, typemax(UInt32)))
             id > last_id || throw(ArgumentError("Stale id"))
             last_id = id
-            next, crease, preview = transition(history, cmd)
-            send_pair(ws, snapshot(next, crease, preview, id)...)
-            history = next
+            next, temporary, pair = respond(history, draft, cmd, id)
+            send_pair(ws, pair...)
+            history, draft = next, temporary
         catch err
             err isa ArgumentError || rethrow()
+            draft = nothing
             WS.send(ws, JSON.json((; type = "error", id, message = err.msg)))
         end
     end
