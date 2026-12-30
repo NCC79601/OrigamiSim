@@ -7,21 +7,36 @@ import { decodeMesh, type FrameState, type Mesh } from '../src/protocol';
 
 async function freeStudio(page: Page) {
   let state: FrameState | undefined, mesh: Mesh | undefined;
+  let cancelId = -1;
   const commands: string[] = [];
   page.on('websocket', (socket) => {
+    let pending: FrameState | undefined;
     socket.on('framesent', ({ payload }) => {
-      if (typeof payload === 'string') commands.push(JSON.parse(payload).type);
+      if (typeof payload !== 'string') return;
+      const command = JSON.parse(payload);
+      commands.push(command.type);
+      if (command.type === 'cancel') cancelId = command.id;
     });
     socket.on('framereceived', ({ payload }) => {
       if (typeof payload === 'string') {
         const message = JSON.parse(payload);
-        if (message.type === 'state') state = message;
-      } else mesh = decodeMesh(new Uint8Array(payload).buffer);
+        if (message.type === 'state') pending = message;
+        return;
+      }
+      // A test poll can run between the metadata event and its binary mesh.
+      const decoded = decodeMesh(new Uint8Array(payload).buffer);
+      if (!pending || pending.id !== decoded.id) throw new Error('Unmatched mesh');
+      state = pending;
+      mesh = decoded;
+      pending = undefined;
     });
   });
   await page.goto('/?free');
   const count = page.locator('#count');
-  const step = async (n: number) => expect(count).toHaveText(`${n} / ${n}`);
+  const step = async (n: number) => {
+    await expect(count).toHaveText(`${n} / ${n}`);
+    await expect.poll(() => state?.document?.cursor).toBe(n);
+  };
   await step(1);
   const box = await page.locator('canvas').boundingBox();
   if (!box) throw new Error('Missing viewport');
@@ -48,7 +63,11 @@ async function freeStudio(page: Page) {
     await page.mouse.move(...a);
     await page.mouse.down();
     await page.mouse.move(...b, { steps: 10 });
-    if (cancel) await page.keyboard.press('Escape');
+    if (cancel) {
+      cancelId = -1;
+      await page.keyboard.press('Escape');
+      await expect.poll(() => state?.id === cancelId && !state.preview).toBe(true);
+    }
     await page.mouse.up();
   };
   async function pull(u: number, v: number, dx: number, dy: number, cancel = false) {
@@ -79,7 +98,6 @@ test('a physical four-layer fold from free strokes, independent grabs, pressure 
   const fixed = actual(105, 46);
   const origin = current().mesh.positions;
   await pull(0, 192, 32, 24, true);
-  await expect.poll(() => current().state.preview).toBe(false);
   await step(5);
   expect(current().mesh.positions).toEqual(origin);
   await pull(0, 192, 62, 42);
