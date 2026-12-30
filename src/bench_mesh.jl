@@ -57,11 +57,15 @@ function toggle_anchor(b, a)
         mask=anchor_mask(b.mesh, bound)
         old=findfirst(t->t.panel==a.panel && anchor_mask(b.mesh, t)==mask, list)
         if isnothing(old)
-            length(list)<8 || throw(ArgumentError("Remove an anchor first"))
+            length(list)<32 || throw(ArgumentError("Remove an anchor first"))
             push!(list, bound)
         end
     end
     isnothing(old) || deleteat!(list, old)
+    return with_anchors(b, list)
+end
+
+function with_anchors(b, list)
     m=deepcopy(b.mesh)
     apply_anchors!(m, list)
     return measure_sheet(

@@ -88,9 +88,8 @@
 }
 @media (max-width: 1100px) {
   #view-navigation {
-    flex-direction: column;
-    left: 10px;
-    bottom: 60px;
+    left: var(--inset);
+    bottom: var(--inset);
   }
   #view-navigation button,
   #view-navigation #view-orientation,
@@ -102,15 +101,25 @@
   #projection span {
     display: none;
   }
-  #view-navigation #view-presets {
-    left: calc(100% + 6px);
-    bottom: 0;
-  }
   #view-orientation svg {
     width: 36px;
     height: 36px;
   }
 }
-#instructions:not([hidden]) ~ #view-navigation {
-  display: none;
+@media (max-width: 660px) {
+  #view-navigation {
+    flex-direction: column;
+    bottom: 83px;
+  }
+  #view-navigation #view-presets {
+    left: calc(100% + 6px);
+    bottom: 0;
+  }
+}
+@media (max-height: 470px) {
+  #view-navigation {
+    left: 9px;
+    bottom: 66px;
+    flex-direction: column;
+  }
 }

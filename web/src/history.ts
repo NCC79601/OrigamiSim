@@ -4,6 +4,10 @@ export function stepName(op: Op): string {
   switch (op.op) {
     case 'bench':
       return op.paper === 'square' ? 'Square sheet' : 'A4 sheet';
+    case 'resume':
+      return 'Resume pressing';
+    case 'unpin':
+      return 'Release all pins';
     case 'anchor':
       return op.panel ? 'Toggle clamp' : 'Toggle pin';
     case 'pull':

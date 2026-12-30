@@ -1,8 +1,15 @@
 import * as THREE from 'three';
-import type { Mesh } from './protocol';
-import { splitPanels } from './score-render';
+import type { Mesh, UV } from './protocol';
+import { clampMasks, splitPanels } from './score-render';
 import type { Score } from './scoring';
 import { fragmentShader, gridFragment, gridVertex, vertexShader } from './shaders';
+
+function sameRegion(a?: UV[], b?: UV[]) {
+  return (
+    a === b ||
+    (a && b && a.length === b.length && a.every(([x, y], i) => x === b[i]?.[0] && y === b[i]?.[1]))
+  );
+}
 
 function sameScores(previous: readonly Score[], current: readonly Score[]) {
   return (
@@ -24,7 +31,11 @@ function sameScores(previous: readonly Score[], current: readonly Score[]) {
 /** Two-sided sheet with smooth panel shading and an optional simulation grid. */
 export class Sheet extends THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> {
   private readonly extent = new THREE.Vector2();
+  private readonly flatSheet = { value: false };
   private readonly showGrid = { value: false };
+  private clamps: readonly UV[][] = [];
+  private hover: UV[] | undefined;
+  private tintDirty = true;
   private marks: Int8Array | null = null;
   private readonly grid: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
   private readonly screenScale = { value: 1 };
@@ -49,6 +60,7 @@ export class Sheet extends THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial
       }),
     );
     this.material.uniforms = {
+      flatSheet: this.flatSheet,
       sheetSize: { value: this.extent },
       surfaceDepth: this.surfaceDepth,
       screenScale: this.screenScale,
@@ -67,6 +79,7 @@ export class Sheet extends THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial
         depthFunc: THREE.EqualDepth,
       }),
     );
+    this.grid.raycast = () => {};
     this.grid.frustumCulled = false;
     this.grid.visible = false;
     this.add(this.grid);
@@ -76,8 +89,41 @@ export class Sheet extends THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial
   /** Toggle a depth-tested overlay of the actual simulation triangles. */
   setWireframe(enabled: boolean) {
     this.showGrid.value = enabled;
-    if (enabled && !this.grid.visible && this.visible) this.updateGrid();
-    this.grid.visible = enabled || !!this.marks;
+    this.syncOverlay();
+  }
+
+  /** Tint the visible part of each clamped material panel. Regions are
+   * immutable convex CCW polygons in metres. The pending panel is darker. */
+  setClamps(regions: readonly UV[][], hover?: UV[]) {
+    if (
+      sameRegion(hover, this.hover) &&
+      regions.length === this.clamps.length &&
+      regions.every((region, i) => sameRegion(region, this.clamps[i]))
+    )
+      return;
+    this.clamps = regions;
+    this.hover = hover;
+    this.tintDirty = true;
+    this.syncOverlay();
+  }
+
+  private syncOverlay() {
+    const enabled = this.visible && this.overlayEnabled;
+    if (enabled && !this.grid.visible) this.updateGrid();
+    else if (enabled && this.tintDirty) this.updateTint();
+    this.grid.visible = enabled;
+  }
+
+  private get overlayEnabled() {
+    return this.showGrid.value || !!this.marks || !!this.clamps.length || !!this.hover;
+  }
+
+  private updateTint() {
+    if (!this.topology || !this.tintDirty) return;
+    const tint = this.grid.geometry.getAttribute('clampState');
+    clampMasks(tint.array as Uint8Array, this.topology, this.clamps, this.hover);
+    tint.needsUpdate = true;
+    this.tintDirty = false;
   }
 
   /** Supply the matching opaque depth before drawing the current view. */
@@ -95,6 +141,11 @@ export class Sheet extends THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial
     let corners = this.grid.geometry.getAttribute('position');
     if (!corners) {
       this.grid.geometry.setAttribute(
+        'clampState',
+        new THREE.BufferAttribute(new Uint8Array(index.count), 1).setUsage(THREE.DynamicDrawUsage),
+      );
+
+      this.grid.geometry.setAttribute(
         'scoreEdges',
         new THREE.BufferAttribute(this.marks ?? new Int8Array(3 * index.count), 3),
       );
@@ -108,6 +159,7 @@ export class Sheet extends THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial
       corners.setXYZ(i, pos.getX(j), pos.getY(j), pos.getZ(j));
     }
     corners.needsUpdate = true;
+    this.updateTint();
   }
 
   private matches(mesh: Mesh, scores: readonly Score[]) {
@@ -128,7 +180,8 @@ export class Sheet extends THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial
     this.grid.geometry.dispose();
     this.grid.geometry = new THREE.BufferGeometry();
     this.marks = split.marks;
-    this.grid.visible = this.showGrid.value || !!this.marks;
+    this.tintDirty = true;
+    this.grid.visible = this.overlayEnabled;
     this.geometry = split.geometry;
     this.copies = split.copies;
     // The front and back share the same material boundary, even after folding.
@@ -148,9 +201,22 @@ export class Sheet extends THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial
    * Position-only updates reuse the normal splits and overlay buffers.
    */
   update(mesh: Mesh, scores: readonly Score[] = []) {
-    if (!this.matches(mesh, scores)) this.rebuild(mesh, scores);
+    const reuse = this.matches(mesh, scores);
+    if (!reuse) this.rebuild(mesh, scores);
     const pos = this.geometry.getAttribute('position');
+    // Pin edits can return an unchanged pose with a different request id.
+    // Preserve the GPU buffer version so both depth passes remain valid.
+    if (reuse && mesh.positions.every((v, i) => pos.array[i] === v)) return;
     pos.array.set(mesh.positions);
+    // The open sheet on the table has neither self-shadow nor overlapping
+    // layers. Keep its depth for picking and keep the ground shadow.
+    this.flatSheet.value = true;
+    for (let i = 2; i < mesh.positions.length; i += 3) {
+      if (mesh.positions[i] !== 0) {
+        this.flatSheet.value = false;
+        break;
+      }
+    }
     this.copies.forEach((v, i) => {
       pos.setXYZ(mesh.positions.length / 3 + i, pos.getX(v), pos.getY(v), pos.getZ(v));
     });

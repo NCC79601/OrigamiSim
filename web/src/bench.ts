@@ -8,106 +8,63 @@ export function element<T extends HTMLElement = HTMLElement>(id: string) {
   if (!item) throw new Error(`Missing studio element ${id}`);
   return item as T;
 }
-const messages: Record<Tool, [string, string, string]> = {
-  grab: [
-    'Grab paper',
-    'Drag a corner onto a blue dot, or bring one edge to its opposite. Then press the bend.',
-    'Drag a corner or an edge to align it',
-  ],
-  pull: [
-    'Pull a point',
-    'Lift a point and move it freely. Scroll while dragging to adjust height. Pin the paper to hold it steady.',
-    'Drag a point · Scroll to adjust depth',
-  ],
-  brush: [
-    'Press a bend',
-    'Sweep along the curved rim. Only the compressed part of a bend will hold a crease.',
-    'Brush the bend, then release',
-  ],
-  pin: [
-    'Pin a point',
-    'Click the paper to fix a point. Click a gold lock to release it.',
-    'Click a point to pin or unpin',
-  ],
-  clamp: [
-    'Clamp a panel',
-    'Click inside a region bounded by complete creases to hold it in place.',
-    'Click a panel to clamp it',
-  ],
-  pick: [
-    'Select a layer',
-    'Click where layers overlap. Use Next to reach the layer underneath.',
-    'Click a stack to choose a layer',
-  ],
-  align: ['Align edges', 'Choose two panel edges to mark their fold line.', 'Select two edges'],
-  through: [
-    'Through points',
-    'Select two points to place a straight crease across one panel.',
-    'Click two points or drag a line',
-  ],
+const hints: Record<Tool, string> = {
+  grab: 'Drag a corner or edge to meet another',
+  pull: 'Drag to lift · Scroll while dragging to change depth',
+  brush: 'Trace the curved edge to press a crease',
+  pin: 'Click to pin more points · Click a lock to release',
+  clamp: 'Click inside a highlighted panel to hold it',
+  pick: 'Click the stack to choose a layer',
+  align: 'Select two edges on one panel',
+  through: 'Click two points or drag a line',
 };
-/** Update tool instructions and selection state without modifying the document. */
+
+/** Keep the primary tool active until explicitly changed. */
 export function describeTool(tool: Tool, b: Bench, selection: { index: number; count: number }) {
-  const held = b.held;
-  const [title, tip, hint] = messages[tool];
-  element('action').textContent = title;
-  element('tip').textContent =
-    selection.count > 0 && tool === 'grab'
-      ? 'Drag the selected layer. Unlock it to grab a whole edge again.'
-      : held
-        ? 'Sweep along the folded rim. Release the mouse to set the crease and let the rest spring back.'
-        : !b.spread && tool === 'grab'
-          ? 'Unfold to make a new crease. To shape this fold, pin a point and use Pull to move the paper.'
-          : tip;
-  if (tool === 'clamp' && b.panels.length === 1)
-    element('tip').textContent =
-      'This sheet has one panel. Clamping it fixes the whole sheet. Use Pin to hold a single point.';
-  if (tool === 'grab' && b.spread && b.imprints.length && !selection.count)
-    element('tip').textContent =
-      'Grab another corner or edge. To shape the existing folds, clamp a panel and pull the paper around it.';
-  if (tool === 'pull' && b.anchors.some((a) => a.panel))
-    element('tip').textContent =
-      'Pull free edges toward each other. Drag the upper layer down, then flatten the stack.';
-  if (tool === 'grab' && b.spread && b.imprints.length && b.panels.length === 1)
-    element('tip').textContent =
-      'This stroke ends inside the sheet. Use Pin to hold one point, or align and brush again to continue the crease.';
+  const pinning = tool === 'pin' || tool === 'clamp';
+  const guiding = tool === 'through' || tool === 'align';
+  const held = !!b.held;
+  const contextual = pinning || guiding || !!selection.count;
   element('hint').textContent =
     selection.count && tool === 'grab'
-      ? 'Pull the selected layer'
+      ? 'Drag the selected layer to lift it'
       : tool === 'grab' && !b.spread
-        ? 'Unfold to align corners again · U'
-        : hint;
-  element('lock').hidden = !selection.count;
+        ? 'Pull a layer or unfold to make a new fold'
+        : tool === 'brush' && held
+          ? 'Trace the bend to set a crease'
+          : hints[tool];
+  element('lock').hidden = !selection.count || held;
   element('layer').textContent = `Layer ${selection.index + 1} / ${selection.count}`;
   element<HTMLButtonElement>('next').disabled = selection.count <= 1;
-  element('status').textContent = held
-    ? held.op === 'point'
-      ? 'Point held'
-      : held.progress === 1
-        ? 'Edges aligned'
-        : 'Edge held'
-    : selection.count
-      ? 'Layer locked'
-      : b.anchors.length
-        ? 'Pinned'
-        : b.back
-          ? 'Back up'
-          : 'Free';
-  element('keepRow').hidden = tool !== 'brush';
-  element('liftRow').hidden = tool !== 'grab' && tool !== 'pull';
+  element('pins').hidden = !pinning;
+  element('guides').hidden = !guiding;
+  element('keepRow').hidden = tool !== 'brush' || !held;
+  element('liftRow').hidden = tool !== 'pull';
+  element('handling').hidden = held || contextual;
+  element('release').hidden =
+    !held && (b.spread || contextual || element('release').dataset.relaxed === 'true');
   for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-tool]')) {
-    btn.setAttribute('aria-pressed', String(btn.dataset.tool === tool));
-    btn.disabled = !!held && btn.dataset.tool !== 'brush';
+    const active =
+      btn.id === 'pin' ? pinning : btn.id === 'guide' ? guiding : btn.dataset.tool === tool;
+    btn.setAttribute('aria-pressed', String(active));
+    btn.disabled = held && btn.dataset.tool !== 'brush';
   }
+  const clamp = element<HTMLButtonElement>('clamp');
+  clamp.disabled = held || b.panels.length < 2;
+  clamp.title =
+    b.panels.length < 2
+      ? 'Complete a crease across the sheet before clamping a panel'
+      : 'Hold the whole panel';
 }
 /** Render the exact material anchors independently of their visibility in the scene. */
 export function supports(b: Bench, highlight: (at?: UV) => void, remove: (i: number) => void) {
   element('fixed').textContent = b.fixed.length + (b.fixed.length === 1 ? ' node' : ' nodes');
+  element('restraints').hidden = !b.anchors.length;
+  element('pinCount').textContent = b.anchors.length + (b.anchors.length === 1 ? ' pin' : ' pins');
+  element<HTMLButtonElement>('clearPins').disabled = !!b.held;
   element('support').textContent = b.held
-    ? 'Small gold dots include temporary supports. Let go to release them.'
-    : b.anchors.length
-      ? 'Hollow marks are behind the paper. Click a row to release it.'
-      : 'Pin a point to hold it while you pull.';
+    ? 'Let go before changing pins.'
+    : 'Hollow pins are behind the paper. Click a row to release.';
   const list = element('anchors');
   list.replaceChildren();
   for (const [i, a] of b.anchors.entries()) {

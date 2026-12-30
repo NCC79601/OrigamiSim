@@ -24,7 +24,8 @@ const epsilon = 5e-8;
 const cross = (a: UV, b: UV, p: UV) =>
   (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
 
-function contains(polygon: UV[], p: UV) {
+/** Test a material polygon with tolerance for mesh coordinates on the wire. */
+export function contains(polygon: UV[], p: UV) {
   let sign = 0;
   let a = polygon.at(-1);
   if (!a) return false;

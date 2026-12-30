@@ -113,3 +113,5 @@ function adapt_bend(m::SheetMesh)::SheetMesh
     result = _split_long_hinges(m, bent, 0.015, 16)
     return result === m ? deepcopy(m) : result
 end
+
+include("free_refine.jl")

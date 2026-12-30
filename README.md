@@ -21,7 +21,8 @@ and run `make dev` in a second terminal.
 ## Try a partial fold
 
 Start with the blank 200 × 200 mm square. A4 (210 × 297 mm) is also
-available. You can start folding immediately.
+available from the paper menu beside the logo. History and diagnostics
+open on demand so the sheet can use the full workspace.
 
 1. With **Grab**, drag the middle of the left edge towards the right edge.
    Release the mouse when the edges meet. The hand holds the sheet and
@@ -30,7 +31,9 @@ available. You can start folding immediately.
    Sweep along just half of that bend and release. The hand lets go by
    default. Look for fine marks along the pressed portion and a more
    open curve at the other end.
-3. Undo the stroke to return to the held sheet. Try **Let go** without
+3. Choose **Continue pressing** to recover the last grip with the first
+   stroke intact. Trace the rest of the bend and choose **Unfold**.
+   You can also undo the first stroke to return to the unpressed grip. Try **Let go** without
    pressing to compare elastic recovery. To make several strokes before
    releasing the sheet, enable **Keep holding**, then use **Let go**.
 
@@ -41,11 +44,11 @@ available. You can start folding immediately.
 2. Repeat with the other pair of corners. Unfold and **Turn over**.
 3. Drag the middle of the top edge down to the bottom edge. Press
    across the new bend, unfold and turn the white face up again.
-4. Choose **Clamp panel** and click inside the bottom triangle.
+4. Choose **Pin**, then **Clamp panel** and click inside the bottom triangle.
    With **Pull**, draw the left and right ends of the horizontal
    crease inwards and slightly down, one at a time. Keep the bottom
    triangle still. Bring the top edge down towards the bottom edge.
-5. Click **Flatten**. Release the clamp from **Fixed points** and try
+5. Click **Flatten**. Choose **Release all** and try
    **Relax paper**. Click **Layer** inside either half of the stack to
    inspect the four layers. If a corner is still outside, undo the last
    pull and tuck it farther in before flattening.
@@ -58,14 +61,18 @@ pins and clamps before using either action.
 
 ## Work with overlapping layers
 
-- **Pin** holds a single mesh node. **Clamp** holds a region bounded by
-  scores or continuous pressed creases after unfolding. Small gold marks show constrained nodes, including the temporary
-  support during an edge grip. Hollow marks identify hidden locations.
+- Choose **Pin** once, then click several points. Click a lock to
+  remove it. The pin count opens a list, including hidden pins.
+  **Release all** clears the set in a single undoable edit.
+- **Pin → Clamp panel** holds a region bounded by scores or continuous
+  pressed creases after unfolding. Amber shading shows the held area
+  on visible layers. A half stroke alone leaves a single panel.
+  Use point pins until a crease divides that panel.
 - **Layer** selects the front hit at the clicked spot. **Next** cycles
   through the stack. Turn the view to inspect a hidden flap before
   pulling it. Clear the selection to resume ordinary picking.
-- For an optional straight score, **Through** extends a line through two
-  points on a material panel. **Align** constructs a crease from two
+- For an optional straight score, **Guide → Through points** extends a line through two
+  points on a material panel. **Align edges** constructs a crease from two
   edges of that panel. Blue denotes a valley and red denotes a mountain,
   relative to the original front face.
 
@@ -80,8 +87,9 @@ imports version 1 A4 free-fold histories. Save before closing the tab.
 ## Model and limits
 
 Pressure leaves memory on individual mesh hinges within the brush
-footprint. The mesh refines at point registration and sharp bends on
-unfolding. The 180-node budget and 1 mm minimum triangle altitude
+footprint. Sweeps follow the local stroke direction at crossings.
+The mesh refines at point registration, near a free pull and at sharp
+bends during pressing or unfolding. The 180-node budget and 1 mm minimum triangle altitude
 limit repeated cuts. Other parts of the sheet remain mechanically coupled, so their
 recovery depends on nearby creases and restraints. The current model
 uses soft, frictionless contact and quasi-static motion. It omits gravity,

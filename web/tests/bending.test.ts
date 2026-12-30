@@ -46,7 +46,9 @@ it('coalesces movement and sends the final displacement even while waiting', () 
   tick();
   controls.move([0, 0, -0.01]);
   tick();
-  expect(sent).toEqual([{ type: 'pull', at: [0.1, 0.2], delta: [0, 0, 0.02], finish: false }]);
+  expect(sent).toEqual([
+    { type: 'pull', at: [0.1, 0.2], refine: true, delta: [0, 0, 0.02], finish: false },
+  ]);
   controls.end();
   reply();
   tick();
