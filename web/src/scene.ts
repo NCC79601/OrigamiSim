@@ -12,12 +12,15 @@ import {
   WIDTH,
 } from './geometry';
 import { markerMaterial, Sheet } from './paper';
-import type { Crease, Mesh, UV } from './protocol';
+import { endpointHeight, placeGrip, projectedEdge } from './patternGeometry';
+import type { Crease, Layout, Mesh, UV } from './protocol';
 
 /** Gesture callbacks with material coordinates and world displacements in metres. */
 export interface SceneCallbacks {
   preview: (angle: number) => void;
   commit: (angle: number) => void;
+  layoutPreview: (right: number) => void;
+  layoutCommit: (right: number) => void;
   cancel: () => void;
   bendStart: (at: UV) => void;
   bendMove: (delta: [number, number, number]) => void;
@@ -32,6 +35,14 @@ type Gesture = { id: number } & (
   | { type: 'orbit'; x: number; y: number }
   | { type: 'fold'; start: number; y: number; last: number }
   | { type: 'draw'; a: UV }
+  | {
+      type: 'layout';
+      x: number;
+      y: number;
+      start: number;
+      axis: THREE.Vector2;
+      last: number | null;
+    }
   | { type: 'bend'; x: number; y: number; at: UV; active: boolean }
 );
 
@@ -52,7 +63,11 @@ export class PaperScene {
     new THREE.MeshBasicMaterial({ color: 0x255de5, depthTest: false, depthWrite: false }),
   );
   private readonly dotMaterial = markerMaterial(false);
-  private readonly grip = new THREE.Sprite(markerMaterial(true));
+  private readonly blueGrip = markerMaterial(true);
+  private readonly redGrip = markerMaterial(true, '#e13d49');
+  private readonly grip = new THREE.Sprite(this.blueGrip);
+  private readonly endpointGrip = new THREE.Sprite(markerMaterial('endpoint'));
+  private readonly link = new THREE.Sprite(markerMaterial(false, '#e13d49'));
   private readonly dots = Array.from(
     { length: MARKS.length + 2 },
     () => new THREE.Sprite(this.dotMaterial),
@@ -60,6 +75,7 @@ export class PaperScene {
   private readonly observer = new ResizeObserver(() => this.resize());
   private readonly events = new AbortController();
   private crease: Crease | null = null;
+  private layout: Layout | null = null;
   private drawing = false;
   private bending = false;
   private held = false;
@@ -86,7 +102,9 @@ export class PaperScene {
     this.line.renderOrder = 1;
     for (const dot of this.dots) dot.renderOrder = 2;
     this.grip.renderOrder = 3;
-    this.world.add(this.sheet, this.line, ...this.dots, this.grip);
+    this.endpointGrip.renderOrder = 4;
+    this.link.renderOrder = 2;
+    this.world.add(this.sheet, this.line, ...this.dots, this.grip, this.endpointGrip, this.link);
     const options = { signal: this.events.signal };
     canvas.addEventListener('pointerdown', this.down, options);
     canvas.addEventListener('pointermove', this.move, options);
@@ -101,10 +119,11 @@ export class PaperScene {
   }
 
   /** Display one complete server snapshot with its paired crease state. */
-  public show(mesh: Mesh, crease: Crease | null): void {
+  public show(mesh: Mesh, crease: Crease | null, layout: Layout | null = null): void {
+    this.layout = layout;
     this.crease = crease;
     this.mesh = mesh;
-    this.sheet.update(mesh, crease);
+    this.sheet.update(mesh, crease, layout);
     this.pendingId = mesh.id;
     this.invalidate();
   }
@@ -159,7 +178,13 @@ export class PaperScene {
     this.sheet.dispose();
     this.line.geometry.dispose();
     this.line.material.dispose();
-    for (const material of [this.grip.material, this.dotMaterial]) {
+    for (const material of [
+      this.blueGrip,
+      this.redGrip,
+      this.dotMaterial,
+      this.endpointGrip.material,
+      this.link.material,
+    ]) {
       material.map?.dispose();
       material.dispose();
     }
@@ -202,6 +227,8 @@ export class PaperScene {
     const b = this.endpoint;
     this.line.visible = false;
     this.grip.visible = false;
+    this.endpointGrip.visible = false;
+    this.link.visible = false;
     for (const dot of this.dots) dot.visible = false;
     if (this.drawing) {
       MARKS.forEach((p, i) => {
@@ -233,16 +260,26 @@ export class PaperScene {
     const start = path[0],
       end = path[path.length - 1];
     if (!start || !end || path.length < 2) return;
-    this.mark(0, start, 12);
-    this.mark(1, end, 12);
-    const mid = (path.length - 1) / 2;
-    const aMid = path[Math.floor(mid)],
-      bMid = path[Math.ceil(mid)];
-    if (aMid && bMid) {
-      this.grip.position.lerpVectors(aMid, bMid, 0.5);
-      this.grip.visible = this.camera.sees(this.grip.position, this.sheet);
-      this.grip.scale.setScalar(32 / this.scale);
+    if (!this.layout) {
+      this.mark(0, start, 12);
+      this.mark(1, end, 12);
+    } else if (this.crease?.angle === 0) {
+      this.endpointGrip.position.set(WIDTH, this.layout.right, 0);
+      this.endpointGrip.scale.setScalar(32 / this.scale);
+      const edge = projectedEdge(this.camera.quaternion, this.scale);
+      this.endpointGrip.visible =
+        !!edge && this.camera.sees(this.endpointGrip.position, this.sheet);
+      if (edge) this.endpointGrip.material.rotation = Math.atan2(-edge.x, -edge.y);
+      if (this.layout.horizontal === null) {
+        this.link.position.set(...this.layout.intersection, 0);
+        this.link.scale.setScalar(13 / this.scale);
+        this.link.visible = this.camera.sees(this.link.position, this.sheet);
+      }
     }
+    this.grip.material = this.layout?.line === 'C' ? this.redGrip : this.blueGrip;
+    placeGrip(path, !!this.layout, this.grip.position);
+    this.grip.visible = this.camera.sees(this.grip.position, this.sheet);
+    this.grip.scale.setScalar(32 / this.scale);
   }
 
   private mark(index: number, p: THREE.Vector3, size: number) {
@@ -281,6 +318,20 @@ export class PaperScene {
     return [THREE.MathUtils.clamp(uv.x, 0, WIDTH), THREE.MathUtils.clamp(uv.y, 0, HEIGHT)];
   }
 
+  private layoutAxis(e: PointerEvent) {
+    if (
+      !this.layout ||
+      this.crease?.angle !== 0 ||
+      this.bending ||
+      this.drawing ||
+      this.held ||
+      !this.endpointGrip.visible ||
+      this.ray(e).distanceToPoint(this.endpointGrip.position) > 16 / this.scale
+    )
+      return null;
+    return projectedEdge(this.camera.quaternion, this.scale);
+  }
+
   private onFlap(e: PointerEvent) {
     if (!this.crease || !this.sheet.visible) return false;
     const ray = this.ray(e);
@@ -306,7 +357,18 @@ export class PaperScene {
     const id = e.pointerId;
     const a = !this.held && this.drawing ? this.boundary(e, true) : null;
     const at = !this.held && this.bending && !this.drawing ? this.pick(e) : null;
-    if (at) {
+    const axis = this.layoutAxis(e);
+    if (axis && this.layout) {
+      this.gesture = {
+        type: 'layout',
+        id,
+        x: e.clientX,
+        y: e.clientY,
+        start: this.layout.right,
+        axis,
+        last: null,
+      };
+    } else if (at) {
       this.gesture = { type: 'bend', id, x: e.clientX, y: e.clientY, at, active: false };
     } else if (a) {
       this.endpoint = a;
@@ -350,6 +412,10 @@ export class PaperScene {
         this.canvas.style.cursor = 'move';
         return;
       }
+      if (this.layoutAxis(e)) {
+        this.canvas.style.cursor = 'grab';
+        return;
+      }
       if (!this.drawing)
         this.canvas.style.cursor = this.bending
           ? this.pick(e)
@@ -366,6 +432,11 @@ export class PaperScene {
       g.x = e.clientX;
       g.y = e.clientY;
       this.invalidate();
+    } else if (g.type === 'layout') {
+      const right = endpointHeight(g.start, g.axis, e.clientX - g.x, e.clientY - g.y);
+      if (right === (g.last ?? g.start)) return;
+      g.last = right;
+      this.callbacks.layoutPreview(right);
     } else if (g.type === 'bend') {
       this.bend(g, e, false);
     } else if (g.type === 'draw') {
@@ -383,7 +454,11 @@ export class PaperScene {
     const g = this.gesture;
     if (!g || e.pointerId !== g.id) return;
     this.endGesture();
-    if (g.type === 'bend') {
+    if (g.type === 'layout') {
+      const right = endpointHeight(g.start, g.axis, e.clientX - g.x, e.clientY - g.y);
+      if (right !== g.start) this.callbacks.layoutCommit(right);
+      else if (g.last !== null) this.callbacks.cancel();
+    } else if (g.type === 'bend') {
       this.bend(g, e, true);
     } else if (g.type === 'fold') {
       const angle = dragAngle(g.start, g.y - e.clientY, this.canvas.clientHeight);
@@ -413,10 +488,12 @@ export class PaperScene {
   /** Consume Undo when a pointer gesture is still active. No history operation is needed. */
   public cancelGesture(): boolean {
     if (!this.gesture) return false;
-    const fold =
-      this.gesture.type === 'fold' || (this.gesture.type === 'bend' && this.gesture.active);
+    const preview =
+      this.gesture.type === 'fold' ||
+      this.gesture.type === 'layout' ||
+      (this.gesture.type === 'bend' && this.gesture.active);
     this.endGesture();
-    if (fold) this.callbacks.cancel();
+    if (preview) this.callbacks.cancel();
     return true;
   }
 

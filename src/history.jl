@@ -8,6 +8,12 @@ struct Crease
     b::PointUV
     angle::Float64
 end
+struct Waterbomb
+    right::Float64
+    horizontal::Union{Nothing, Float64}
+    line::UInt8
+    angle::Float64
+end
 struct Fold
     angle::Float64
 end
@@ -19,8 +25,8 @@ struct Bend
     path::Vector{Offset3}
 end
 struct Release end
-const Operation = Union{Crease, Fold, Clear, Bend, Release}
-const Pattern = Union{Nothing, Crease}
+const Operation = Union{Crease, Fold, Clear, Bend, Release, Waterbomb}
+const Pattern = Union{Nothing, Crease, Waterbomb}
 
 struct History
     ops::Vector{Operation}
@@ -66,6 +72,7 @@ end
 
 function read_op(raw)::Operation
     kind = field(raw, "op")
+    kind == "waterbomb" && return read_layout(raw)
     kind == "clear" && return Clear()
     kind == "release" && return Release()
     if kind == "bend"
@@ -130,6 +137,7 @@ function read_history(raw)
         op isa Bend && start_bend(state, op.at)
         state = advance(state, op)
         op isa Crease && solve(op)
+        op isa Waterbomb && _pattern_coarse(pattern_lines(op), active_crease(op))
         push!(parsed, op)
         push!(states, state)
     end
@@ -140,6 +148,8 @@ function transition(h::History, cmd)
     kind = field(cmd, "type")
     if kind == "preview"
         return h, advance(active(h), Fold(angle_value(field(cmd, "angle")))), true
+    elseif kind == "layout"
+        return h, read_layout(field(cmd, "op")), true
     elseif kind == "commit"
         next = append_op(h, read_op(field(cmd, "op")))
     elseif kind == "load"

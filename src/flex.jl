@@ -105,8 +105,12 @@ function start_bend(c::Pattern, at::PointUV)
     uv = mesh.rest_uv
     # Uniform subdivision preserves aspect ratios. Do not integrate a sliver
     # that needs a smaller time step or a different meshing strategy.
-    _min_altitude(mesh) >= BEND_MIN_ALTITUDE - eps(spec.height) ||
+    if _min_altitude(mesh) < BEND_MIN_ALTITUDE - eps(spec.height)
+        if c isa Waterbomb && c.horizontal !== nothing
+            throw(ArgumentError("Crossings too close for Bend. Relink C or move A farther."))
+        end
         throw(ArgumentError("crease too close to a corner or edge for bending"))
+    end
     vertex = argmin(i -> sum(abs2, uv[i] - at), eachindex(uv))
     far = argmax(p -> sum(abs2, p - at), uv)
     # A patch fixes rotation about the support edge as well as translation.

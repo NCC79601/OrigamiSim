@@ -19,7 +19,11 @@ export class StudioClient {
   private socket: WebSocket | null = null;
   private next = 1;
   private previewId = 0;
-  private queued: { angle: number; start: number } | null = null;
+  private layoutDraft = false;
+  private queued: {
+    command: Extract<Command, { type: 'preview' | 'layout' }>;
+    start: number;
+  } | null = null;
   private barrier = 0;
   private acknowledged: FoldDocument | null = null;
   private readonly times = new Map<number, number>();
@@ -53,8 +57,14 @@ export class StudioClient {
           if (message.type === 'error') {
             this.times.delete(message.id);
             if (message.id === this.barrier) this.afterReply.length = 0;
+            // Keep pointer capture through a near-coincident crossing. The final
+            // commit still reports invalid geometry and restores the last edit.
+            const skipped =
+              this.previewId !== 0 &&
+              message.id === this.previewId &&
+              (this.layoutDraft || message.id < this.barrier);
             this.finishPreview(message.id);
-            this.listeners.error(message.message);
+            if (!skipped) this.listeners.error(message.message);
             return;
           }
           if (message.type !== 'state') throw new Error('Unexpected event');
@@ -102,18 +112,21 @@ export class StudioClient {
     this.previewId = 0;
     const item = this.queued;
     this.queued = null;
-    if (item) this.send({ type: 'preview', angle: item.angle }, item.start);
+    if (item) this.send(item.command, item.start);
   }
   /** Send a complete command. Return false if the connection has closed. */
   send(command: Command, start = performance.now()): boolean {
     if (!this.open || this.socket?.readyState !== WebSocket.OPEN) return false;
-    if (command.type === 'preview' && this.previewId) {
-      this.queued = { angle: command.angle, start };
+    const preview = command.type === 'preview' || command.type === 'layout';
+    if (preview && this.previewId) {
+      this.queued = { command, start };
       return true;
     }
     const id = this.next++;
-    if (command.type === 'preview') this.previewId = id;
-    else {
+    if (preview) {
+      this.previewId = id;
+      this.layoutDraft = command.type === 'layout';
+    } else {
       this.queued = null;
       this.barrier = id;
     }

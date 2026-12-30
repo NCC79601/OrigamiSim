@@ -31,7 +31,7 @@ test('signed angle conversion and timeline entries preserve flat, mountain and v
   for (const d of [-175, -33.7, 0, 125.5, 175]) expect(degrees(radians(d))).toBe(d);
   expect(degrees(radians(-181))).toBe(-175);
   expect(degrees(radians(180))).toBe(175);
-  expect(example.ops.map(stepName)).toEqual(['Draw crease', 'Valley fold']);
+  expect(example.ops.map((op) => stepName(op))).toEqual(['Draw crease', 'Valley fold']);
   expect(stepName({ op: 'clear' })).toBe('Clear crease');
   expect(stepName()).toBe('A4 sheet');
   expect([-1, 0, 1].map((angle) => stepName({ op: 'fold', angle }))).toEqual([

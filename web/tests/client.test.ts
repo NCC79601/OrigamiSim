@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { StudioClient } from '../src/client';
 import { example } from '../src/history';
+import { waterbomb } from '../src/layout';
 
 class TestSocket {
   static OPEN = 1;
@@ -29,7 +30,7 @@ class TestSocket {
     this.onmessage?.({ data: mesh });
   }
   handshake() {
-    this.event({ type: 'hello', version: '1.1.0' });
+    this.event({ type: 'hello', version: '1.2.0' });
     this.pair(0);
   }
 }
@@ -64,6 +65,39 @@ it('coalesces previews only and discards stale responses after commit', () => {
   socket.pair(4);
   expect(socket.sent).toHaveLength(4);
   expect(hooks.frame.mock.calls.map(([state]) => state.id)).toEqual([0, 1, 3, 4]);
+  client.dispose();
+});
+
+it('coalesces endpoint edits and never shows a draft after cancel', () => {
+  const { client, socket, hooks } = fixture();
+  for (const right of [0.091, 0.095, 0.108])
+    client.send({ type: 'layout', op: { ...waterbomb, right } });
+  expect(socket.sent).toHaveLength(1);
+  socket.pair(1, true);
+  expect(JSON.parse(socket.sent[1] ?? '')).toEqual({
+    id: 2,
+    type: 'layout',
+    op: { ...waterbomb, right: 0.108 },
+  });
+  client.send({ type: 'cancel' });
+  socket.pair(2, true);
+  socket.pair(3);
+  expect(hooks.frame.mock.calls.map(([state]) => state.id)).toEqual([0, 1, 3]);
+  client.dispose();
+});
+
+it('skips a degenerate layout draft but reports a rejected final edit', () => {
+  const { client, socket, hooks } = fixture();
+  const op = { ...waterbomb, horizontal: 0.192, right: 0.0871 };
+  client.send({ type: 'layout', op });
+  client.send({ type: 'layout', op: { ...op, right: 0.109 } });
+  socket.event({ type: 'error', id: 1, message: 'too close' });
+  expect(hooks.error).not.toHaveBeenCalled();
+  expect(socket.sent).toHaveLength(2);
+  socket.pair(2, true);
+  client.send({ type: 'commit', op });
+  socket.event({ type: 'error', id: 3, message: 'too close' });
+  expect(hooks.error).toHaveBeenCalledWith('too close');
   client.dispose();
 });
 

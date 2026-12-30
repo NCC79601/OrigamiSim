@@ -13,6 +13,7 @@ export default defineConfig({
   },
   build: {
     target: 'es2023',
+    outDir: process.env.ORIGAMI_WEB_DIST || 'dist',
     sourcemap: true,
     chunkSizeWarningLimit: 800,
   },

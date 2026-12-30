@@ -1,9 +1,9 @@
-# Flexible paper and single folds
+# Flexible paper and linked precreases
 
 Run `make setup` once at the repository root, then `make demo` and open
-[the local studio](http://127.0.0.1:8765). The studio supports a single
-straight crease on an A4 sheet. Adding a new line replaces the active crease.
-Undo restores the previous one.
+[the local studio](http://127.0.0.1:8765). Draw a single straight crease or
+choose the A4 waterbomb pattern. Drawing a new line replaces the current
+pattern. Undo restores it.
 
 ## Inspect overlapping panels
 
@@ -43,6 +43,32 @@ before dragging. The history stores the picked UV and ordered displacement
 targets in meters, one per solver frame. Undo or open the saved file to
 reconstruct the frozen motion state, including velocities. **Release** adds
 a history step after unloading. Holding does not create plastic curvature.
+
+## Compare linked and fixed precreases
+
+Choose **Waterbomb** and move the square endpoint along the right edge.
+The round handle changes the angle of the selected line. Selecting a
+different line first unfolds the previous one. The three precreases are
+edges in one continuous mesh. Only the selected line has a nonzero rest
+angle when folded. Simultaneous collapse remains outside this example.
+
+Heights are measured from the bottom of the sheet. The intersection of A
+and B has coordinates (x, 87 + x) in millimetres, where x = 210² / (507 − h)
+and h is the height of the right endpoint of A.
+
+| A end (mm) | C setting | C height (mm) | Crossings |
+| --- | --- | --- | --- |
+| 87 | Linked | 192 | One shared point |
+| 108 | Linked | 197.526 | One shared point |
+| 108 | Fixed at the original height | 192 | Three distinct points |
+
+Click **Linked** to store the current height of C. Click **Fixed** to
+restore the link. Each action has its own history entry. A linked document
+stores a null horizontal height and computes the crossing again on replay.
+Julia cuts the material polygons in a fixed order, sharing each new vertex
+between incident panels. Mesh cuts below 0.1 mm in triangle altitude are
+rejected before refinement. A refined altitude below 5 mm prevents dynamic
+grabs. Relink C to try Bend on the shared crossing.
 
 ## Try a diagonal fold
 

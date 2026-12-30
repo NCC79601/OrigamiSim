@@ -216,6 +216,8 @@ canvas {
 }
 .popup {
   width: min(320px, 90%);
+  max-height: calc(100% - 84px);
+  overflow-y: auto;
   bottom: 72px;
   right: 20px;
   border-radius: 14px;
@@ -480,6 +482,9 @@ footer {
   }
   body {
     grid-template-rows: 54px 1fr 31px;
+  }
+  .toolbar {
+    top: 8px;
   }
   .examples {
     padding-block: 8px;

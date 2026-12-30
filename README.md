@@ -43,9 +43,21 @@ The smaller of the two panels moves. For equal areas the panel to the left
 of the directed crease moves. A positive angle is a valley fold. The allowed
 range is −175° to +175°.
 
+## Try linked A4 precreases
+
+1. Choose **Waterbomb**. Drag the square on the right edge up from 87 to
+   108 mm, or type 108 in **A end**. The red horizontal crease C moves from
+   192 to 197.526 mm as the blue diagonals cross higher on the page.
+2. Undo the move. Click **Linked** to fix C at 192 mm. Move A again and
+   compare the three distinct crossings. Click **Fixed** to relink.
+3. Choose **A**, **B** or **C** and drag the round handle to pre-fold it.
+   Switching lines unfolds the previous one. Unfold before dragging the
+   square again. Press M to inspect the shared mesh.
+
 ## Model and limits
 
-The studio supports **one active straight crease**. In the absence of loads
+The studio supports a free straight crease or the waterbomb preset with
+**one active rest angle**. In the absence of loads
 and self-contact, the single-fold equilibrium has a direct solution. Rotating
 one panel through its rest angle preserves every triangle's metric and all
 other hinge angles. Julia checks the solution with a discrete shell residual.
@@ -55,7 +67,8 @@ has 247 vertices and 432 triangles, the blank sheet has 315 and 560.
 Hold freezes an intermediate state under a temporary load. A saved grip
 replays its sampled trajectory. The studio limits each grip to 60 mm and 600
 solver frames. Very narrow panels still support Fold but can be too thin for
-the current dynamic mesh.
+the current dynamic mesh. This can happen when fixing C separates nearby
+crossings. Relink C to restore a shared crossing and resume bending.
 
 There is no self-contact, stacked-layer editing, plastic pressing or inverse
 design yet. The residual checks elastic balance only. See the

@@ -19,12 +19,18 @@ export const fragmentShader = `
   uniform vec3 axis;
   uniform float bend;
   uniform bool hasCrease;
+  // A endpoint, C height and selected precrease (1..3, zero for a single fold).
+  uniform vec3 pattern;
   varying vec2 materialUV;
   varying vec3 surfaceNormal;
   float grain(vec2 p) {
     vec3 q = fract(vec3(p.xyx) * vec3(.1031,.1030,.0973));
     q += dot(q,q.yzx + 33.33);
     return fract((q.x + q.y) * q.z);
+  }
+  float stroke(float distanceUV, float radius) {
+    float pixels=abs(distanceUV)/max(length(vec2(dFdx(distanceUV),dFdy(distanceUV))),1.e-8);
+    return 1.-smoothstep(radius*screenScale-.5,radius*screenScale+.5,pixels);
   }
   // Estimate how much of the nearby image is occupied by a closer layer.
   // Compare with the extrapolated tangent plane, so even a steeply inclined
@@ -67,10 +73,19 @@ export const fragmentShader = `
     color *= 1.-.62*overlap();
     color = mix(color,vec3(.085,.13,.21),edge*.56);
     // UV interpolation follows the actual subdivided hinge on each triangle.
-    float pixels = abs(d) / max(length(vec2(dFdx(d),dFdy(d))), 1.e-8);
-    if (hasCrease) {
-      float line = smoothstep(screenScale-.5,screenScale+.5,pixels);
-      color = mix(vec3(.0185,.1095,.7835),color,line);
+    vec3 blue = vec3(.0185,.1095,.7835);
+    vec3 red = vec3(.75,.045,.065);
+    if (pattern.z > 0.) {
+      float a = materialUV.y - mix(${HEIGHT}, pattern.x, materialUV.x / ${WIDTH});
+      float b = materialUV.y - (materialUV.x + .087);
+      float c = materialUV.y - pattern.y;
+      float diagonal = max(stroke(a,.85),stroke(b,.85));
+      color = mix(color,blue,.72*diagonal);
+      color = mix(color,red,.72*stroke(c,.85));
+      // The selected crease remains readable even at a triple intersection.
+      color = mix(color,pattern.z == 3. ? red : blue,stroke(d,1.5));
+    } else if (hasCrease) {
+      color = mix(color,blue,stroke(d,1.));
     }
     gl_FragColor = vec4(color,1.);
     #include <colorspace_fragment>

@@ -9,7 +9,7 @@ export default defineConfig({
   timeout: 45000,
   expect: { timeout: 15000 },
   webServer: {
-    command: `julia --project=.. -e 'using OrigamiSim; serve(;port=18765)'`,
+    command: `julia --project=.. -e 'using OrigamiSim; serve(;port=18765, static_dir=abspath(get(ENV, "ORIGAMI_WEB_DIST", "dist")))'`,
     url: baseURL,
     timeout: 120000,
   },

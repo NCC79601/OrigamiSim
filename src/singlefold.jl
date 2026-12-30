@@ -84,8 +84,13 @@ function single_fold(a::SVector{2, Float64}, b::SVector{2, Float64}, angle::Floa
     spec = paper_spec(:a4)
     w, h = spec.width, spec.height
     mesh = _chord_mesh(a, b, angle, w, h)
+    side=_rotate_panel!(mesh, a, b, angle)
+    return _checked_fold(mesh, side)
+end
+
+function _rotate_panel!(mesh, a, b, angle)
     axis = b - a
-    side = moving_side(a, b, w, h)
+    side = moving_side(a, b)
     normal = side * SVector(-axis[2], axis[1]) / hypot(axis[1], axis[2])
     s, c = sincos(angle)
     for (i, p) in pairs(mesh.rest_uv)
@@ -96,5 +101,5 @@ function single_fold(a::SVector{2, Float64}, b::SVector{2, Float64}, angle::Floa
             mesh.positions[i] = SVector(uv[1], uv[2], d * s)
         end
     end
-    return _checked_fold(mesh, side)
+    return side
 end

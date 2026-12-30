@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { creaseVertices } from './geometry';
-import type { Crease, Mesh } from './protocol';
+import type { Crease, Layout, Mesh } from './protocol';
 
 import { fragmentShader, gridFragment, gridVertex, vertexShader } from './shaders';
 
@@ -49,6 +49,7 @@ function splitPanel(mesh: Mesh, seam: number[], crease: Crease | null) {
 export class Sheet extends THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> {
   private readonly axis = new THREE.Vector3();
   private readonly bend = { value: 0 };
+  private readonly pattern = new THREE.Vector3();
   private readonly hasCrease = { value: false };
   private readonly grid: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
   private readonly screenScale = { value: 1 };
@@ -73,6 +74,7 @@ export class Sheet extends THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial
     );
     this.material.uniforms = {
       axis: { value: this.axis },
+      pattern: { value: this.pattern },
       bend: this.bend,
       hasCrease: this.hasCrease,
       surfaceDepth: this.surfaceDepth,
@@ -148,7 +150,10 @@ export class Sheet extends THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial
   }
 
   /** Update the deformed sheet while retaining buffers for unchanged topology. */
-  update(mesh: Mesh, crease: Crease | null) {
+  update(mesh: Mesh, crease: Crease | null, layout: Layout | null = null) {
+    // Resolved coordinates come from Julia, including an unlinked C coincident with P.
+    if (layout) this.pattern.set(layout.right, layout.height, { A: 1, B: 2, C: 3 }[layout.line]);
+    else this.pattern.set(0, 0, 0);
     if (!this.matches(mesh, crease)) {
       this.seam = crease ? creaseVertices(mesh.uvs, crease) : [];
       this.path.length = 0;
@@ -192,15 +197,19 @@ export class Sheet extends THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial
 }
 
 /** Build a transparent, pixel-sized marker with either a snap dot or a drag affordance. */
-export function markerMaterial(grip: boolean): THREE.SpriteMaterial {
+export function markerMaterial(
+  grip: boolean | 'endpoint',
+  color = '#255de5',
+): THREE.SpriteMaterial {
   const icon = document.createElement('canvas');
   icon.width = icon.height = 96;
   const ctx = icon.getContext('2d');
   if (!ctx) throw new Error('Missing 2D canvas support');
   ctx.translate(48, 48);
   ctx.beginPath();
-  ctx.arc(0, 0, 40, 0, Math.PI * 2);
-  ctx.fillStyle = '#255de5';
+  if (grip === 'endpoint') ctx.roundRect(-33, -40, 66, 80, 16);
+  else ctx.arc(0, 0, 40, 0, Math.PI * 2);
+  ctx.fillStyle = color;
   ctx.fill();
   ctx.strokeStyle = '#fff';
   ctx.lineWidth = grip ? 6 : 12;
