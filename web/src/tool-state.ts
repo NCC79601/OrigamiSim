@@ -4,6 +4,8 @@ import type { Tool } from './scene';
 
 const tips: Record<Tool, string> = {
   grab: 'Drag a corner or edge to fold',
+  hold: 'Click or drag to hold a point · Scroll to adjust its depth',
+  refine: 'Drag to refine the mesh · Press M to finish',
   pull: 'Drag to lift · Scroll while dragging to adjust depth',
   brush: 'Click a flap to press it down · Drag to crease',
   pin: 'Click to pin a point · Click a lock to release',
@@ -15,29 +17,56 @@ const tips: Record<Tool, string> = {
 };
 
 /** Material focus and selection are distinct when inspecting hidden layers. */
-export type ToolSelection = Pick<LayerEditor, 'selection' | 'isSelected' | 'selected' | 'active'>;
+export type ToolSelection = Pick<
+  LayerEditor,
+  'selection' | 'isSelected' | 'selected' | 'active' | 'merged'
+>;
+
+/** Material grips that restrict tool changes while a hand is active. */
+export type Hands = Pick<Bench, 'held' | 'hand' | 'grips'>;
+
+/** Keep shortcuts and buttons in sync while points are being held. */
+export function toolAllowed(tool: Tool, b: Hands) {
+  if (b.held) return tool === 'brush';
+  if (b.grips?.length) return tool === 'hold' || tool === 'pick' || tool === 'brush';
+  if (b.hand) return tool === 'hold' || tool === 'grab' || tool === 'brush';
+  return true;
+}
 
 /** Compute available actions independently of the document transport and DOM. */
 export function toolState(
   tool: Tool,
-  b: Pick<Bench, 'spread' | 'held' | 'ridge' | 'bonds' | 'hand'>,
+  b: Pick<Bench, 'spread' | 'held' | 'ridge' | 'bonds' | 'hand' | 'grips'>,
   layers: ToolSelection,
   canLift = false,
 ) {
   const hand = b.hand;
-  const held = !!b.held || !!hand;
+  const grips = b.grips?.length ?? 0;
+  const held = !!b.held || !!hand || grips > 0;
+  const painting = tool === 'refine';
   const hasFocus = !!layers.active;
   const count = layers.selected.length;
   const picking = tool === 'pick';
   const pinning = tool === 'pin' || tool === 'clamp';
   const guiding = tool === 'align' || tool === 'through';
   const turning = tool === 'angle';
-  const locked = !turning && !held && (hasFocus || count > 0);
-  const actions = locked && !guiding && !pinning && !b.spread;
-  const merge = actions && picking;
-  const context = turning || guiding || pinning || locked;
+  const locked = !turning && !painting && !b.held && !hand && (hasFocus || count > 0);
+  const actions = locked && !held && !guiding && !pinning && !b.spread;
+  const split = actions && picking && layers.isSelected ? layers.merged : undefined;
+  const merge = actions && picking && (!split || count > 1);
+  const context = painting || turning || guiding || pinning || locked;
   let hint = tips[tool];
-  if (hand) {
+  if (grips) {
+    hint = picking
+      ? 'Select the layer you want to hold'
+      : tool === 'brush'
+        ? 'Click the paper to press down'
+        : grips === 1
+          ? 'Hold a second point · Click the first to release'
+          : 'Drag a hand to adjust it · Click to release';
+  } else if (hand && tool === 'hold') {
+    hint = 'Drag the lifted point or hold a second point';
+  } else if (hand) {
     hint =
       hand.lift < 1
         ? 'Lift the corner fully before spreading it'
@@ -61,6 +90,8 @@ export function toolState(
             : b.spread
               ? 'Add this layer to the selection'
               : 'Add this layer or press it on its own';
+    else if (split)
+      hint = `${split.count} merged faces · Split this face or use Grab to move the stack`;
     else if (count > 1) hint = 'Merge faces or remove one from the list';
     else if (canLift) hint = 'Lift this corner or select another face';
     else
@@ -81,13 +112,18 @@ export function toolState(
     locked,
     context,
     merge,
+    split,
+    grips,
+    painting,
     toggle: picking && locked && hasFocus && !layers.isSelected,
     canToggle: layers.isSelected || count < 8,
     canMerge: count >= 2 && count <= 8,
-    lift: hand ? hand.lift < 1 && hand.spread === 0 : actions && picking && canLift && count <= 1,
+    lift: hand
+      ? hand.lift < 1 && hand.spread === 0
+      : actions && picking && !split && canLift && count <= 1,
     spread: !!hand && hand.spread < 1,
     canSpread: !!hand && hand.lift >= 1 && hand.spread < 1,
-    lower: !!hand || actions,
-    flatten: !turning && !held && !pinning && !guiding && !b.spread,
+    lower: grips === 2 || !!hand || actions,
+    flatten: !painting && !split && !turning && !held && !pinning && !guiding && !b.spread,
   };
 }

@@ -3,6 +3,7 @@ import { expect, type Page, test } from '@playwright/test';
 import { Vector3 } from 'three';
 import { PaperCamera } from '../src/camera';
 import { nearestVertex } from '../src/geometry';
+import { contains, LayerPick } from '../src/layer-pick';
 import { decodeMesh, type FrameState, type Mesh } from '../src/protocol';
 
 async function freeStudio(page: Page) {
@@ -385,15 +386,26 @@ test('press a selected flap, merge two layers, reopen and split without moving t
   await click('lower');
   await step(15);
   const stack = current();
-  expect(stack.state.document?.ops.at(-1)).toMatchObject({ op: 'lower', adaptive: true });
+  expect(stack.state.document?.ops.at(-1)).toMatchObject({
+    op: 'lower',
+    adaptive: true,
+    dense: true,
+    quality: true,
+  });
   expect(Math.max(...stack.mesh.positions.filter((_, i) => i % 3 === 2))).toBeLessThan(0.026);
   expect(stack.info.fixed).toEqual(fixed);
   await click('pick');
   await page.mouse.click(...to(62, 22));
   await expect(page.locator('#layer')).toHaveText('Layer 1 / 4');
   await expect(page.locator('#merge')).toBeDisabled();
-  await click('next');
-  await click('toggleFace');
+  // Repeating a click toggles the hit, even with three hidden layers below.
+  await page.mouse.click(...to(62, 22));
+  await expect(page.locator('#lock')).toBeHidden();
+  await page.mouse.click(...to(62, 22));
+  await page.keyboard.down('Shift');
+  await page.mouse.click(...to(62, 22));
+  await page.keyboard.up('Shift');
+  await expect(page.locator('#layer')).toHaveText('Layer 2 / 4');
   await expect(page.locator('#merge')).toBeEnabled();
   await page.keyboard.press('Escape');
   await expect(page.locator('#lock')).toBeHidden();
@@ -412,12 +424,14 @@ test('press a selected flap, merge two layers, reopen and split without moving t
   expect(pairs?.[0]?.a).not.toEqual(pairs?.[0]?.b);
   expect(current().state.document?.ops.at(-1)).toEqual({
     op: 'merge',
+    stack: true,
     points: expect.arrayContaining([pairs?.[0]?.a, pairs?.[0]?.b]),
   });
   await expect(page.locator('#lock')).toBeHidden();
   await expect(page.locator('#unfold')).toBeDisabled();
+  expect(current().info.stacks?.[0]).toHaveLength(2);
   await click('pin');
-  await expect(page.locator('#split')).toBeVisible();
+  await expect(page.locator('#split')).toBeHidden();
   await click('pull');
   await drag(to(62, 22), to(62, 35));
   await step(17);
@@ -434,15 +448,39 @@ test('press a selected flap, merge two layers, reopen and split without moving t
   await page.locator('#file').setInputFiles(path);
   await step(17);
   expect(current().info.bonds).toEqual(pairs);
-  const beforeSplit = current().mesh.positions;
+  // Locate a saved material hit on the moved sheet, independent of tessellation.
+  const {
+    mesh: moved,
+    info: { panels },
+  } = current();
+  const beforeSplit = moved.positions;
+  const pick = pairs?.[0]?.a;
+  if (!pick) throw Error('Missing bond');
+  const panel = panels.findIndex((p) => contains(p, pick));
+  const location = new LayerPick(moved, panels).path(panel, pick, pick)[0];
+  if (!location) throw Error('Cannot locate merged face');
+  const selectPair = async () => {
+    await click('pick');
+    await page.mouse.click(...xy(location));
+    await expect(page.locator('#split')).toBeVisible();
+    await expect(page.locator('#splitStack')).toBeHidden();
+  };
+  await expect(page.locator('#split')).toBeHidden();
+  await selectPair();
   await click('split');
   await step(18);
-  expect(current().state.document?.ops.at(-1)).toEqual({ op: 'split', ...pairs?.[0] });
+  expect(current().state.document?.ops.at(-1)).toMatchObject({
+    op: 'split',
+    group: false,
+    points: [expect.any(Array)],
+  });
   expect(current().info.bonds).toEqual([]);
   expect(current().mesh.positions).toEqual(beforeSplit);
   await click('undo');
   await expect(page.locator('#count')).toHaveText('17 / 18');
-  await expect(page.locator('#split')).toBeVisible();
+  expect(current().info.bonds).toEqual(pairs);
+  await expect(page.locator('#split')).toBeHidden();
+  await selectPair();
   await click('redo');
   await step(18);
   await expect(page.locator('#split')).toBeHidden();
@@ -472,8 +510,8 @@ test('press a selected flap, merge two layers, reopen and split without moving t
   await step(18);
   expect(current().state.document?.ops.at(-1)).toMatchObject({ op: 'lower', adaptive: true });
   expect(current().mesh.positions).toEqual(stack.mesh.positions);
-  // A single operation can bind the entire stack. Split names an actual
-  // contact pair and leaves the rest of the assembly intact.
+  // A single operation binds the entire stack. Detaching one face must
+  // preserve every connection that does not touch that material face.
   await click('pick');
   await page.mouse.click(...to(62, 22));
   for (let depth = 2; depth <= 4; depth++) {
@@ -483,24 +521,58 @@ test('press a selected flap, merge two layers, reopen and split without moving t
   }
   await click('merge');
   await step(19);
-  const tree = current().info.bonds;
+  const merged = current();
+  const tree = merged.info.bonds ?? [];
   expect(tree).toHaveLength(3);
-  await click('showBonds');
-  const rows = page.locator('#bondList button');
-  await expect(rows).toHaveCount(3);
-  await rows.nth(1).click();
+  expect(merged.info.stacks?.[0]).toHaveLength(4);
+  await click('pick');
+  await page.mouse.click(...to(62, 22));
+  await expect(page.locator('#splitStack')).toBeVisible();
+  await click('split');
   await step(20);
-  expect(current().info.bonds).toHaveLength(2);
-  expect(current().info.bonds).not.toContainEqual(tree?.[1]);
+  const split = current().state.document?.ops.at(-1);
+  if (split?.op !== 'split' || !('points' in split) || !split.points[0])
+    throw Error('Missing face split');
+  expect(split.group).toBe(false);
+  expect(split.points).toHaveLength(1);
+  const at = split.points[0];
+  const face = merged.info.panels.find((poly) => contains(poly, at));
+  if (!face) throw Error('Unknown split face');
+  const untouched = tree.filter(({ a, b }) => !contains(face, a) && !contains(face, b));
+  expect(untouched.length).toBeLessThan(tree.length);
+  expect(untouched.length).toBeGreaterThan(0);
+  expect(current().info.bonds).toEqual(untouched);
+  expect(current().mesh.positions).toEqual(merged.mesh.positions);
   const n = current().mesh.positions.length;
   await click('wire');
   await click('refine');
   await step(21);
+  expect(current().state.document?.ops.at(-1)).toMatchObject({ op: 'refine', quality: true });
   expect(current().mesh.positions.length).toBeGreaterThan(n);
-  expect(current().info.bonds).toHaveLength(2);
+  expect(current().info.bonds).toEqual(untouched);
   await click('undo');
   await expect(page.locator('#count')).toHaveText('20 / 21');
   expect(current().mesh.positions).toHaveLength(n);
+  await click('undo');
+  await expect(page.locator('#count')).toHaveText('19 / 21');
+  expect(current().info.bonds).toEqual(tree);
+  // Next is inspection only. A hidden member must be selected before Split.
+  await click('pick');
+  await page.mouse.click(...to(62, 22));
+  await click('next');
+  await expect(page.locator('#split')).toBeHidden();
+  await expect(page.locator('#splitStack')).toBeHidden();
+  await click('toggleFace');
+  await click('splitStack');
+  await step(20);
+  expect(current().state.document?.ops.at(-1)).toMatchObject({
+    op: 'split',
+    group: true,
+    points: [expect.any(Array)],
+  });
+  expect(current().info.bonds).toEqual([]);
+  expect(current().info.stacks).toEqual([]);
+  expect(current().mesh.positions).toEqual(merged.mesh.positions);
 });
 
 test('fold a blank sheet into four layers using only mouse gestures', async ({ page }) => {
@@ -681,6 +753,11 @@ test('pin multiple points without silently releasing a nearby lock', async ({ pa
   await page.locator('#undo').click();
   await expect(count).toHaveText('3 / 4');
   expect(current().info.fixed).toHaveLength(1);
+  await page.locator('#grab').click();
+  await page.mouse.click(...to(110, 103));
+  await step(4);
+  expect(current().info.anchors).toEqual([]);
+  expect(current().state.document?.ops.at(-1)).toMatchObject({ op: 'anchor', at: second?.at });
 });
 test('lift, spread and press a free corner on a hand-folded stack without scoring', async ({
   page,
@@ -923,4 +1000,50 @@ test('a window interruption saves the held pass while Escape only cancels the cu
   await page.locator('#release').click();
   await step(4);
   expect(current().info.held).toBeNull();
+});
+
+test('paint a mesh stroke and steer two hands independently without setting a crease', async ({
+  page,
+}) => {
+  const { step, current, to, drag, xy, actual } = await freeStudio(page);
+  const initial = current().mesh.positions.length;
+  await page.keyboard.press('m');
+  await expect(page.locator('#brushRadius')).toBeVisible();
+  await page.locator('#brushRadius').press('ArrowRight');
+  await drag(to(53, 50), to(101, 57));
+  await step(1);
+  expect(current().mesh.positions.length).toBeGreaterThan(initial);
+  expect(current().state.document?.ops.at(-1)).toMatchObject({
+    op: 'refine',
+    quality: true,
+    radius: 0.023,
+  });
+  await page.keyboard.press('h');
+  await page.mouse.click(...to(46, 133));
+  await step(2);
+  const fixed = current().info.grips?.[0];
+  if (!fixed) throw new Error('Missing first grip');
+  const first = () => actual(fixed[0] * 1000, fixed[1] * 1000);
+  const anchor = first();
+  await drag(to(139, 147), to(112, 148));
+  await step(3);
+  expect(first()).toEqual(anchor);
+  expect(current().info.grips).toHaveLength(2);
+  expect(current().info.anchors).toEqual([]);
+  const moving = current().info.grips?.[1];
+  if (!moving) throw new Error('Missing second grip');
+  const second = () => actual(moving[0] * 1000, moving[1] * 1000);
+  const raised = second();
+  expect(raised.z).toBeGreaterThan(0.004);
+  await drag(xy(first()), to(65, 153));
+  await step(4);
+  expect(second()).toEqual(raised);
+  expect(first().distanceTo(anchor)).toBeGreaterThan(0.004);
+  await page.mouse.click(...xy(second()));
+  await step(5);
+  expect(current().info.grips).toEqual([fixed]);
+  await page.locator('#letGo').click();
+  await step(6);
+  expect(current().info.grips).toEqual([]);
+  expect(current().info.imprints).toEqual([]);
 });

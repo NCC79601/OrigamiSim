@@ -68,9 +68,13 @@ end
 
 include("dense_pressure.jl")
 
-function lower_layers(b, points, motion; adaptive = false, dense = false)
+function lower_layers(b, points, motion; adaptive = false, dense = false, quality = false)
     adaptive=adaptive||dense
-    m=adaptive ? adaptive_pressure(b, points; dense, motion) : deepcopy(b.mesh)
+    # Crossing folds make an individual panel sensitive to changes in
+    # its attachment stencil. Keep reversible midpoint splits under load.
+    local_panel=quality && !isempty(points) && length(bench_panels(b.scores, b.mesh))>1
+    quality=quality && !local_panel
+    m=adaptive ? adaptive_pressure(b, points; dense, motion, quality) : deepcopy(b.mesh)
     if !isnothing(motion)
         for frame in motion.frames
             resize!(frame, length(m.positions))
@@ -100,7 +104,7 @@ function lower_layers(b, points, motion; adaptive = false, dense = false)
         # Re-evaluate curvature half way through the load. Rebuild the
         # fixed-size workspace only after a topology change.
         if adaptive && i==13
-            refined=pressure_pass(b, m, points; motion, dense)
+            refined=pressure_pass(b, m, points; motion, dense, quality)
             if refined!==m
                 m=refined
                 w=ShellWork(m, b; gap)
@@ -141,7 +145,7 @@ function lower_layers(b, points, motion; adaptive = false, dense = false)
     minimize!(x, w, GrabState(), 128; motion)
     _check_edge_strain(m, w)
     if adaptive
-        compact=compact_pressure(b, m, b.mesh; motion)
+        compact=compact_pressure(b, m, b.mesh; motion, quality)
         if compact!==m
             m=compact
             w=ShellWork(m, b; gap)
@@ -149,5 +153,6 @@ function lower_layers(b, points, motion; adaptive = false, dense = false)
             _check_edge_strain(m, w)
         end
     end
-    return bench_result(b, m, w)
+    state=bench_result(b, m, w)
+    return local_panel ? _sample_seated_panel(state, points, motion) : state
 end

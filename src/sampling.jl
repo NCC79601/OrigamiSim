@@ -1,3 +1,5 @@
+include("mesh_brush.jl")
+
 # Refine on the material chart. The longest unconstrained edges receive
 # midpoints, with at most one split per triangle in each pass.
 function _refine_level(m, regions)
@@ -10,30 +12,56 @@ function _refine_level(m, regions)
     return m
 end
 
-function refine_sheet(b, points)
+"""Refine the requested material panels or a finite-radius stroke inside a panel."""
+function refine_sheet(b, points; quality = false, path = PointUV[], radius = 0.0)
     m=b.mesh
     cells=bench_panels(b.scores, m)
     regions=[locate_panel(b.scores, p, stock(m); cells) for p in points]
-    refined=_refine_level(m, regions)
+    if !isempty(path)
+        quality && 0.004<=radius<=0.08 || throw(ArgumentError("Invalid mesh brush radius."))
+        foreach(at->bench_node(m, at), path)
+        if isempty(regions)
+            push!(regions, locate_panel(b.scores, first(path), stock(m); cells))
+        end
+    end
+    level=SamplingLevel(regions, path, radius, quality)
+    width=maximum(first, m.rest_uv)
+    registered=isempty(b.bonds) && all(eachindex(m.rest_uv)) do i
+        u, v=m.rest_uv[i]
+        m.positions[i]==Offset3(b.back ? width-u : u, v, 0) && iszero(m.velocities[i])
+    end
+    refined=quality ? _quality_level(m, level; retile = registered) :
+            _refine_level(m, regions)
     refined===m && throw(ArgumentError("No more safe subdivisions in this area."))
+    return _sampled_state(b, refined, level)
+end
+
+function _sampled_state(b, refined, level)
+    m=b.mesh
     apply_anchors!(refined, b.anchors)
     state=measure_sheet(b.scores, b.anchors, refined, b.moved, ShellWork(refined, b);
         back = b.back, spread = b.spread, bonds = b.bonds)
     parent=b.sampling
-    levels=isnothing(parent) ? [regions] : push!(copy(parent.levels), regions)
+    levels=isnothing(parent) ? [level] : push!(copy(parent.levels), level)
     sampling=Sampling(isnothing(parent) ? m : parent.mesh, levels)
     return with_grip(state, nothing, sampling)
 end
 
-# Consecutive explicit midpoint refinements have a lossless parent.
+# Consecutive explicit material refinements have a lossless parent.
 # Use its basis to move the fingers without locking the bending mode.
 # Rebuild the requested samples after each increment, including every
 # transient frame. Pressure and release then solve on the full mesh.
 function prolong_grip(m, levels, motion)
     fine=m
-    for regions in levels
-        fine=_refine_level(fine, regions)
+    for level in levels
+        fine=level.quality ? _quality_level(fine, level) :
+             _refine_level(fine, level.regions)
     end
+    _sample_frames!(m, fine, motion)
+    return fine
+end
+
+function _sample_frames!(m, fine, motion)
     if fine!==m && !isnothing(motion)
         n=length(m.positions)
         for frame in motion.frames
@@ -48,5 +76,18 @@ function prolong_grip(m, levels, motion)
             end
         end
     end
-    return fine
+    return nothing
+end
+
+# Keep the support of a loaded crease on its conforming parent basis.
+# Rebuild local samples only after springback, as for an explicit stroke.
+function _sample_seated_panel(state, points, motion)
+    m=state.mesh
+    cells=bench_panels(state.scores, m)
+    regions=[locate_panel(state.scores, p, stock(m); cells) for p in points]
+    level=SamplingLevel(regions, PointUV[], 0.0, true, true)
+    refined=_quality_level(m, level)
+    refined===m && return state
+    _sample_frames!(m, refined, motion)
+    return _sampled_state(state, refined, level)
 end

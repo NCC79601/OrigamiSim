@@ -136,13 +136,13 @@ export class SupportMarks {
     positions.needsUpdate = state.needsUpdate = true;
   }
 
-  /** Only visible primary anchors accept clicks. Preserve the sidebar order. */
-  pinAt(ray: THREE.Ray) {
+  /** Find the closest visible lock within the given CSS pixel radius, retaining sidebar order. */
+  pinAt(ray: THREE.Ray, radius = 13) {
     if (!this.anchors.visible) return -1;
     const geometry = this.anchors.geometry;
     const p = new THREE.Vector3();
     let hit = -1,
-      best = 13;
+      best = radius;
     for (let i = 0; i < geometry.drawRange.count; i++) {
       if (geometry.getAttribute('state').getZ(i) === 0) continue;
       p.fromBufferAttribute(geometry.getAttribute('position'), i);

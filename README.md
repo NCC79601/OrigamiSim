@@ -65,8 +65,8 @@ pins and clamps before using either action.
 ## Work with overlapping layers
 
 - Choose **Pin** and click anywhere inside a face or on an edge. The
-  mesh splits at each pick, subject to triangle quality and node limits. Click a lock to
-  remove it. The pin count opens a list, including hidden pins.
+  mesh splits at each pick, subject to triangle quality and node limits.
+  Click a visible lock in **Grab**, **Pull** or **Pin** to remove it. The pin count opens a list, including hidden pins.
   **Release raised pins** frees supports above 5 mm while keeping the
   ones on the table. **Release all** clears the set in one undoable edit.
 - **Pin → Clamp panel** holds a region bounded by scores or continuous
@@ -74,10 +74,11 @@ pins and clamps before using either action.
   on visible layers. A half stroke alone leaves a single panel.
   Use point pins until a crease divides that panel.
 - **Layer** selects the front hit at the clicked spot. **Next** cycles
-  through the stack. Turn the view to inspect a hidden flap before
-  pulling it. Select another face or use **Next** and **Add** for
-  a hidden layer. Choose **Merge** for two to eight overlapping faces. The overlap stays clamped across other
-  operations and save/load. **Split** releases one pair in place.
+  through the stack. Click a selected face again to deselect it. Use
+  **Next** and **Add** or Shift-click for a hidden layer. **Merge** joins
+  two to eight overlapping faces through adjacent surfaces, including
+  surfaces in an existing stack. Select a tinted face for **Split face**
+  or **Split stack**. Merges survive editing and save/load.
 - Press **A** for **Angle**. Click a crease and scroll to turn it.
   Hold **Shift** for finer steps. **Reverse** changes the target sign.
   **Flat** opens the selected crease. The readout shows the measured angle.
@@ -100,7 +101,14 @@ imports version 1 A4 free-fold histories. Save before closing the tab.
 
 ## Continue folding the stack
 
-With **Grab**, drag an exposed folded tip up and inwards. Drag the
+Press **H** for **Hold**. Drag one side of a folded rim towards the
+centre, then drag the other side away. The numbered markers show where
+the hands are holding. Move either one again or scroll during a drag
+to adjust its depth. Click a marker to let go of just that side.
+Choose **Press** and click the paper to compress the bends. If the
+pocket springs back, adjust the grip spacing and try again.
+
+For an assisted motion with **Grab**, drag an exposed folded tip up and inwards. Drag the
 raised tip again to open the pocket. Choose **Press down** to set the
 new bends or **Let go** to release it without pressing. The same grip
 is available through **Layer → Lift → Spread**. See the
@@ -114,8 +122,9 @@ The mesh refines at point registration, near a free pull and at sharp
 bends during pressing or unfolding. During a press, the mesh prioritizes
 edges across the bend and frees redundant new points after unloading.
 Use **Show mesh → Refine** to add samples on selected faces or the whole
-sheet. The 640-node budget and 1 mm minimum triangle altitude
-limit repeated cuts. Other parts of the sheet remain mechanically coupled, so their
+sheet. Press **M** to brush more detail onto one area. The budget is
+640 nodes. Most subdivisions need 1 mm of triangle altitude. Fine
+elastic samples at folded rims can use down to 0.4 mm. Other parts of the sheet remain mechanically coupled, so their
 recovery depends on nearby creases and restraints. The current model
 uses soft, frictionless contact and quasi-static motion. It omits gravity,
 inertia and material calibration.

@@ -21,19 +21,21 @@ end
 # Solve on the adjacent layers, never across a third one. A minimum spanning
 # tree chooses the least travel among unobstructed overlaps. Sorting the input
 # by material position fixes the tie order independently of click order.
-function _bond_tree(b, points)
+function _bond_tree(b, points; stack = false)
     2<=length(points)<=8 || throw(ArgumentError("Choose two to eight faces."))
     m=b.mesh
-    uv=sort(points; by = Tuple)
     cells=_bond_cells(b)
-    panels=[locate_panel(b.scores, at, stock(m); cells) for at in uv]
-    allunique(panels) || throw(ArgumentError("Choose each face only once."))
+    uv, panels=_bond_selection(b, points, cells)
     group=collect(eachindex(uv))
+    if stack && !isempty(b.bonds)
+        uv, panels, group=_expand_selection(b, cells, uv, panels)
+    end
     edges=Tuple{Float64, Int, Int, FaceBond}[]
     for i in eachindex(uv), j in (i + 1):length(uv)
 
         a, c=uv[i], uv[j]
-        if any(t->_bond_matches(t, a, c), b.bonds)
+        stack && group[i]==group[j] && continue
+        if !stack && any(t->_bond_matches(t, a, c), b.bonds)
             _bond_join!(group, i, j)
             continue
         end
@@ -60,15 +62,15 @@ function _bond_tree(b, points)
 end
 
 """
-    apply_bonds(b, points, motion=nothing)
+    apply_bonds(b, points, motion=nothing; stack=false)
 
 Close a connected selection of material faces on a private sheet. Soft
 stitches bring the layers into reach under the same contact and pin
 constraints as a pull. Register the seated overlap before tightening
 the permanent stitches, leaving hinge memory and prior bonds untouched.
 """
-function apply_bonds(b, points, motion = nothing)
-    guide=_bond_tree(b, points)
+function apply_bonds(b, points, motion = nothing; stack = false)
+    guide=_bond_tree(b, points; stack)
     m=deepcopy(b.mesh)
     trial=isnothing(motion) ? nothing : Motion(m.positions)
     isnothing(trial) || sample_motion!(trial, m.positions)
@@ -96,3 +98,5 @@ function apply_bonds(b, points, motion = nothing)
     end
     return m, bonds
 end
+
+include("bond_groups.jl")

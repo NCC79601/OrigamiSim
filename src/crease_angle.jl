@@ -62,12 +62,53 @@ function resolve_run(m, op)
     throw(ArgumentError("Select an existing crease between two junctions."))
 end
 
+# A turn cannot open a hinge glued along its entire length. Test the
+# two material triangles beside each segment, excluding an isolated
+# boundary touch from the registered footprint.
+function _clamped_turn(m, e, bonds)
+    i, j, k, l=m.hinge_edges[e]
+    uv=m.rest_uv
+    a=(uv[i]+uv[j]+uv[k])/3
+    b=(uv[i]+uv[j]+uv[l])/3
+    return any(bonds) do t
+        (in_panel(t.left, a) && in_panel(t.right, b) && _in_bond(t.patchA, a) &&
+         _in_bond(t.patchB, b)) ||
+            (in_panel(t.right, a) && in_panel(t.left, b) && _in_bond(t.patchB, a) &&
+             _in_bond(t.patchA, b))
+    end
+end
+
+# The angular grip must yield before the existing stitches pull apart.
+# Reject unsafe increments, including their display samples, and try
+# again with a weaker turning moment from the last accepted pose.
+function _stack_turn_step!(m, w, es, n, motion, saved)
+    x=m.positions
+    copyto!(saved, x)
+    checkpoint=isnothing(motion) ? 0 : motion.used
+    for _ in 1:5
+        minimize!(x, w, GrabState(), n; motion)
+        if _edge_strain_ok(m, w) && _bonds_closed(m, w.bonds)
+            _, _, gap=contact!(
+                nothing, nothing, x, w.contact, w.gap, CONTACT_K, w.cache, w.bonds)
+            gap>0.05*BOND_GAP && return
+        end
+        copyto!(x, saved)
+        isnothing(motion) || (motion.used=checkpoint)
+        w.p.hinge_stiffness[es].*=0.5
+    end
+    throw(ArgumentError("This turn would stretch the paper or separate a merged face. Try a smaller angle."))
+end
+
 # Increase bending resistance only while the hand is turning the hinge.
 # Approach through zero on reversals instead of taking the wrapped angle
 # across ±pi, where two adjacent paper faces would have to pass through.
-function turn_crease(b, op, motion)
+function turn_crease(b, op, motion; stack = false)
     m=deepcopy(b.mesh)
     es=resolve_run(m, op)
+    guarded=stack && !isempty(b.bonds)
+    if guarded && all(e->_clamped_turn(m, e, b.bonds), es)
+        throw(ArgumentError("Split the faces across this crease before turning it."))
+    end
     x=m.positions
     angles=[dihedral_angle((x[i] for i in m.hinge_edges[e])...) for e in es]
     for e in es
@@ -76,7 +117,17 @@ function turn_crease(b, op, motion)
     end
     w=ShellWork(m, b)
     w.p.hinge_stiffness[es].*=50
-    steps=clamp(ceil(Int, maximum(a->abs(op.angle-a), angles)/deg2rad(6.0)), 1, 60)
+    # A local angular spring can easily overpower a soft stitch. While
+    # turning, hold the stack with the contact penalty scale and resist
+    # in-plane strain. Neither gain becomes part of the stored material.
+    if guarded
+        w.bonds.stiffness=32BOND_STIFFNESS
+        w.p.mem_stiffness .*= 4.0
+        w.p.mem_compliance ./= 4.0
+    end
+    saved=guarded ? similar(x) : nothing
+    step_size=guarded ? 8.0 : 6.0
+    steps=clamp(ceil(Int, maximum(a->abs(op.angle-a), angles)/deg2rad(step_size)), 1, 60)
     for step in 1:steps
         for (index, e) in pairs(es)
             start=angles[index]
@@ -85,9 +136,13 @@ function turn_crease(b, op, motion)
             measured=dihedral_angle(x[i], x[j], x[k], x[l])
             w.p.rest_angles[e]=clamp(aim, measured-pi/2, measured+pi/2)
         end
-        minimize!(x, w, GrabState(), 6; motion)
+        if !isnothing(saved)
+            _stack_turn_step!(m, w, es, step==steps ? 28 : 4, motion, saved)
+        else
+            minimize!(x, w, GrabState(), 6; motion)
+        end
     end
-    minimize!(x, w, GrabState(), 50; motion)
+    guarded || minimize!(x, w, GrabState(), 50; motion)
     _check_edge_strain(m, w)
     for e in es
         m.rest_angles[e]=op.angle

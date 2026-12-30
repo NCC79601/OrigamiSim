@@ -32,10 +32,11 @@
   </header>
   <nav class="toolbar nav nav-pills bg-body" aria-label="Paper tools">
     <button type="button" class="nav-link" id="grab" data-tool="grab" title="Match corners or edges · G"><i data-lucide="hand"></i>Grab</button>
-    <button type="button" class="nav-link" id="pull" data-tool="pull" title="Move a single point freely · D"><i data-lucide="move"></i>Pull</button>
-    <button type="button" class="nav-link" id="brush" data-tool="brush" title="Press along a bend · B"><i data-lucide="fingerprint"></i>Press</button>
-    <button type="button" class="nav-link" id="pin" data-tool="pin" title="Add or remove fixed points · P"><i data-lucide="pin"></i>Pin</button>
     <button type="button" class="nav-link" id="pick" data-tool="pick" title="Select one or more faces · L"><i data-lucide="layers"></i>Layer</button>
+    <button type="button" class="nav-link" id="hold" data-tool="hold" title="Hold up to two points · H"><i data-lucide="grab"></i>Hold</button>
+    <button type="button" class="nav-link" id="pull" data-tool="pull" title="Move a single point freely · D"><i data-lucide="move"></i>Pull</button>
+    <button type="button" class="nav-link" id="pin" data-tool="pin" title="Add or remove fixed points · P"><i data-lucide="pin"></i>Pin</button>
+    <button type="button" class="nav-link" id="brush" data-tool="brush" title="Press along a bend · B"><i data-lucide="fingerprint"></i>Press</button>
     <button type="button" class="nav-link" id="angle" data-tool="angle" title="Select a crease and scroll · A"><i data-lucide="drafting-compass"></i>Angle</button>
     <button type="button" class="nav-link" id="guide" data-tool="through" title="Construct a crease · C"><i data-lucide="pencil-line"></i>Guide</button>
   </nav>
@@ -59,6 +60,8 @@
         <button type="button" class="btn btn-light" id="toggleFace" title="Add the focused face">Add</button>
         <button type="button" class="btn btn-light dropdown-toggle" id="selectionCount" aria-controls="selectionMenu" title="Review selected faces"><span id="selectedNumber"></span> <span class="detail">selected</span></button>
         <button type="button" class="btn btn-primary" id="merge" title="Merge selected faces until split">Merge</button>
+        <button type="button" class="btn btn-light" id="split" title="Detach the focused face from this stack" hidden>Split face</button>
+        <button type="button" class="btn btn-light" id="splitStack" title="Separate the entire stack" hidden>Split stack</button>
       </div>
       <button type="button" class="btn btn-primary" id="liftFlap" title="Lift this folded corner" hidden>Lift</button>
       <button type="button" class="btn btn-primary" id="spread" title="Open the lifted fold" hidden>Spread</button>
@@ -78,6 +81,8 @@
       <button type="button" class="btn btn-primary" id="fullBend" title="Press the full length of this bend" hidden><i data-lucide="fingerprint"></i><span id="fullBendLabel">Press full bend</span></button>
       <label class="form-check" id="keepRow" title="Keep the grip after pressing the whole bend" hidden><input type="checkbox" class="form-check-input" id="keep">Keep holding</label>
       <label class="form-check" id="liftRow" hidden><input type="checkbox" class="form-check-input" id="lift" checked>Lift</label>
+      <button type="button" class="btn btn-light" id="letGo" title="Release all held points" hidden>Let go</button>
+      <label class="hstack gap-2 px-2" id="radiusRow" hidden>Radius<input type="range" class="form-range" id="brushRadius" aria-label="Mesh brush radius in millimetres" min="8" max="65" value="22"><output for="brushRadius" id="radiusLabel">22 mm</output></label>
       <button type="button" class="btn btn-light" id="release" hidden><i data-lucide="hand"></i><span>Let go</span></button>
       <fieldset class="btn-group" id="handling" aria-label="Sheet actions">
         <button type="button" class="btn btn-light" id="resume" title="Return to the last held bend" hidden><i data-lucide="fingerprint"></i>Continue pressing</button>
@@ -87,11 +92,7 @@
       <button type="button" class="btn btn-light" id="press" aria-label="Flatten all" title="Press down and release the entire stack" hidden><i data-lucide="fold-vertical"></i><span>Flatten</span></button>
       <button type="button" class="btn-close" id="unlock" title="Clear selection · Esc" aria-label="Unlock" hidden></button>
     </div>
-    <aside class="constraints card shadow-sm" aria-label="Fixed and merged faces">
-      <div hidden id="bonds">
-        <button type="button" class="btn btn-light" id="split" title="Split merged faces"><i data-lucide="layers"></i>Split</button>
-        <button type="button" class="btn btn-light dropdown-toggle" id="showBonds" title="Choose a pair to split" aria-controls="bondMenu" hidden>Split</button>
-      </div>
+    <aside class="constraints card shadow-sm" aria-label="Fixed points">
       <div class="hstack" hidden id="restraints">
         <button type="button" class="btn btn-light dropdown-toggle" id="showPins" title="Manage pins" aria-label="Manage pins" aria-controls="fixedMenu"><i data-lucide="pin"></i><span id="pinCount"></span></button>
         <button type="button" class="btn btn-light" id="clearPins" title="Release all pins" aria-label="Release all pins"><i data-lucide="pin-off"></i></button>
@@ -101,8 +102,9 @@
     <div id="toast" role="status" class="alert alert-dark" hidden></div>
     <nav id="view-navigation" class="btn-toolbar bg-body rounded-3 border shadow-sm" aria-label="View navigation">
       <button type="button" class="btn btn-light" id="reset" aria-label="Reset view" title="Reset view · R"><i data-lucide="scan"></i></button>
-      <button type="button" class="btn btn-light" id="wire" aria-label="Show mesh" title="Show mesh" aria-pressed="false"><i data-lucide="grid-2x2"></i></button>
+      <button type="button" class="btn btn-light" id="wire" aria-label="Show mesh" title="Show mesh and refinement tools" aria-pressed="false"><i data-lucide="grid-2x2"></i></button>
       <button type="button" class="btn btn-light" id="refine" title="Refine mesh" hidden>Refine</button>
+      <button type="button" class="btn btn-light" id="meshBrush" data-tool="refine" title="Paint a finer mesh · M" aria-label="Mesh brush" hidden><i data-lucide="brush"></i></button>
     </nav>
     <fieldset class="utility btn-group" aria-label="Studio help">
       <button type="button" class="btn btn-light" id="metrics" aria-controls="diagnostics" title="Diagnostics" aria-label="Diagnostics"><i data-lucide="activity"></i></button>
@@ -120,11 +122,6 @@
       <p>Click a face to remove it from the selection.</p>
       <div class="list-group list-group-flush" id="selectionList"></div>
     </section>
-    <section class="popup card shadow" id="bondMenu" hidden>
-      <h2>Split a pair</h2>
-      <p>Hover to locate both faces. Click to split.</p>
-      <div class="list-group list-group-flush" id="bondList"></div>
-    </section>
     <section class="popup card shadow" id="fixedMenu" hidden>
       <div class="d-flex justify-content-between align-items-center"><h2>Fixed points</h2><span class="badge text-bg-light" id="fixed"></span></div>
       <div class="list-group list-group-flush" id="anchors"></div><p id="support"></p>
@@ -141,11 +138,13 @@
     <section id="instructions" class="popup bottom card shadow" hidden>
       <h2>Fold by hand</h2>
       <p><kbd>G</kbd> Grab a corner or edge. Brush along the bend in one or more passes or press the full bend. Let go to stop early.</p>
-      <p><kbd>D</kbd> Pull a point, or hold Alt while dragging. Scroll to adjust depth. <kbd>P</kbd> Pin a point or clamp a panel.</p>
+      <p><kbd>H</kbd> Hold up to two points. Drag either one to adjust it. Scroll for depth. Click a held point to release it.</p>
+      <p><kbd>D</kbd> Pull a point, or hold Alt while dragging. Scroll to adjust depth. <kbd>P</kbd> Pin a point or clamp a panel. Click a visible lock to release it.</p>
       <p><kbd>B</kbd> Press a flap down or drag to crease. Flatten applies pressure to the whole sheet.</p>
-      <p><kbd>L</kbd> Layer selects faces. Use Next and Add to include a hidden face. Merge keeps the selection together until Split.</p>
+      <p><kbd>L</kbd> Click faces to select or deselect. Use Next and Add or Shift-click for hidden faces. Select a tinted face to split it from its stack.</p>
       <p><kbd>A</kbd> Select a crease and scroll to adjust its angle. Hold Shift for finer control. <kbd>C</kbd> Draw a guide.</p>
-      <p>Choose a free folded corner with Layer. Lift raises it. Spread opens the fold before pressing down. Show mesh to refine selected faces or the sheet.</p>
+      <p>Choose a free folded corner with Layer. Lift raises it. Spread opens the fold before pressing down.</p>
+      <p><kbd>M</kbd> Paint a finer mesh. Set the brush radius and drag across the paper. Press M again to finish. Show mesh also reveals Refine for selected faces or the whole sheet.</p>
       <h2>Navigate</h2>
       <p>Drag the background to orbit, Shift-drag to pan and scroll to zoom. Click the cube for standard views.</p>
       <p><kbd>U</kbd> Unfold · <kbd>F</kbd> Turn over · <kbd>R</kbd> Reset · <kbd>Esc</kbd> Cancel</p>

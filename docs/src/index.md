@@ -64,7 +64,31 @@ pins and clamps before using either action.
 ## Stand and squash a pocket
 
 Start with the four-layer base above, apex away from you. Keep the bottom
-triangle clamped. Use **Split** first if the pocket is merged shut.
+triangle clamped. Select a tinted face and choose **Split face** if
+the pocket is merged shut.
+
+### Using two hands
+
+1. Choose **Hold** or press **H**. Grab partway along the free rim of the
+   upper flap. Drag towards the centre and scroll up during the drag to
+   raise the material. Release the mouse. The numbered hand remains.
+2. Move the exposed second rim away from the first hand. If it is hidden,
+   choose **Layer**, inspect with **Next**, then return to **Hold**.
+   Drag either number to change the opening. Click one to release it.
+3. Select **Press** and click the paper or use **Press down**. The platen
+   pushes towards the table while springs resist sideways slip at the
+   two achieved positions. If the paper stays upright, the hands and
+   previous memory survive. Spread the grips farther and try again.
+
+The solver records each drag as a sequence of world displacements at
+a UV location. At pickup it can sample a tightly folded rim with neutral
+elastic hinges. These samples can be as fine as 0.4 mm in altitude.
+The other hand stays fixed at its achieved position. Two passes lower
+the platen to 1.5 mm. Sharp bends near a loaded point can yield. An
+older pressed fold across the grip span can relax as it opens. A
+successful press releases both grips and allows springback.
+
+### Assisted pinch
 
 1. Choose **Grab**. Drag a free end of the long rim up towards the
    middle. The grip follows the two overlapping raw edges. Release
@@ -142,12 +166,14 @@ identifies exposed material and hatching shows hidden parts. The lock
 uses material coordinates so you can orbit before pulling. If the sheet
 moves substantially, clear the selection and pick again.
 
-Click another face to add it. For a hidden neighbour, use **Next** to
-inspect it and **Add** to include it. The selection count opens a list
-where individual faces can be removed. Choose **Merge** to close two
-to eight overlapping faces, including intervening layers. **Split**
-removes one chosen pair in place. To open the gap, pull one flap after
-splitting. Release all pairs before unfolding.
+Click another face to add it or click a selected one to deselect it.
+For a hidden neighbour, use **Next** and **Add** or Shift-click.
+Choose **Merge** to close two to eight overlapping faces. The selected
+faces can connect through any member of their existing groups. Include
+any intervening loose layers. Each stack has a tint. Pick a tinted
+face and use **Split face** to detach it, or **Split stack** to remove
+the connections of a larger group. Pull one flap after splitting to
+open the gap. Release all groups before unfolding.
 
 The solver looks for unobstructed overlap in a common projection and
 joins adjacent pairs in order of estimated travel. Temporary springs
@@ -429,8 +455,9 @@ are candidates for subdivision. Each pass splits up to 16, ranked by
 length times absolute angle, subject to element quality and the node
 budget.
 
-A free pull adds up to eight midpoints at pickup. Long nearby edges
-above 30 mm have priority according to proximity and bend angle.
+A free pull adds up to eight points at pickup. Away from creases,
+staggered splits of edges above 20 mm reduce directional bias. Near a
+crease, registered midpoints on edges over 30 mm preserve the bend.
 Transitions out of a fixed region use a 15 mm cutoff for the picked
 triangle. A held grip retains its topology until release.
 
@@ -438,15 +465,18 @@ triangle. A held grip retains its topology until release.
 divided by the transverse span between adjacent face centroids. They rank
 edges by curvature weighted by the squared projection of the edge
 direction across the bend. Before loading and again halfway down, each
-dense pass can split up to 16 eligible edges longer than 12 mm near bends over
-15°. The restriction to original, unsplit face pairs keeps the refinement
-reversible. After unloading, a new midpoint within 0.025 mm of its linear
-position can be removed if its neighbourhood is clear of contact,
-restraints, bonds and crease memory. Other vertices survive. Use
-**Show mesh** to inspect the local change.
+whole-sheet pass can split up to 18 eligible edges longer than 10 mm.
+A pressure sample can be removed when it relaxes within 0.04 mm of its
+linear position and the region is clear of contact, restraints, bonds
+and crease memory. Local pressure on a partitioned sheet keeps registered
+midpoints during loading and can add 32 samples after seating. A new guide
+or rim grip can replace that last unused automatic level before cutting a panel.
 
-**Refine** subdivides long material edges in up to three passes of 32
-midpoints each. A selection limits refinement to the chosen panels.
+**Refine** chooses up to 96 samples from a deterministic low-discrepancy
+sequence, favouring clearance and well-shaped children. On registered
+flat stock, unconstrained interior edges can flip to improve the angles.
+Press **M** to paint a smaller area. The brush uses distances along
+the material chart of the starting panel. Manual samples persist.
 In a run of these subdivisions the parent has exactly the same linear
 surface. Lift and spread use that parent to avoid locking the grip with
 extra in-plane constraints. Each accepted motion frame is interpolated

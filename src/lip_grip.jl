@@ -26,7 +26,7 @@ end
 
 # Angular bisection samples a bent fan. Every added edge is elastic
 # and carries the interpolated 3D surface without any angular bias.
-function _sample_fan(m, s)
+function _sample_fan(m, s; min_altitude = ADAPT_ALTITUDE)
     p=s.root
     for t in (s.side, s.other)
         ray=_lip_dir(s.at-p)+_lip_dir(t-p)
@@ -41,7 +41,7 @@ function _sample_fan(m, s)
             length(params)==1 && (splits[(i, j)]=only(params))
         end
         length(m.positions)+length(splits)>DENSE_LIMIT && continue
-        cut=_adapt_edges(m, edges, splits; limit = DENSE_LIMIT)
+        cut=_adapt_edges(m, edges, splits; limit = DENSE_LIMIT, min_altitude)
         isnothing(cut) || (m=cut)
     end
     return m

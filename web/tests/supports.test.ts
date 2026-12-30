@@ -67,6 +67,12 @@ for (const perspective of [false, true]) {
     expect(anchors.geometry.getAttribute('position').getX(1)).toBeCloseTo(0.075, 7);
     expect(anchors.geometry.getAttribute('position').getZ(1)).toBeCloseTo(0.0005, 7);
     expect(handles.pinAt(ray(0.075, 0.1, 0.0005))).toBe(1);
+    // The visible ring can explain a miss without releasing the lock.
+    const halo = ray(0.075 + 10 / camera.pixelsPerMeter, 0.1, 0.0005);
+    expect(handles.pinAt(halo)).toBe(1);
+    expect(handles.pinAt(halo, 7)).toBe(-1);
+    expect(handles.pinAt(ray(0.075 + 5 / camera.pixelsPerMeter, 0.1, 0.0005), 7)).toBe(1);
+    expect(handles.pinAt(ray(...lower), 7)).toBe(-1);
     handles.clear();
     expect(anchors.visible || nodes.visible).toBe(false);
     expect(handles.pinAt(ray(0.075, 0.1, 0.0005))).toBe(-1);

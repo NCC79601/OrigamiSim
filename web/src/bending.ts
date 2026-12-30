@@ -7,6 +7,7 @@ export class Bending {
   private frame = 0;
   private at: UV | null = null;
   private others: UV[] = [];
+  private hand = false;
   private delta: Delta = [0, 0, 0];
 
   private samples = 0;
@@ -29,10 +30,11 @@ export class Bending {
   }
 
   /** Begin a fresh material pick. A click without displacement makes no change. */
-  start(at: UV, others: UV[] = []) {
+  start(at: UV, others: UV[] = [], hand = false) {
     this.stop();
     this.at = at;
     this.others = others;
+    this.hand = hand;
     this.samples = 0;
   }
 
@@ -73,7 +75,9 @@ export class Bending {
     this.client.send({
       type: 'pull',
       finish: hold,
-      ...(this.samples === 0 ? { at: this.at, refine: true } : {}),
+      ...(this.samples === 0
+        ? { at: this.at, ...(this.hand ? { hold: true } : { refine: true, quality: true }) }
+        : {}),
       ...(this.samples === 0 && this.others.length ? { others: this.others } : {}),
       delta: this.delta,
     });

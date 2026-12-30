@@ -2,6 +2,7 @@ import 'bootstrap/dist/css/bootstrap.min.css';
 import './style.css';
 import {
   Activity,
+  Brush,
   CircleHelp,
   createIcons,
   Download,
@@ -12,6 +13,7 @@ import {
   FlipHorizontal2,
   FolderOpen,
   FoldVertical,
+  Grab,
   Grid2x2,
   Hand,
   History,
@@ -27,7 +29,7 @@ import {
   Undo2,
   UnfoldHorizontal,
 } from 'lucide';
-import { bonds, describeTool, element, supports, timeline } from './bench';
+import { describeTool, element, supports, timeline } from './bench';
 import { Bending } from './bending';
 import { StudioClient } from './client';
 import { Diagnostics } from './diagnostics';
@@ -35,6 +37,7 @@ import { stillRaised } from './geometry';
 import { inspectors } from './inspectors';
 import type { Command, FoldDocument, FrameState, Mesh, Stock } from './protocol';
 import { PaperScene, type Tool } from './scene';
+import { toolAllowed } from './tool-state';
 
 createIcons({
   icons: {
@@ -42,6 +45,8 @@ createIcons({
     PencilLine,
     PinOff,
     Activity,
+    Grab,
+    Brush,
     DraftingCompass,
     CircleHelp,
     Download,
@@ -83,8 +88,7 @@ function hint(message: string) {
   }, 4200);
 }
 function choose(next: Tool) {
-  if (current?.bench.held && next !== 'brush') return;
-  if (current?.bench.hand && next !== 'grab' && next !== 'brush') return;
+  if (current && !toolAllowed(next, current.bench)) return;
   tool = next;
   scene.configure(tool, input('mountain').checked);
   if (current) describeTool(tool, current.bench, scene.layers, !!scene.flapTip);
@@ -133,7 +137,6 @@ function show(state: FrameState, mesh: Mesh, start: number) {
     (operation?.op === 'sweep' && (operation.release || (operation.autoRelease && !b.held)));
   button('release').dataset.relaxed = String(!!relaxing);
   if (!b.anchors.length && !element('fixedMenu').hidden) closeInspector();
-  if ((b.bonds?.length ?? 0) < 2 && !element('bondMenu').hidden) closeInspector();
   const last = operation?.op;
   const clearSelection =
     !!b.hand ||
@@ -141,6 +144,9 @@ function show(state: FrameState, mesh: Mesh, start: number) {
     last === 'flip' ||
     last === 'unfold' ||
     last === 'merge' ||
+    last === 'split' ||
+    last === 'hold' ||
+    last === 'letgo' ||
     last === 'lower' ||
     last === 'press' ||
     !doc.cursor;
@@ -148,7 +154,8 @@ function show(state: FrameState, mesh: Mesh, start: number) {
     scene.layers.clear();
     if (!element('selectionMenu').hidden) closeInspector();
   }
-  if (b.hand) choose('grab');
+  if (b.grips?.length) choose('hold');
+  else if (b.hand) choose('grab');
   else if (b.held) choose('brush');
   else if ((last === 'anchor' || last === 'unpin') && (tool === 'pin' || tool === 'clamp'))
     choose(tool === 'clamp' && b.panels.length === 1 ? 'pin' : tool);
@@ -196,21 +203,6 @@ function show(state: FrameState, mesh: Mesh, start: number) {
       const item = b.anchors[i];
       if (item)
         client.send({ type: 'commit', op: { at: item.at, panel: item.panel, op: 'anchor' } });
-    },
-  );
-  bonds(
-    b,
-    (i) => scene.highlightBond(i),
-    (i) => {
-      const pair = b.bonds?.[i];
-      if (!pair || b.held || b.hand) return;
-      scene.cancelGesture();
-      scene.highlightBond();
-      closeInspector();
-      if (client.send({ type: 'commit', op: { op: 'split', a: pair.a, b: pair.b } })) {
-        scene.layers.clear();
-        choose('grab');
-      }
     },
   );
   timeline(doc, seek);
@@ -261,7 +253,9 @@ for (const item of document.querySelectorAll<HTMLButtonElement>('[data-tool]')) 
     scene.angles.flush();
     scene.cancelGesture();
     hint('');
-    choose(item.dataset.tool as Tool);
+    const next = item.dataset.tool as Tool;
+    if (next === 'refine' && item.hidden) button('wire').click();
+    choose(next === 'refine' && tool === next ? 'grab' : next);
   };
 }
 button('toggleFace').onclick = () => {
@@ -281,7 +275,21 @@ button('merge').onclick = () => {
   if (points.length < 2) return;
   scene.cancelGesture();
   hint('');
-  send({ type: 'commit', op: { op: 'merge', points } });
+  send({ type: 'commit', op: { op: 'merge', points, stack: true } });
+};
+for (const id of ['split', 'splitStack']) {
+  button(id).onclick = () => {
+    const merged = scene.layers.merged;
+    if (!merged || button(id).hidden) return;
+    scene.cancelGesture();
+    hint('');
+    send({ type: 'commit', op: { op: 'split', points: [merged.at], group: id === 'splitStack' } });
+  };
+}
+button('letGo').onclick = () => {
+  scene.cancelGesture();
+  hint('');
+  send({ type: 'commit', op: { op: 'letgo' } });
 };
 for (const action of ['lift', 'spread'] as const) {
   button(action === 'lift' ? 'liftFlap' : 'spread').onclick = () => {
@@ -293,12 +301,21 @@ for (const action of ['lift', 'spread'] as const) {
   };
 }
 button('lower').onclick = () => {
+  if (current?.bench.grips?.length === 2) {
+    scene.cancelGesture();
+    hint('');
+    send({
+      type: 'commit',
+      op: { op: 'press', refine: true, adaptive: true, dense: true, quality: true },
+    });
+    return;
+  }
   const hand = current?.bench.hand;
   const points = hand ? [hand.at] : scene.pressurePoints();
   if (!points.length) return;
   scene.cancelGesture();
   hint('');
-  send({ type: 'commit', op: { op: 'lower', points, adaptive: true, dense: true } });
+  send({ type: 'commit', op: { op: 'lower', points, adaptive: true, dense: true, quality: true } });
 };
 button('next').onclick = () => {
   scene.layers.next();
@@ -306,7 +323,7 @@ button('next').onclick = () => {
 };
 button('unlock').onclick = () => {
   scene.layers.clear();
-  choose('grab');
+  choose(current?.bench.grips?.length ? 'hold' : 'grab');
 };
 button('done').onclick = () => choose('grab');
 button('clearRaised').onclick = () => {
@@ -322,14 +339,20 @@ button('clearPins').onclick = () => {
 };
 for (const op of ['unfold', 'flip', 'press', 'resume'] as const) {
   button(op).onclick = () => {
-    if (current?.bench.held || current?.bench.hand || button(op).hidden) return;
+    if (
+      current?.bench.held ||
+      current?.bench.hand ||
+      current?.bench.grips?.length ||
+      button(op).hidden
+    )
+      return;
     scene.cancelGesture();
     hint('');
     send({
       type: 'commit',
       op:
         op === 'press'
-          ? { op, refine: true, adaptive: true, dense: true }
+          ? { op, refine: true, adaptive: true, dense: true, quality: true }
           : op === 'unfold'
             ? { op, quality: true }
             : { op },
@@ -378,10 +401,20 @@ button('wire').onclick = () => {
   button('wire').setAttribute('aria-pressed', String(v));
   scene.setWireframe(v);
   button('refine').hidden = !v;
+  button('meshBrush').hidden = !v;
+  if (!v && tool === 'refine') {
+    scene.cancelGesture();
+    choose('grab');
+  }
+};
+input('brushRadius').oninput = () => {
+  const radius = input('brushRadius').valueAsNumber;
+  scene.brushRadius = radius / 1000;
+  element('radiusLabel').textContent = `${radius} mm`;
 };
 button('refine').onclick = () => {
   scene.cancelGesture();
-  send({ type: 'commit', op: { op: 'refine', points: scene.layers.points() } });
+  send({ type: 'commit', op: { op: 'refine', points: scene.layers.points(), quality: true } });
 };
 button('save').onclick = () => {
   scene.angles.flush();
@@ -419,7 +452,7 @@ window.addEventListener('keydown', (e) => {
     hint('');
     if (!scene.cancelGesture() && !current?.bench.held) {
       scene.layers.clear();
-      choose('grab');
+      choose(current?.bench.grips?.length ? 'hold' : 'grab');
     }
     return;
   }
@@ -435,6 +468,8 @@ window.addEventListener('keydown', (e) => {
   const id = (
     {
       g: 'grab',
+      h: 'hold',
+      m: 'meshBrush',
       a: 'angle',
       c: 'guide',
       d: 'pull',

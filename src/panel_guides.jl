@@ -87,10 +87,22 @@ function resolve_mark(scores, m, paper = :a4; cells = material_panels(scores, pa
     return Score(a, b, m.kind, true)
 end
 
+# Post-seating samples are affine copies of the relaxed material chart
+# until the next load. Cut the parent before a grip or mark can freeze
+# a temporary sample near a later chord. An explicit refinement or brush
+# stroke owns its samples and must survive that cut.
+function _cut_basis(b)
+    parent=b.sampling
+    if !isnothing(parent) && length(parent.levels)==1 && only(parent.levels).automatic
+        return parent.mesh
+    end
+    return b.mesh
+end
+
 function mark_panel(b, mark)
     length(b.scores)<16 || throw(ArgumentError("Use up to 16 scores."))
     s=resolve_mark(b.scores, mark, stock(b.mesh); cells = bench_panels(b.scores, b.mesh))
-    m=refine_score(b.mesh, s)
+    m=refine_score(_cut_basis(b), s)
     apply_anchors!(m, b.anchors)
     return measure_sheet([b.scores; s], b.anchors, m, b.moved,
         ShellWork(m, b); back = b.back, spread = b.spread, bonds = b.bonds)

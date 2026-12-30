@@ -49,7 +49,8 @@ function read_op(raw)::Operation
     kind in
     ("bench", "score", "mark", "anchor", "unpin", "pull",
         "lower", "press", "angle", "merge", "split",
-        "lift", "spread", "refine", "settle", "edge", "sweep", "point", "unfold", "flip") ||
+        "hold", "letgo", "lift", "spread", "refine", "settle",
+        "edge", "sweep", "point", "unfold", "flip") ||
         throw(ArgumentError("This operation is unsupported. Open a free folding document."))
     return read_hand(raw, kind)
 end

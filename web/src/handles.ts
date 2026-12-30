@@ -141,9 +141,9 @@ export class PaperHandles {
       draw(this.guides.force, [this.point(mesh, at), target], this.camera.scaleAt(target));
     }
   }
-  /** Return the closest exposed anchor index, or -1 outside the markers. */
-  pinAt(ray: THREE.Ray) {
-    return this.marks.pinAt(ray);
+  /** Pick a visible anchor in CSS pixels. Use the inner disc for release and the halo for hints. */
+  pinAt(ray: THREE.Ray, radius = 13) {
+    return this.marks.pinAt(ray, radius);
   }
   /** Dashes identify missing pressure. Reuse the same strokes across previews. */
   showRidge(mesh: Mesh, segments: NonNullable<Bench['ridge']>) {

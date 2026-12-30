@@ -28,6 +28,44 @@ function centroid(poly: UV[]): UV {
   return [sum[0] / poly.length, sum[1] / poly.length];
 }
 
+// One original bond can cover several child panels after a new fold.
+// Prefer the solver's regions and use an interior UV for each current panel.
+function materialGroups(panels: UV[][], regions: UV[][][]) {
+  const groups = regions.map(() => new Map<number, UV>());
+  for (const [i, panel] of panels.entries()) {
+    const at = centroid(panel);
+    const owner = regions.findIndex((region) => region.some((p) => contains(p, at)));
+    groups[owner]?.set(i, at);
+  }
+  return groups.filter((g) => g.size > 1);
+}
+
+// A face may have been picked at different points for separate merges. Join
+// by the owning material cell, never by projected depth or nearly equal pins.
+function legacyGroups(panels: UV[][], bonds: NonNullable<Bench['bonds']>) {
+  const groups: Map<number, UV>[] = [];
+  const owner = (at: UV) => {
+    const matches = panels.filter((p) => contains(p, at));
+    return matches.length === 1 && matches[0] ? panels.indexOf(matches[0]) : -1;
+  };
+  for (const { a, b } of bonds) {
+    const left = owner(a),
+      right = owner(b);
+    if (left < 0 || right < 0 || left === right) continue;
+    const first = groups.find((g) => g.has(left)),
+      second = groups.find((g) => g.has(right));
+    const group = first ?? second ?? new Map<number, UV>();
+    if (!first && !second) groups.push(group);
+    if (first && second && first !== second) {
+      for (const [i, p] of second) first.set(i, p);
+      groups.splice(groups.indexOf(second), 1);
+    }
+    group.set(left, a);
+    group.set(right, b);
+  }
+  return groups;
+}
+
 /** View-local layer lock. Neither camera depth nor face indices are persisted. */
 export class LayerEditor {
   private mesh: Mesh | null = null;
@@ -36,8 +74,8 @@ export class LayerEditor {
   private stack: Sample[] = [];
   private index = 0;
   private members: Sample[] = [];
-  private bonds: readonly { a: UV; b: UV }[] = [];
-  private highlighted = -1;
+  private groups: Map<number, UV>[] = [];
+  private bondSignature = '';
   private mode: LayerMode = null;
   private mountain = false;
   private cursor: Sample | null = null;
@@ -56,9 +94,16 @@ export class LayerEditor {
     this.view = new LayerView(world);
   }
   /** Change input interpretation without dropping a selection on a pull. */
-  configurePanels(b: Pick<Bench, 'panels' | 'bonds'> | null) {
-    this.bonds = b?.bonds ?? [];
+  configurePanels(b: Pick<Bench, 'panels' | 'bonds' | 'stacks'> | null) {
     const sig = JSON.stringify(b?.panels ?? []);
+    const bonds = b?.bonds ?? [];
+    const key = JSON.stringify(b?.stacks ?? bonds);
+    if (sig !== this.signature || key !== this.bondSignature) {
+      this.groups = b?.stacks
+        ? materialGroups(b.panels, b.stacks)
+        : legacyGroups(b?.panels ?? [], bonds);
+      this.bondSignature = key;
+    }
     if (sig !== this.signature) {
       this.signature = sig;
       this.panels = b?.panels ?? [];
@@ -141,10 +186,25 @@ export class LayerEditor {
     this.reset();
   }
 
-  /** Remove one saved UV while retaining the current inspection point. */
+  /** Deselect a face. Never leave a removed face armed for the next drag. */
   remove(index: number) {
-    if (Number.isInteger(index) && index >= 0 && index < this.members.length)
-      this.members.splice(index, 1);
+    const member = this.members[index];
+    if (!member) return;
+    this.members.splice(index, 1);
+    const remaining = this.members.at(-1);
+    if (!remaining) {
+      this.clear();
+      return;
+    }
+    const current = this.stack[this.index];
+    if (current && sameFace(current, member)) {
+      this.index = this.stack.findIndex((hit) => sameFace(hit, remaining));
+      if (this.index < 0) {
+        this.stack = [remaining];
+        this.index = 0;
+      }
+    }
+    this.reset();
   }
 
   /** Press a collection together. For a single layer follow the focus
@@ -162,9 +222,15 @@ export class LayerEditor {
     return i < 0 ? undefined : this.pick.path(i, at, at)[0];
   }
 
-  /** Emphasize one active pair while inspecting the Split control. */
-  highlightBond(index = -1) {
-    this.highlighted = index;
+  /** Return an interior sample of the selected face. A Next preview alone
+   * never authorizes splitting a different hidden layer. */
+  get merged() {
+    const panel = this.locked;
+    if (panel === undefined || !this.isSelected) return undefined;
+    const group = this.groups.find((g) => g.has(panel));
+    const at = group?.get(panel);
+    if (!group || !at) return undefined;
+    return { at: [...at] as UV, count: group.size };
   }
 
   private hits(ray: Ray) {
@@ -229,21 +295,19 @@ export class LayerEditor {
     // Restore exact corner and midpoint UVs after the Float32 mesh trip.
     return node ? snapPoint(this.panels[i] ?? [], this.pick.node(i, at), 5e-8) : at;
   }
-  // A repeated click at the same spot reaches the next unselected depth.
-  // Elsewhere, an ordinary click can still remove the exposed face.
+  // Ordinary clicks toggle the visible face, or the explicitly browsed
+  // depth at this location. Only Shift searches for a fresh layer.
   private candidate(hits: Sample[], tol: number, add: boolean) {
     const top = hits[0],
-      previous = this.stack[0];
-    const repeated = top && previous && gap(top.at, previous.at) <= tol;
-    const focus = this.stack[this.index];
-    if (repeated && focus && !this.isSelected) {
-      const depth = hits.findIndex((s) => sameFace(s, focus));
-      if (depth >= 0) return depth;
-    }
-    if (add || repeated || this.members.length > 1) {
+      previous = this.stack[0],
+      focus = this.stack[this.index];
+    if (add) {
       const fresh = hits.findIndex((hit) => !this.members.some((s) => sameFace(s, hit)));
       if (fresh >= 0) return fresh;
-      if (repeated && hits[this.index]) return this.index;
+    }
+    if (top && previous && focus && gap(top.at, previous.at) <= tol) {
+      const index = hits.findIndex((s) => sameFace(s, focus));
+      if (index >= 0) return index;
     }
     return 0;
   }
@@ -345,17 +409,12 @@ export class LayerEditor {
   /** Paint the active bonds, exact prospective pin and construction guides. */
   render(scale: number, tol: number, pin?: UV | null) {
     const v = this.view;
-    v.clear();
+    v.clear(this.groups.length);
     if (!this.mesh) return;
-    for (const [index, { a, b }] of this.bonds.entries()) {
-      const inspect = index === this.highlighted;
-      if (inspect) {
-        for (const at of [a, b]) {
-          const panel = this.panels.findIndex((poly) => contains(poly, at));
-          if (panel >= 0) this.showFace({ panel, at }, scale);
-        }
+    if (this.groups.length) {
+      for (const [index, group] of this.groups.entries()) {
+        v.tint(this.pick, group, index);
       }
-      v.pair(this.position(a), this.position(b), (inspect ? 19 : 11) / scale);
     }
     if (pin) v.dot(this.position(pin), 12 / scale, 'active');
     if (!this.mode || this.mode === 'pick') {

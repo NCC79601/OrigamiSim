@@ -14,7 +14,17 @@ import { BrushPath, grip, Rim, reach, side } from './rim';
 
 /** Primary paper tools. Camera drags remain available in each mode. */
 export type Tool =
-  'grab' | 'pull' | 'pin' | 'clamp' | 'pick' | 'align' | 'through' | 'brush' | 'angle';
+  | 'grab'
+  | 'pull'
+  | 'pin'
+  | 'clamp'
+  | 'pick'
+  | 'align'
+  | 'through'
+  | 'brush'
+  | 'angle'
+  | 'hold'
+  | 'refine';
 /** Hooks for the studio transport and selection UI. */
 export interface SceneCallbacks {
   send: (command: Command) => void;
@@ -26,6 +36,8 @@ export interface SceneCallbacks {
 type Gesture = { id: number; x: number; y: number } & (
   | { type: 'orbit'; pan: boolean }
   | { type: 'guide' }
+  | { type: 'unpin'; at: UV; panel: boolean }
+  | { type: 'sample'; path: UV[]; radius: number; panel?: UV[] }
   | {
       type: 'lip';
       at: UV;
@@ -42,6 +54,7 @@ type Gesture = { id: number; x: number; y: number } & (
       type: 'bend';
       at: UV;
       active: boolean;
+      hand?: 'new' | 'move';
       origin: THREE.Vector3;
       depth: number;
       target?: THREE.Vector3;
@@ -82,6 +95,17 @@ export class PaperScene {
   private readonly events = new AbortController();
   private gesture: Gesture | null = null;
   private readonly cursor = document.createElement('div');
+  /** Material radius of the local mesh brush, in metres. */
+  brushRadius = 0.022;
+  private readonly hands = [1, 2].map((n) => {
+    const marker = document.createElement('span');
+    marker.hidden = true;
+    marker.textContent = String(n);
+    marker.className =
+      'badge text-bg-primary border border-white shadow-sm rounded-pill position-absolute translate-middle pe-none';
+    marker.dataset.hand = String(n);
+    return marker;
+  });
   /** Keep the hand on the paper between successive strokes. */
   keep = false;
   /** Add clearance to free point drags. */
@@ -114,7 +138,7 @@ export class PaperScene {
     this.world.add(this.sheet);
     this.cursor.id = 'brushCursor';
     this.cursor.hidden = true;
-    canvas.parentElement?.append(this.cursor);
+    canvas.parentElement?.append(this.cursor, ...this.hands);
     const options = { signal: this.events.signal };
     canvas.addEventListener('contextmenu', (e) => e.preventDefault(), options);
     canvas.addEventListener('pointerdown', this.down, options);
@@ -189,7 +213,14 @@ export class PaperScene {
     this.size = b.paper === 'square' ? [0.2, 0.2] : [0.21, 0.297];
     this.table = new TableTargets(this.size, b.back);
     this.camera.setPaper(...this.size);
-    if (!this.preview && !b.hand && !b.held && !this.gesture && (seated || b.spread))
+    if (
+      !this.preview &&
+      !b.grips?.length &&
+      !b.hand &&
+      !b.held &&
+      !this.gesture &&
+      (seated || b.spread)
+    )
       this.camera.protectEdges(mesh.positions);
     this.mesh = mesh;
     this.rim = new Rim(mesh, this.size);
@@ -232,11 +263,6 @@ export class PaperScene {
     this.selected = at;
     this.invalidate();
   }
-  /** Highlight a saved pair independently of layer selection. */
-  highlightBond(index = -1) {
-    this.layers.highlightBond(index);
-    this.invalidate();
-  }
   /** Show or hide actual triangle edges. */
   setWireframe(on: boolean) {
     this.wire = on;
@@ -258,6 +284,7 @@ export class PaperScene {
     this.endGesture();
     cancelAnimationFrame(this.frame);
     this.cursor.remove();
+    for (const hand of this.hands) hand.remove();
     this.navigation.dispose();
     this.points.dispose();
     this.handles.dispose();
@@ -304,6 +331,14 @@ export class PaperScene {
       g = this.gesture;
     if (!m || !b) return;
     this.layers.render(this.scale, this.tolerance, this.hoveredPin);
+    this.hands.forEach((marker, i) => {
+      const at = b.grips?.[i];
+      marker.hidden = !at;
+      if (!at) return;
+      const p = this.handles.point(m, at).project(this.camera.active);
+      marker.style.left = `${(1 + p.x) * 50}%`;
+      marker.style.top = `${(1 - p.y) * 50}%`;
+    });
     const focus = b.anchors.find((a) => a.at === this.selected)?.region;
     this.sheet.setClamps(
       b.anchors.flatMap((a) => (a.region ? [a.region] : [])),
@@ -452,7 +487,9 @@ export class PaperScene {
     return rim.brush(ray, this.camera, near);
   }
   private trackBrush(e: PointerEvent) {
-    this.cursor.hidden = this.tool !== 'brush' || this.navigation.panning || e.shiftKey;
+    const sampling = this.tool === 'refine';
+    this.cursor.hidden =
+      (!sampling && this.tool !== 'brush') || this.navigation.panning || e.shiftKey;
     if (this.cursor.hidden) return;
     const g = this.gesture;
     const rim = g?.type === 'press' ? g.rim : this.rim;
@@ -463,13 +500,17 @@ export class PaperScene {
       : null;
     this.cursor.classList.toggle(
       'bent',
-      guided ? !!snap : !!rim?.hit(ray, 17 / this.scale, true, this.visible),
+      sampling
+        ? !!this.pick(ray)
+        : guided
+          ? !!snap
+          : !!rim?.hit(ray, 17 / this.scale, true, this.visible),
     );
     const r = this.canvas.getBoundingClientRect();
     const ndc = snap?.point.project(this.camera.active);
     this.cursor.style.left = `${ndc ? ((1 + ndc.x) * r.width) / 2 : e.clientX - r.left}px`;
     this.cursor.style.top = `${ndc ? ((1 - ndc.y) * r.height) / 2 : e.clientY - r.top}px`;
-    this.cursor.style.width = `${Math.max(16, this.scale * 0.042)}px`;
+    this.cursor.style.width = `${Math.max(16, this.scale * (sampling ? 2 * this.brushRadius : 0.042))}px`;
   }
   private edgeAxis(op: EdgeGrip, m: Mesh): UV {
     // Refinement can leave opposite edges with different node spacing.
@@ -502,14 +543,73 @@ export class PaperScene {
     this.callbacks.hint('');
     const hand = this.bench.hand;
     const lip = e.altKey ? undefined : this.lipAt(ray);
-    if (!pan && hand && this.tool === 'brush' && this.pick(ray)) {
+    const grips = this.bench.grips ?? [];
+    const pin =
+      !pan &&
+      !hand &&
+      !grips.length &&
+      !this.bench.held &&
+      !e.altKey &&
+      this.layers.locked === undefined &&
+      ['pin', 'clamp', 'grab', 'pull'].includes(this.tool)
+        ? this.bench.anchors[this.handles.pinAt(ray, 7)]
+        : undefined;
+    if (!pan && grips.length && this.tool === 'brush' && this.pick(ray)) {
       this.callbacks.send({
         type: 'commit',
-        op: { op: 'lower', points: [hand.at], adaptive: true, dense: true },
+        op: { op: 'press', refine: true, adaptive: true, dense: true, quality: true },
       });
       return;
     }
-    if (!pan && lip && (!hand || hand.spread < 1)) {
+    if (!pan && hand && this.tool === 'brush' && this.pick(ray)) {
+      this.callbacks.send({
+        type: 'commit',
+        op: { op: 'lower', points: [hand.at], adaptive: true, dense: true, quality: true },
+      });
+      return;
+    }
+    if (pin) {
+      this.gesture = { ...base, type: 'unpin', at: pin.at, panel: pin.panel };
+    } else if (!pan && this.tool === 'refine') {
+      const at = this.pick(ray);
+      if (at) {
+        const panel = this.bench.panels[this.layers.locked ?? -1];
+        this.gesture = {
+          ...base,
+          type: 'sample',
+          path: [this.clamp(at)],
+          radius: this.brushRadius,
+          ...(panel ? { panel } : {}),
+        };
+      }
+    } else if (!pan && this.tool === 'hold') {
+      const m = this.mesh;
+      const moving = grips.find((p) => {
+        const pt = this.handles.point(m, p);
+        return ray.distanceToPoint(pt) * this.camera.scaleAt(pt) < 13;
+      });
+      const at =
+        moving ??
+        this.pick(ray) ??
+        (this.layers.locked === undefined
+          ? this.rim.hit(ray, this.tolerance, false, this.visible)
+          : null);
+      if (at) {
+        if (!moving && grips.length === 2) {
+          this.callbacks.hint('Drag a numbered hand or click it to let go.');
+          return;
+        }
+        this.gesture = {
+          ...base,
+          type: 'bend',
+          at: this.clamp(at),
+          origin: this.handles.point(m, at),
+          depth: 0,
+          active: false,
+          hand: moving ? 'move' : 'new',
+        };
+      }
+    } else if (!pan && lip && (!hand || hand.spread < 1)) {
       const action = hand?.lift === 1 ? 'spread' : 'lift';
       const initial = hand?.[action] ?? 0;
       this.gesture = {
@@ -637,12 +737,22 @@ export class PaperScene {
   private bend(g: Extract<Gesture, { type: 'bend' }>, e: MouseEvent, final: boolean) {
     const dx = e.clientX - g.x,
       dy = g.y - e.clientY;
-    if (!g.active && Math.hypot(dx, dy) < 2 && Math.abs(g.depth) < 1e-6) return;
+    if (!g.active && Math.hypot(dx, dy) < (g.hand ? 4 : 2) && Math.abs(g.depth) < 1e-6) {
+      if (final && g.hand)
+        this.callbacks.send({
+          type: 'commit',
+          op:
+            g.hand === 'move'
+              ? { op: 'letgo', at: g.at }
+              : { op: 'hold', at: g.at, path: [[0, 0, 0]] },
+        });
+      return;
+    }
     if (!g.active) {
       g.active = true;
-      this.callbacks.pull.start(g.at);
+      this.callbacks.pull.start(g.at, [], !!g.hand);
     }
-    const d = this.camera.pullDelta(dx, dy, g.origin, g.depth, this.lift);
+    const d = this.camera.pullDelta(dx, dy, g.origin, g.depth, this.lift && g.hand !== 'move');
     g.target = g.origin.clone().add(new THREE.Vector3(...d));
     this.callbacks.pull.move(d);
     if (final) this.callbacks.pull.end();
@@ -656,6 +766,36 @@ export class PaperScene {
       else this.camera.orbit(dx, dy);
       g.x = e.clientX;
       g.y = e.clientY;
+    } else if (g.type === 'unpin') {
+      if (Math.hypot(dx, dy) >= 4) this.endGesture();
+      else if (final)
+        this.callbacks.send({ type: 'commit', op: { op: 'anchor', at: g.at, panel: g.panel } });
+    } else if (g.type === 'sample') {
+      const at = this.pick(this.ray(e)),
+        last = g.path.at(-1);
+      if (last && at && g.path.length < 600) {
+        const distance = Math.hypot(at[0] - last[0], at[1] - last[1]);
+        // Do not paint a connecting stroke through an occluded layer.
+        if (
+          distance > 0.12 * g.radius &&
+          distance <= Math.max(2 * g.radius, (2 * Math.hypot(dx, dy)) / this.scale)
+        ) {
+          g.path.push(this.clamp(at));
+          g.x = e.clientX;
+          g.y = e.clientY;
+        }
+      }
+      if (final)
+        this.callbacks.send({
+          type: 'commit',
+          op: {
+            op: 'refine',
+            points: g.panel ? [g.path[0] as UV] : [],
+            path: g.path,
+            radius: g.radius,
+            quality: true,
+          },
+        });
     } else if (g.type === 'select') {
       if (Math.hypot(dx, dy) < 4) {
         if (final) this.layers.down(g.ray, this.tolerance);
@@ -670,6 +810,7 @@ export class PaperScene {
         at: g.at,
         active: false,
         origin: this.handles.point(this.mesh, g.at),
+        ...(this.bench?.grips?.length ? { hand: 'new' as const } : {}),
         depth: 0,
       };
       this.gesture = move;
@@ -714,7 +855,13 @@ export class PaperScene {
         if (final)
           this.callbacks.send({
             type: 'commit',
-            op: { op: 'lower', points: [this.clamp(g.tap)], adaptive: true, dense: true },
+            op: {
+              op: 'lower',
+              points: [this.clamp(g.tap)],
+              adaptive: true,
+              dense: true,
+              quality: true,
+            },
           });
         return;
       }
@@ -741,7 +888,7 @@ export class PaperScene {
       return;
     }
     const ray = this.ray(e);
-    if (this.tool === 'brush') {
+    if (this.tool === 'brush' || this.tool === 'refine') {
       this.canvas.style.cursor = 'crosshair';
       return;
     }
@@ -761,11 +908,18 @@ export class PaperScene {
       this.angles.hover(ray, 12 / this.scale, this.bench?.panels[this.layers.locked ?? -1]);
     if (this.layers.editing) this.layers.hover(ray, this.tolerance);
     this.canvas.style.cursor =
-      this.navigation.panning || e.shiftKey
-        ? 'move'
-        : this.tool === 'grab' || this.tool === 'pull'
-          ? 'grab'
-          : 'crosshair';
+      !free &&
+      !this.bench?.held &&
+      !this.bench?.hand &&
+      this.layers.locked === undefined &&
+      ['pin', 'grab', 'pull', 'clamp'].includes(this.tool) &&
+      this.handles.pinAt(ray, 7) >= 0
+        ? 'pointer'
+        : this.navigation.panning || e.shiftKey
+          ? 'move'
+          : this.tool === 'grab' || this.tool === 'pull' || this.tool === 'hold'
+            ? 'grab'
+            : 'crosshair';
     this.invalidate();
   };
   private up = (e: PointerEvent) => {

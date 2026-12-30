@@ -1,7 +1,7 @@
 import { stepName } from './history';
 import type { Bench, FoldDocument, UV } from './protocol';
 import type { Tool } from './scene';
-import { type ToolSelection, toolState } from './tool-state';
+import { type ToolSelection, toolAllowed, toolState } from './tool-state';
 
 /** Resolve a required studio control at startup. */
 export function element<T extends HTMLElement = HTMLElement>(id: string) {
@@ -24,6 +24,7 @@ function describeSelection(layers: ToolSelection) {
   element('layer').textContent = selection.count
     ? `Layer ${selection.index + 1} / ${selection.count}`
     : 'Faces';
+  element('layer').classList.toggle('single', selection.count === 1);
   element<HTMLButtonElement>('next').hidden = selection.count <= 1;
   const count = element('selectionCount');
   element('selectedNumber').textContent = String(selected.length);
@@ -57,6 +58,11 @@ export function describeTool(tool: Tool, b: Bench, layers: ToolSelection, canLif
   merge.disabled = !state.canMerge;
   merge.classList.toggle('btn-light', !state.canMerge);
   merge.classList.toggle('btn-primary', state.canMerge);
+  element('split').hidden = !state.split;
+  element('splitStack').hidden = !state.split || state.split.count < 3;
+  element('splitStack').title = `Split all ${state.split?.count ?? 0} faces in the stack`;
+  element('radiusRow').hidden = !state.painting;
+  element('letGo').hidden = !state.grips;
   element('liftFlap').hidden = !state.lift;
   const spread = element<HTMLButtonElement>('spread');
   spread.hidden = !state.spread;
@@ -65,10 +71,11 @@ export function describeTool(tool: Tool, b: Bench, layers: ToolSelection, canLif
   spread.classList.toggle('btn-light', !state.canSpread);
   const refine = element<HTMLButtonElement>('refine');
   refine.disabled = held;
-  refine.title = state.locked ? 'Refine selected faces' : 'Refine the whole sheet';
+  refine.title =
+    layers.active || layers.selected.length ? 'Refine selected faces' : 'Refine the whole sheet';
   const lower = element('lower');
   lower.hidden = !state.lower;
-  const pressOpen = !!b.hand && !state.spread;
+  const pressOpen = state.grips === 2 || (!!b.hand && !state.spread);
   lower.classList.toggle('btn-primary', pressOpen);
   lower.classList.toggle('btn-light', !pressOpen);
   element('press').hidden = !state.flatten;
@@ -80,13 +87,14 @@ export function describeTool(tool: Tool, b: Bench, layers: ToolSelection, canLif
   element('liftRow').hidden = tool !== 'pull';
   element('handling').hidden = held || contextual;
   element('release').hidden =
-    !held && (b.spread || contextual || element('release').dataset.relaxed === 'true');
+    !!state.grips ||
+    (!held && (b.spread || contextual || element('release').dataset.relaxed === 'true'));
   for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-tool]')) {
     const active =
       btn.id === 'pin' ? pinning : btn.id === 'guide' ? guiding : btn.dataset.tool === tool;
     btn.setAttribute('aria-pressed', String(active));
     btn.classList.toggle('active', active);
-    btn.disabled = held && btn.dataset.tool !== 'brush' && !(b.hand && btn.dataset.tool === 'grab');
+    btn.disabled = !toolAllowed(btn.dataset.tool as Tool, b);
   }
   const clamp = element<HTMLButtonElement>('clamp');
   element<HTMLButtonElement>('angle').disabled = held || !b.creases?.length;
@@ -96,33 +104,6 @@ export function describeTool(tool: Tool, b: Bench, layers: ToolSelection, canLif
       ? 'Complete a crease across the sheet before clamping a panel'
       : 'Hold the whole panel';
 }
-/** Keep Split available with no layer selected, including after reopening a file. */
-export function bonds(b: Bench, highlight: (i?: number) => void, split: (i: number) => void) {
-  const pairs = b.bonds ?? [];
-  element('bonds').hidden = !pairs.length;
-  const single = element<HTMLButtonElement>('split');
-  const menu = element<HTMLButtonElement>('showBonds');
-  single.hidden = pairs.length !== 1;
-  menu.hidden = pairs.length < 2;
-  menu.textContent = `Split · ${pairs.length}`;
-  menu.disabled = !!b.held || !!b.hand;
-  const list = element('bondList');
-  list.replaceChildren();
-  for (const [i, pair] of pairs.entries()) {
-    const btn = pairs.length === 1 ? single : row('');
-    btn.type = 'button';
-    btn.disabled = !!b.held || !!b.hand;
-    btn.title = b.held || b.hand ? 'Let go before splitting faces' : `Split pair ${i + 1}`;
-    btn.onmouseenter = btn.onfocus = () => highlight(i);
-    btn.onmouseleave = btn.onblur = () => highlight();
-    btn.onclick = () => split(i);
-    if (btn === single) continue;
-    btn.textContent = `Pair ${i + 1} · ${millimetres(pair.a)} ↔ ${millimetres(pair.b)} mm`;
-    btn.setAttribute('aria-label', `Split ${btn.textContent}`);
-    list.append(btn);
-  }
-}
-
 /** Render the exact material anchors independently of their visibility in the scene. */
 export function supports(b: Bench, highlight: (at?: UV) => void, remove: (i: number) => void) {
   element('fixed').textContent = b.fixed.length + (b.fixed.length === 1 ? ' node' : ' nodes');
@@ -133,14 +114,14 @@ export function supports(b: Bench, highlight: (at?: UV) => void, remove: (i: num
     b.anchors.length +
     (b.anchors.length === 1 ? ' pin' : ' pins') +
     (raised ? `\n${raised} raised` : '');
-  element('clearRaised').hidden = !raised || !!b.held || !!b.hand;
-  element<HTMLButtonElement>('clearPins').disabled = !!b.held || !!b.hand;
-  element('support').textContent =
-    b.held || b.hand
-      ? 'Let go before changing pins.'
-      : raised
-        ? 'Raised pins can hold the paper up. Release one above or all raised pins below.'
-        : 'Hollow pins are behind the paper. Click a row to release.';
+  const busy = !!b.held || !!b.hand || !!b.grips?.length;
+  element('clearRaised').hidden = !raised || busy;
+  element<HTMLButtonElement>('clearPins').disabled = busy;
+  element('support').textContent = busy
+    ? 'Let go before changing pins.'
+    : raised
+      ? 'Raised pins can hold the paper up. Release one above or all raised pins below.'
+      : 'Hollow pins are behind the paper. Click a row to release.';
   const list = element('anchors');
   list.replaceChildren();
   for (const [i, a] of b.anchors.entries()) {
@@ -158,7 +139,7 @@ export function supports(b: Bench, highlight: (at?: UV) => void, remove: (i: num
     const x = document.createElement('span');
     x.textContent = '×';
     button.append(x);
-    button.disabled = !!b.held || !!b.hand;
+    button.disabled = busy;
     button.title = `Release ${button.textContent}`;
     button.onmouseenter = button.onfocus = () => highlight(a.at);
     button.onmouseleave = button.onblur = () => highlight();

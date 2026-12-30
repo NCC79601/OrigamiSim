@@ -19,7 +19,7 @@ function _insert_face_pin(m, face, at)
     triangles=copy(m.triangles)
     triangles[something(findfirst(==(face), triangles))]=(i, j, n)
     push!(triangles, (j, k, n), (k, i, n))
-    _min_altitude((; rest_uv = uv, triangles))>=ADAPT_ALTITUDE-eps(1.0) || return nothing
+    _children_safe(uv, triangles, n-1) || return nothing
     hinges=_extract_hinge_edges(triangles)
     chains=Dict((a, b)=>[a, b] for (a, b, _, _) in m.hinge_edges)
     rest, kinds=_inherit_memory(m, chains, hinges)
@@ -46,7 +46,7 @@ function _pin_across_edge(m, face, at, edge, t)
     r=_adapt_edges(m, ContactData(m).edges, Dict(edge=>t); limit = DENSE_LIMIT)
     isnothing(r) && return nothing
     r.rest_uv[end]=at
-    _min_altitude(r)>=ADAPT_ALTITUDE-eps(1.0) || return nothing
+    _children_safe(r.rest_uv, r.triangles, length(uv)) || return nothing
     r.positions[end]=_pin_sample(uv, m.positions, face, at)
     r.velocities[end]=_pin_sample(uv, m.velocities, face, at)
     return r
