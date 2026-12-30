@@ -1,50 +1,8 @@
 import * as THREE from 'three';
-import { creaseVertices, HEIGHT, WIDTH } from './geometry';
+import { creaseVertices } from './geometry';
 import type { Crease, Mesh } from './protocol';
 
-// Smooth vertex normals stop at the two distinct copies of the crease.
-// The paper grain is anchored to the material so it follows the moving panel.
-const vertexShader = `
-  varying vec2 materialUV;
-  varying vec3 surfaceNormal;
-  void main() {
-    materialUV = uv;
-    surfaceNormal = normal;
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
-  }
-`;
-const fragmentShader = `
-  uniform vec3 axis;
-  uniform float bend;
-  uniform float lineWidth;
-  varying vec2 materialUV;
-  varying vec3 surfaceNormal;
-  float grain(vec2 p) {
-    vec3 q = fract(vec3(p.xyx) * vec3(.1031,.1030,.0973));
-    q += dot(q,q.yzx + 33.33);
-    return fract((q.x + q.y) * q.z);
-  }
-  void main() {
-    vec3 n = normalize(surfaceNormal) * (gl_FrontFacing ? 1. : -1.);
-    vec3 base = gl_FrontFacing ? vec3(1.,.99,.96) : vec3(.55,.746,1.);
-    float light = dot(n, normalize(vec3(.78,.7,.8)));
-    float shade = clamp(.735 + .33 * light, .55, 1.);
-    float d = dot(axis,vec3(materialUV,1.));
-    float occlusion = abs(sin(bend*.5)) * exp(-abs(d) * 115.);
-    float fibers = grain(floor(materialUV * 3900.)) - .5;
-    float tone = (materialUV.y / ${HEIGHT} - materialUV.x / ${WIDTH}) * .035;
-    vec3 color = base * (shade + tone + .032 * fibers - .16 * occlusion);
-    color += vec3(-.068,-.019,.11) * (1. - shade) * 2.;
-    // UV interpolation follows the actual subdivided hinge on each triangle.
-    float pixels = abs(d) / max(length(vec2(dFdx(d),dFdy(d))), 1.e-8);
-    if (lineWidth > 0.) {
-      float line = smoothstep(lineWidth-.5,lineWidth+.5,pixels);
-      color = mix(vec3(.0185,.1095,.7835),color,line);
-    }
-    gl_FragColor = vec4(color,1.);
-    #include <colorspace_fragment>
-  }
-`;
+import { fragmentShader, gridFragment, gridVertex, vertexShader } from './shaders';
 
 /** Simulated locations are shared. Only the renderer duplicates vertices so
  * that averaging incident normals does not smooth over a crease. */
@@ -91,8 +49,10 @@ function splitPanel(mesh: Mesh, seam: number[], crease: Crease | null) {
 export class Sheet extends THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> {
   private readonly axis = new THREE.Vector3();
   private readonly bend = { value: 0 };
-  private readonly lineWidth = { value: 0 };
-  private readonly grid: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+  private readonly hasCrease = { value: false };
+  private readonly grid: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+  private readonly screenScale = { value: 1 };
+  private readonly surfaceDepth: { value: THREE.Texture | null } = { value: null };
   private topology: { uvs: Float32Array; indices: Uint32Array; crease: Crease | null } | null =
     null;
   private seam: number[] = [];
@@ -107,25 +67,32 @@ export class Sheet extends THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial
         vertexShader,
         fragmentShader,
         side: THREE.DoubleSide,
-        polygonOffsetFactor: 1,
-        polygonOffsetUnits: 1,
+        depthWrite: true,
+        depthTest: true,
       }),
     );
     this.material.uniforms = {
       axis: { value: this.axis },
       bend: this.bend,
-      lineWidth: this.lineWidth,
+      hasCrease: this.hasCrease,
+      surfaceDepth: this.surfaceDepth,
+      screenScale: this.screenScale,
     };
     this.grid = new THREE.Mesh(
-      this.geometry,
-      new THREE.MeshBasicMaterial({
-        wireframe: true,
+      new THREE.BufferGeometry(),
+      new THREE.ShaderMaterial({
+        vertexShader: gridVertex,
+        fragmentShader: gridFragment,
+        uniforms: { screenScale: this.screenScale },
+        side: THREE.DoubleSide,
         transparent: true,
-        opacity: 0.21,
+        forceSinglePass: true,
+        depthTest: true,
         depthWrite: false,
-        color: 0x214879,
+        depthFunc: THREE.EqualDepth,
       }),
     );
+    this.grid.frustumCulled = false;
     this.grid.visible = false;
     this.add(this.grid);
     this.visible = false;
@@ -134,7 +101,35 @@ export class Sheet extends THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial
   /** Toggle a depth-tested overlay of the actual simulation triangles. */
   setWireframe(enabled: boolean) {
     this.grid.visible = enabled;
-    this.material.polygonOffset = enabled;
+    if (enabled && this.visible) this.updateGrid();
+  }
+
+  /** Supply the matching opaque depth before drawing the current view. */
+  setDepth(depth: THREE.Texture | null, pixelRatio: number) {
+    this.screenScale.value = pixelRatio;
+    this.surfaceDepth.value = depth;
+  }
+
+  // WebGL line rasterization can bleed through an overlapping triangle on
+  // steep slopes. Draw barycentric edges at exactly the opaque triangle depth.
+  private updateGrid() {
+    const index = this.geometry.getIndex();
+    if (!index) return;
+    const pos = this.geometry.getAttribute('position');
+    let corners = this.grid.geometry.getAttribute('position');
+    if (!corners || corners.count !== index.count) {
+      this.grid.geometry.dispose();
+      this.grid.geometry = new THREE.BufferGeometry();
+      corners = new THREE.BufferAttribute(new Float32Array(3 * index.count), 3).setUsage(
+        THREE.DynamicDrawUsage,
+      );
+      this.grid.geometry.setAttribute('position', corners);
+    }
+    for (let i = 0; i < index.count; i++) {
+      const j = index.getX(i);
+      corners.setXYZ(i, pos.getX(j), pos.getY(j), pos.getZ(j));
+    }
+    corners.needsUpdate = true;
   }
 
   private matches(mesh: Mesh, crease: Crease | null) {
@@ -153,14 +148,13 @@ export class Sheet extends THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial
   }
 
   /** Update the deformed sheet while retaining buffers for unchanged topology. */
-  update(mesh: Mesh, crease: Crease | null, pixelRatio = 1) {
+  update(mesh: Mesh, crease: Crease | null) {
     if (!this.matches(mesh, crease)) {
       this.seam = crease ? creaseVertices(mesh.uvs, crease) : [];
       this.path.length = 0;
       for (const _ of this.seam) this.path.push(new THREE.Vector3());
       this.geometry.dispose();
       this.geometry = splitPanel(mesh, this.seam, crease);
-      this.grid.geometry = this.geometry;
       this.topology = { uvs: mesh.uvs, indices: mesh.indices, crease };
     }
     const pos = this.geometry.getAttribute('position');
@@ -174,8 +168,9 @@ export class Sheet extends THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial
     pos.needsUpdate = true;
     this.geometry.computeVertexNormals();
     this.geometry.computeBoundingSphere();
+    if (this.grid.visible) this.updateGrid();
     this.visible = true;
-    this.lineWidth.value = crease ? pixelRatio : 0;
+    this.hasCrease.value = !!crease;
     this.bend.value = crease?.angle ?? 0;
     if (crease) {
       const { a, b } = crease;
@@ -187,9 +182,10 @@ export class Sheet extends THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial
     }
   }
 
-  /** Release the single geometry shared with the wire overlay and both materials. */
+  /** Release the surface and optional grid buffers and materials. */
   dispose() {
     this.geometry.dispose();
+    this.grid.geometry.dispose();
     this.grid.material.dispose();
     this.material.dispose();
   }

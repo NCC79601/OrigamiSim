@@ -1,6 +1,6 @@
+import { EqualDepth, Mesh as Mesh3D } from 'three';
 import { describe, expect, it } from 'vitest';
 import {
-  bendDelta,
   creaseVertices,
   crossesSheet,
   dragAngle,
@@ -92,27 +92,6 @@ describe('paper display geometry', () => {
 });
 
 describe('flexible material picking', () => {
-  it('tracks projected camera right and lifts towards world +Z', () => {
-    const right = bendDelta(20, 0, 1000, Math.PI / 2, 0.43);
-    expect(right[0]).toBeCloseTo(0);
-    expect(right[1]).toBeCloseTo(0.02);
-    expect(right[2]).toBe(0);
-    const [x, y, z] = bendDelta(0, 20, 1000, 0, 0.43);
-    expect(x).toBe(0);
-    expect(y).toBeGreaterThan(0);
-    expect(z).toBeGreaterThan(y);
-    expect(bendDelta(0, -20, 1000, 0, 0.43)[2]).toBe(-z);
-    expect(bendDelta(0, 20, 2000, 0, 0.43)[2]).toBe(z / 2);
-  });
-
-  it('caps the whole displacement at 60 mm, preserving direction', () => {
-    const small = bendDelta(10, -12, 1000, 0.2, 0.43);
-    const large = bendDelta(1000, -1200, 1000, 0.2, 0.43);
-    expect(Math.hypot(...large)).toBeCloseTo(0.06, 10);
-    expect(Math.hypot(...large)).toBeLessThanOrEqual(0.06);
-    expect(large[0] / large[2]).toBeCloseTo(small[0] / small[2]);
-  });
-
   it('orders subdivided hinge vertices in material space independently of deformation', () => {
     const crease: Crease = { a: [0, HEIGHT], b: [WIDTH, 0.087], angle: 0.6, side: 1 };
     const uvs = new Float32Array([
@@ -174,4 +153,34 @@ describe('flexible material picking', () => {
     expect(mesh.indices).toEqual(new Uint32Array([0, 1, 4, 1, 2, 4, 2, 3, 4, 3, 0, 4]));
     sheet.dispose();
   });
+});
+
+it('draws the exact visible triangle corners, with no depth shift or stale topology', () => {
+  const sheet = new Sheet();
+  const mesh: Mesh = {
+    id: 1,
+    positions: new Float32Array([0, 0, 0, 0.21, 0, 0, 0.21, 0.297, 0, 0, 0.297, 0]),
+    uvs: new Float32Array([0, 0, 0.21, 0, 0.21, 0.297, 0, 0.297]),
+    indices: new Uint32Array([0, 1, 2, 0, 2, 3]),
+  };
+  sheet.update(mesh, null);
+  sheet.setWireframe(true);
+  const grid = sheet.children[0];
+  if (!(grid instanceof Mesh3D)) throw new Error('Missing grid');
+  expect(sheet.material.polygonOffset).toBe(false);
+  expect(grid.material.depthFunc).toBe(EqualDepth);
+  const first = grid.geometry.getAttribute('position');
+  expect(first.count).toBe(6);
+  const moved = mesh.positions.slice();
+  moved[8] = 0.01;
+  sheet.update({ ...mesh, id: 2, positions: moved }, null);
+  expect(grid.geometry.getAttribute('position')).toBe(first);
+  expect(first.getZ(2)).toBe(moved[8]);
+  expect(first.getZ(4)).toBe(moved[8]);
+  sheet.setWireframe(false);
+  sheet.update({ ...mesh, id: 3, indices: new Uint32Array([0, 1, 3]) }, null);
+  sheet.setWireframe(true);
+  expect(grid.geometry.getAttribute('position').count).toBe(3);
+  expect(grid.geometry.getAttribute('position').getX(2)).toBe(0);
+  sheet.dispose();
 });

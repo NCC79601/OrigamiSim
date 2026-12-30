@@ -5,6 +5,19 @@ Run `make setup` once at the repository root, then `make demo` and open
 straight crease on an A4 sheet. Adding a new line replaces the active crease.
 Undo restores the previous one.
 
+## Inspect overlapping panels
+
+Drag the background to orbit and scroll to zoom. Each drag increment rotates
+around axes in the view plane. The camera can roll and cross a top or bottom
+view without a fixed world-up constraint. Press **R** to recover the original
+view. A camera change leaves the material history untouched.
+
+White and pale blue identify the front and back of the sheet. When the sheet
+is nearly closed, both visible regions can show the same face colour.
+A depth pass darkens edges of the more distant surface. Mesh lines are drawn
+only at the visible triangle depth. Markers are hidden when a nearer layer
+covers their centre. These visual cues do not enforce physical self-contact.
+
 ## Pull on the paper
 
 In **Bend** mode, drag a point on either panel up or down. Press **M** to show
