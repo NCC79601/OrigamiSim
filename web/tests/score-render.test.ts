@@ -170,3 +170,82 @@ it('preserves an explicit score when pressure also affected part of the same edg
   }
   sheet.dispose();
 });
+
+it('tints only the selected material faces while reusing the score and depth geometry', () => {
+  const sheet = new Sheet();
+  const left: UV[] = [
+    [0, 0],
+    [x, 0],
+    [x, HEIGHT],
+    [0, HEIGHT],
+  ];
+  const bottom: UV[] = [
+    [0, 0],
+    [WIDTH, 0],
+    [WIDTH, y],
+    [0, y],
+  ];
+  sheet.setClamps([left]);
+  const first = fan();
+  sheet.update(first, [horizontal, vertical]);
+  const layer = overlay(sheet);
+  const state = layer.geometry.getAttribute('clampState');
+  const pos = layer.geometry.getAttribute('position');
+  const labels = () => Array.from({ length: 8 }, (_, i) => state.getX(i * 3));
+  expect(labels()).toEqual([1, 1, 0, 0, 0, 0, 1, 1]);
+  const pose = pos.version;
+  sheet.setClamps([left], bottom);
+  expect(labels()).toEqual([2, 2, 2, 2, 0, 0, 1, 1]);
+  expect(pos.version).toBe(pose);
+  const revision = state.version;
+  sheet.setClamps([structuredClone(left)], structuredClone(bottom));
+  const moved = fan();
+  moved.positions[2] = 0.03;
+  sheet.update(moved, [horizontal, vertical]);
+  expect(layer.geometry.getAttribute('clampState')).toBe(state);
+  expect(state.version).toBe(revision);
+  expect(pos.version).toBeGreaterThan(pose);
+  sheet.setClamps([]);
+  expect(layer.visible).toBe(true);
+  expect(labels()).toEqual(new Array(8).fill(0));
+  expect(layer.material.depthFunc).toBe(THREE.EqualDepth);
+  sheet.dispose();
+});
+
+it('rebuilds the UV mask after remeshing and clears the last clamp independently of the grid', () => {
+  const sheet = new Sheet();
+  const left: UV[] = [
+    [0, 0],
+    [x, 0],
+    [x, HEIGHT],
+    [0, HEIGHT],
+  ];
+  sheet.update(fan());
+  const layer = overlay(sheet);
+  sheet.setClamps([left]);
+  expect(layer.visible).toBe(true);
+  const mesh = fan([
+    [0, 0],
+    [x, 0],
+    [WIDTH, 0],
+    [WIDTH, HEIGHT],
+    [x, HEIGHT],
+    [0, HEIGHT],
+  ]);
+  sheet.update(mesh);
+  const state = layer.geometry.getAttribute('clampState');
+  expect(state.count).toBe(mesh.indices.length);
+  expect(Array.from({ length: 6 }, (_, i) => state.getX(i * 3))).toEqual([1, 0, 0, 0, 1, 1]);
+  sheet.setClamps([]);
+  expect(layer.visible).toBe(false);
+  sheet.setWireframe(true);
+  expect(layer.visible).toBe(true);
+  expect(state.array.every((v: number) => v === 0)).toBe(true);
+  sheet.setWireframe(false);
+  sheet.setClamps([], left);
+  expect(layer.visible).toBe(true);
+  expect(state.getX(0)).toBe(2);
+  sheet.setClamps([]);
+  expect(layer.visible).toBe(false);
+  sheet.dispose();
+});

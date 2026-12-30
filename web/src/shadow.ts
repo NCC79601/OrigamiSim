@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import type { Sheet } from './paper';
 
 const direction = new THREE.Vector3(-0.68, 0.64, 1.15).normalize();
-const resolution = 768;
+const resolution = 1024;
+// The two ground samples cover approximately 3.1 mm and 10.9 mm.
+const referenceTexel = 0.00078;
 
 // The same light-space silhouette casts onto a horizontal receiver below the
 // whole sheet. Its colour buffer is mipmapped for a soft, translucent edge.
@@ -19,10 +21,11 @@ const groundVertex = `
 const groundFragment = `
   uniform sampler2D footprint;
   uniform float opacity;
+  uniform float softness;
   varying vec2 lightUV;
   void main() {
-    float contact = textureLod(footprint,lightUV,2.).r;
-    float penumbra = textureLod(footprint,lightUV,3.8).r;
+    float contact = textureLod(footprint,lightUV,2.+softness).r;
+    float penumbra = textureLod(footprint,lightUV,3.8+softness).r;
     gl_FragColor = vec4(.015,.03,.055,opacity * mix(contact,penumbra,.68));
     #include <colorspace_fragment>
   }
@@ -47,6 +50,7 @@ export class PaperLight {
       toneMapped: false,
     }),
   );
+  private readonly softness = { value: 0 };
   private readonly opacity = { value: 0.195 };
   private readonly ground = new THREE.Mesh(
     new THREE.PlaneGeometry(),
@@ -55,6 +59,7 @@ export class PaperLight {
         footprint: { value: this.target.texture },
         lightMatrix: { value: this.matrix },
         opacity: this.opacity,
+        softness: this.softness,
       },
       vertexShader: groundVertex,
       fragmentShader: groundFragment,
@@ -64,6 +69,7 @@ export class PaperLight {
   );
   private version = -1;
   private readonly size = new THREE.Vector3();
+  private readonly lightBox = new THREE.Box3();
   private readonly sight = new THREE.Vector3();
 
   /** Attach a non-pickable receiver and supply the sheet's lighting uniforms. */
@@ -97,6 +103,14 @@ export class PaperLight {
     this.camera.position.copy(center).addScaledVector(direction, 0.72);
     this.camera.lookAt(center);
     this.camera.updateMatrixWorld();
+    // Fit the light footprint to the current bounds with a gutter for
+    // the ground penumbra. Keep that penumbra constant in world units.
+    const lightBox = this.lightBox.copy(box).applyMatrix4(this.camera.matrixWorldInverse);
+    const span = Math.max(lightBox.max.x, lightBox.max.y) + 0.035;
+    this.camera.left = this.camera.bottom = -span;
+    this.camera.top = this.camera.right = span;
+    this.camera.updateProjectionMatrix();
+    this.softness.value = Math.log2((resolution * referenceTexel) / (2 * span));
     this.matrix.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
     const z = Math.min(0, box.min.z) - 0.004;
     this.ground.position.addScaledVector(direction, (z - center.z) / direction.z);

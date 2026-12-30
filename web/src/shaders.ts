@@ -15,6 +15,8 @@ export const vertexShader = `
 /** Shade the nearest opaque surface and distinguish cut edges from overlaps. */
 export const fragmentShader = `
   uniform highp sampler2D surfaceDepth;
+  uniform highp sampler2D surfaceChart;
+  uniform bool flatSheet;
   uniform float screenScale;
   uniform vec2 sheetSize;
   uniform vec2 depthRange;
@@ -66,23 +68,32 @@ export const fragmentShader = `
   // planar sheet won't cast shadows onto itself.
   float overlap() {
     vec2 slope = vec2(dFdx(gl_FragCoord.z),dFdy(gl_FragCoord.z));
+    vec2 du=dFdx(materialUV), dv=dFdy(materialUV);
     vec2 pixel = gl_FragCoord.xy;
     ivec2 size = textureSize(surfaceDepth, 0);
     vec2 dir = vec2(1.,0.);
     float shade = 0.;
-    for (int i=0; i<12; i++) {
-      float r = (1. + .63 * float(i)) * screenScale;
+    for (int i=0; i<8; i++) {
+      float r = (1. + .97 * float(i)) * screenScale;
       ivec2 q = ivec2(floor(pixel + dir * r));
       dir = mat2(-.73737,.67549,-.67549,-.73737) * dir;
       if(any(lessThan(q,ivec2(0))) || any(greaterThanEqual(q,size))) continue;
       float nearZ = texelFetch(surfaceDepth, q, 0).r;
-      float expected = gl_FragCoord.z + dot(slope, vec2(q) + .5 - pixel);
+      vec2 stepPx=vec2(q)+.5-pixel;
+      float expected = gl_FragCoord.z + dot(slope, stepPx);
       float gap = eyeDepth(clamp(expected,0.,1.)) - eyeDepth(nearZ);
-      shade += smoothstep(.00015,.0015,gap) * (1.-smoothstep(.07,.17,gap))
-             * step(nearZ,.999) * (1. - float(i)/14.);
+      if (gap <= .00015 || gap >= .17) continue;
+      // A change of slope within one sheet is not an occluding layer.
+      // Compare material travel with the local projected footprint, allowing
+      // for quantisation of the chart in the depth pass's RGBA8 attachment.
+      vec2 other = texelFetch(surfaceChart,q,0).xy*sheetSize;
+      float radius=.001+1.2*length(du*stepPx.x+dv*stepPx.y);
+      float layer=smoothstep(radius,1.8*radius,distance(materialUV,other));
+      shade += layer * smoothstep(.00015,.0015,gap) * (1.-smoothstep(.07,.17,gap))
+             * (1. - float(i)/9.);
     }
-    // Sum of the 12 linearly decreasing sample weights.
-    return shade / (12. - 66. / 14.);
+    // Sum of the eight linearly decreasing sample weights.
+    return shade / (8. - 28. / 9.);
   }
   void main() {
     vec3 n = normalize(surfaceNormal) * (gl_FrontFacing ? 1. : -1.);
@@ -95,7 +106,8 @@ export const fragmentShader = `
     float fill = max(0.,dot(n,normalize(vec3(.78,-.34,-.82))));
     float rim = pow(1.-clamp(dot(n,viewDir),0.,1.),3.);
     float ambient = .365 + .112*dot(n,normalize(vec3(-1.,.59,.42)));
-    float shade = ambient + .662*key*(1.-.775*shadow()) + .395*fill + .13*rim;
+    float occlusion=flatSheet?0.:shadow();
+    float shade = ambient + .662*key*(1.-.775*occlusion) + .395*fill + .13*rim;
     float fibers = grain(floor(materialUV * 3900.)) - .5;
     vec2 sheetUV = materialUV / max(sheetSize, vec2(1.e-8));
     float tone = (sheetUV.y - sheetUV.x) * .035;
@@ -104,7 +116,7 @@ export const fragmentShader = `
     vec2 boundary = min(materialUV,sheetSize-materialUV);
     vec2 edgePx = boundary / max(fwidth(materialUV),vec2(1.e-8));
     float edge = 1.-smoothstep(0.,.95*screenScale,min(edgePx.x,edgePx.y));
-    color *= 1.-.84*overlap();
+    if (!flatSheet) color *= 1.-.84*overlap();
     color = mix(color,vec3(.085,.13,.21),edge*.7);
     gl_FragColor = vec4(color,1.);
     #include <colorspace_fragment>
@@ -114,10 +126,13 @@ export const fragmentShader = `
 /** Draw only the visible triangle edges, using the same rasterization as the sheet. */
 export const gridVertex = `
   attribute vec3 scoreEdges;
+  attribute float clampState;
   varying vec3 marks;
+  varying float amber;
   varying vec3 bary;
   void main(){
     marks=scoreEdges;
+    amber=clampState>1.5?.31:(clampState>.5?.17:0.);
     int corner=gl_VertexID%3;
     bary=corner==0?vec3(1.,0.,0.):corner==1?vec3(0.,1.,0.):vec3(0.,0.,1.);
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
@@ -129,8 +144,17 @@ export const gridFragment = `
   uniform float screenScale;
   uniform bool showGrid;
   varying vec3 marks;
+  varying float amber;
   varying vec3 bary;
   void main(){
+    const vec3 tint=vec3(1.,.39,.015);
+    // Each face has a constant set of incident scores. Unmarked faces
+    // need only their clamp tint when the diagnostic grid is hidden.
+    if (!showGrid && all(equal(marks,vec3(0.)))) {
+      gl_FragColor=vec4(tint,amber);
+      #include <colorspace_fragment>
+      return;
+    }
     vec3 pixels = bary / max(sqrt(dFdx(bary)*dFdx(bary)+dFdy(bary)*dFdy(bary)),vec3(1.e-8));
     float d = min(pixels.x,min(pixels.y,pixels.z));
     float grid = showGrid ? .35*(1.-smoothstep(0.,.95*screenScale,d)) : 0.;
@@ -146,7 +170,10 @@ export const gridFragment = `
     float opacity = max(grid,max(valley,mountain));
     vec3 color = valley >= mountain ? vec3(.0185,.1095,.7835) : vec3(.75,.045,.065);
     if (valley+mountain==0.) color=vec3(.015,.065,.19);
-    gl_FragColor = vec4(color,opacity);
+    // Place amber behind the score ink in this same depth-tested pass.
+    float alpha=opacity+(1.-opacity)*amber;
+    color=mix(tint,color,opacity/max(alpha,1.e-6));
+    gl_FragColor = vec4(color,alpha);
     #include <colorspace_fragment>
   }
 `;

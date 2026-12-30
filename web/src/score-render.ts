@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { creaseVertices } from './geometry';
-import type { Mesh } from './protocol';
+import type { Mesh, UV } from './protocol';
 import type { Score } from './scoring';
 
 function next(i: number) {
@@ -106,4 +106,45 @@ export function splitPanels(mesh: Mesh, scores: readonly Score[]) {
   geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   geometry.setIndex(new THREE.BufferAttribute(index, 1));
   return { geometry, copies, marks };
+}
+
+function inside(region: UV[], u: number, v: number) {
+  let a = region.at(-1);
+  if (!a || region.length < 3) return false;
+  for (const b of region) {
+    if ((b[0] - a[0]) * (v - a[1]) < (b[1] - a[1]) * (u - a[0]) - 1e-10) return false;
+    a = b;
+  }
+  return true;
+}
+
+/** Fill one categorical tint per rendered corner. The mesh conforms to
+ * panel boundaries, so testing a face centroid excludes adjacent faces
+ * that share boundary nodes with a clamp. Pose changes need no rebuild. */
+export function clampMasks(
+  out: Uint8Array,
+  { uvs, indices }: Pick<Mesh, 'uvs' | 'indices'>,
+  regions: readonly UV[][],
+  hover?: UV[],
+) {
+  if (!regions.length && !hover) {
+    out.fill(0);
+    return;
+  }
+  for (let i = 0; i < indices.length; i += 3) {
+    let u = 0,
+      v = 0;
+    for (let j = i; j < i + 3; j++) {
+      const k = 2 * (indices[j] ?? 0);
+      u += uvs[k] ?? 0;
+      v += uvs[k + 1] ?? 0;
+    }
+    const state =
+      hover && inside(hover, u / 3, v / 3)
+        ? 2
+        : regions.some((region) => inside(region, u / 3, v / 3))
+          ? 1
+          : 0;
+    out.fill(state, i, i + 3);
+  }
 }
