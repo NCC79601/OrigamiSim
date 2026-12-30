@@ -35,22 +35,24 @@ function path(line: THREE.Line, points: THREE.Vector3[]) {
 const coverage = `
   varying vec2 materialUV;
   uniform vec3 focus;
+  uniform bool secondary;
   float coverage() {
     if (focus.z <= 0.) return 1.;
     return 1.-smoothstep(.6,1.,distance(materialUV,focus.xy)/focus.z);
   }
 `;
 
-/** Material selection overlay. Only the explicit construction guides can
- * show through an occluder. The hidden perimeter is drawn dashed. */
-export class LayerView {
+class PanelWash {
   private readonly focus = { value: new THREE.Vector3() };
   private readonly wash = new THREE.Mesh(
     new THREE.BufferGeometry(),
     new THREE.ShaderMaterial({
       vertexShader,
       uniforms: { focus: this.focus },
-      fragmentShader: `${coverage} void main(){gl_FragColor=vec4(.0,.75,.68,.28*coverage());}`,
+      fragmentShader: `${coverage} void main(){
+        vec3 color=secondary?vec3(.0,.58,.86):vec3(.0,.75,.68);
+        gl_FragColor=vec4(color,.28*coverage());
+      }`,
       transparent: true,
       depthWrite: false,
       depthFunc: THREE.EqualDepth,
@@ -66,8 +68,9 @@ export class LayerView {
       vertexShader,
       uniforms: { focus: this.focus },
       fragmentShader: `${coverage} void main(){
-      if (mod(gl_FragCoord.x + gl_FragCoord.y, 11.)>1.7) discard;
-      gl_FragColor=vec4(.0,.43,.39,.55*coverage());
+      float y=secondary ? -gl_FragCoord.y : gl_FragCoord.y;
+      if (mod(gl_FragCoord.x + y, 18.)>1.5) discard;
+      gl_FragColor=vec4(.0,.43,.39,(secondary?.34:.55)*coverage());
     }`,
       transparent: true,
       depthWrite: false,
@@ -78,30 +81,24 @@ export class LayerView {
   );
   private readonly border = stroke(0x008477);
   private readonly occluded = stroke(0x008477, true);
-  private readonly first = stroke(0xef9710);
-  private readonly second = stroke(0xef9710);
-  private readonly guide = stroke(0x194aff);
-  private readonly lines = [this.border, this.occluded, this.first, this.second, this.guide];
-  private readonly material = markerMaterial(false, '#008477');
-  private readonly active = markerMaterial(false, '#e8930f');
-  private readonly dots: THREE.Sprite[] = [];
-  private count = 0;
   private visiblePanel = -1;
+  private outlined = false;
   private pick: LayerPick | null = null;
 
-  /** Attach an independent overlay to the scene. */
-  constructor(private world: THREE.Scene) {
+  constructor(
+    private world: THREE.Scene,
+    secondary: boolean,
+  ) {
+    this.wash.material.uniforms.secondary = { value: secondary };
+    this.hidden.material.uniforms.secondary = { value: secondary };
     this.border.material.depthTest = true;
     this.border.material.depthFunc = THREE.LessEqualDepth;
     this.hidden.frustumCulled = this.wash.frustumCulled = false;
-    world.add(this.hidden, this.wash, ...this.lines);
+    world.add(this.hidden, this.wash, this.border, this.occluded);
     this.clear();
   }
-  /** Clear transient cues before the next redraw. */
   clear() {
-    this.count = 0;
-    this.hidden.visible = this.wash.visible = false;
-    for (const object of [...this.dots, ...this.lines]) object.visible = false;
+    this.hidden.visible = this.wash.visible = this.border.visible = this.occluded.visible = false;
   }
   /** Follow all intermediate vertices of the creased perimeter. */
   panel(pick: LayerPick, i: number, poly: UV[], focus?: UV, radius = 0) {
@@ -109,16 +106,89 @@ export class LayerView {
     if (this.pick !== pick || this.visiblePanel !== i) {
       this.pick = pick;
       this.visiblePanel = i;
-      this.wash.geometry.dispose();
-      this.hidden.geometry = this.wash.geometry = new THREE.BufferGeometry();
-      this.wash.geometry.setAttribute('position', new THREE.BufferAttribute(pick.faces(i), 3));
-      this.wash.geometry.setAttribute('uv', new THREE.BufferAttribute(pick.materialUVs(i), 2));
+      this.outlined = false;
+      const positions = pick.faces(i),
+        uvs = pick.materialUVs(i);
+      const pos = this.wash.geometry.getAttribute('position'),
+        uv = this.wash.geometry.getAttribute('uv');
+      if (pos && uv && pos.array.length === positions.length) {
+        // A changing pose need not reallocate each layer's GPU resources.
+        pos.array.set(positions);
+        pos.needsUpdate = true;
+        if (!uvs.every((x, k) => x === uv.array[k])) {
+          uv.array.set(uvs);
+          uv.needsUpdate = true;
+        }
+      } else {
+        this.wash.geometry.dispose();
+        this.hidden.geometry = this.wash.geometry = new THREE.BufferGeometry();
+        this.wash.geometry.setAttribute(
+          'position',
+          new THREE.BufferAttribute(positions, 3).setUsage(THREE.DynamicDrawUsage),
+        );
+        this.wash.geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+      }
+    }
+    if (!focus && !this.outlined) {
       const points = poly.flatMap((p, j) => pick.path(i, p, poly[(j + 1) % poly.length] ?? p));
       path(this.border, points);
       path(this.occluded, points);
+      this.outlined = true;
     }
-    this.border.visible = this.occluded.visible = this.hidden.visible = this.wash.visible = true;
+    // Repeated depths in one cell do not each own its whole perimeter.
+    this.border.visible = this.occluded.visible = !focus;
+    this.hidden.visible = this.wash.visible = true;
   }
+
+  dispose() {
+    this.world.remove(this.hidden, this.wash, this.border, this.occluded);
+    this.hidden.material.dispose();
+    for (const object of [this.wash, this.border, this.occluded]) {
+      object.geometry.dispose();
+      object.material.dispose();
+    }
+  }
+}
+
+/** Material selection overlay. Only the explicit construction guides can
+ * show through an occluder. The hidden perimeter is drawn dashed. */
+export class LayerView {
+  private readonly first = stroke(0xef9710);
+  private readonly second = stroke(0xef9710);
+  private readonly guide = stroke(0x194aff);
+  private readonly lines = [this.first, this.second, this.guide];
+  private readonly material = markerMaterial(false, '#008477');
+  private readonly active = markerMaterial(false, '#e8930f');
+  private readonly dots: THREE.Sprite[] = [];
+  private count = 0;
+  private readonly washes: PanelWash[] = [];
+  private used = 0;
+
+  /** Attach construction guides and lazy, reusable layer overlays. */
+  constructor(private world: THREE.Scene) {
+    world.add(...this.lines);
+    this.clear();
+  }
+
+  /** Clear transient cues before the next redraw. */
+  clear() {
+    this.used = this.count = 0;
+    for (const layer of this.washes) layer.clear();
+    for (const object of [...this.dots, ...this.lines]) object.visible = false;
+  }
+
+  /** Add a selected panel, or a material neighbourhood on a folded panel.
+   * Draw the primary hit first and hatch occluded members separately. */
+  panel(pick: LayerPick, i: number, poly: UV[], focus?: UV, radius = 0) {
+    const j = this.used++;
+    let layer = this.washes[j];
+    if (!layer) {
+      layer = new PanelWash(this.world, j > 0);
+      this.washes.push(layer);
+    }
+    layer.panel(pick, i, poly, focus, radius);
+  }
+
   /** Point or edge midpoint with an optional active handle. */
   dot(p: THREE.Vector3 | undefined, radius: number, active = false) {
     if (!p) return;
@@ -141,13 +211,13 @@ export class LayerView {
   }
   /** Release GPU resources. */
   dispose() {
-    this.world.remove(this.hidden, this.wash, ...this.lines, ...this.dots);
-    this.hidden.material.dispose();
+    this.world.remove(...this.lines, ...this.dots);
+    for (const layer of this.washes) layer.dispose();
     for (const m of [this.material, this.active]) {
       m.map?.dispose();
       m.dispose();
     }
-    for (const object of [this.wash, ...this.lines]) {
+    for (const object of this.lines) {
       object.geometry.dispose();
       object.material.dispose();
     }

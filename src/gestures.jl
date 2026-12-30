@@ -19,7 +19,8 @@ function respond(h::History, draft::Union{Nothing, PullDraft, GripPreview}, cmd,
             return next, nothing, render_pair(next, c, false, id, c.mesh, c.residual, start)
         end
     end
-    motion=commit && (!isnothing(active(h).held) || action in ("unfold", "flip", "press")) ?
+    motion=commit &&
+           (!isnothing(active(h).held) || action in ("unfold", "flip", "press", "lower")) ?
            Motion(active(h).mesh.positions) : nothing
     next, c, preview=transition(h, cmd, motion)
     reuse=preview && field(field(cmd, "op"), "op") in ("point", "edge")

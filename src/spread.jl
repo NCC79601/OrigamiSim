@@ -5,7 +5,7 @@ function _spread_targets(m, back)
     return [Offset3(back ? width-u : u, v, 0.0) for (u, v) in m.rest_uv]
 end
 
-function unfold(b, motion)
+function unfold(b, motion, quality = false)
     isempty(b.anchors) || throw(ArgumentError("Remove pins before unfolding."))
     b.spread && throw(ArgumentError("The sheet is already open."))
     m=adapt_bend(b.mesh)
@@ -34,6 +34,7 @@ function unfold(b, motion)
         m.rest_angles[e]=clamp(m.rest_angles[e], -0.32, 0.32)
         m.crease_kinds[e]==FLAT && (m.crease_kinds[e]=PRESSED)
     end
+    quality && (m=improve_mesh(m))
     return measure_sheet(
         b.scores, b.anchors, m, true, ShellWork(m); back = b.back, spread = true)
 end

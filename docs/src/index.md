@@ -40,8 +40,10 @@ The studio keeps the previous committed shape when it rejects a stroke.
 4. Choose **Pin**, then **Clamp panel** and click inside the bottom triangle.
    With **Pull**, draw the left and right ends of the horizontal
    crease inwards and slightly down, one at a time. Keep the bottom
-   triangle still. Bring the top edge down towards the bottom edge.
-5. Click **Flatten**. Choose **Release all** and try
+   triangle still. Draw each side well inside the base. Orbit if the
+   lifted triangle appears edge-on.
+5. With **Press**, click the upper triangle once. Or choose **Layer**,
+   select the flap and click **Press down**. Choose **Release all** and try
    **Relax paper**. Click **Layer** inside either half of the stack to
    inspect the four layers. If a corner is still outside, undo the last
    pull and tuck it farther in before flattening.
@@ -65,7 +67,10 @@ continuous crease divides the sheet. The amber footprint survives a later
 split and covers any new nodes inside it. A point pin stays on its original
 node. An edit that would fix every node is rejected. Hollow markers
 identify hidden restraints. Click the pin count to release one from the
-list. **Show mesh** reveals all constrained nodes, including temporary hand
+list. Supports more than 5 mm above the table have a height marker. A
+clamp uses the highest node in its original footprint. **Release raised
+pins** removes those supports in one reversible edit, keeping lower
+anchors and the current shape. **Show mesh** reveals all constrained nodes, including temporary hand
 supports. Releasing the hand preserves explicit restraints. Release any
 restraint on an edge before trying to lift that edge.
 
@@ -91,6 +96,29 @@ identifies exposed material and hatching shows hidden parts. The lock
 uses material coordinates so you can orbit before pulling. If the sheet
 moves substantially, clear the selection and pick again.
 
+**Merge** extends the grip to one adjacent layer at a time, up to eight.
+The grip expands around the first chosen layer, going deeper on ties.
+Drag where all the layers overlap. Each material hit gets its own spring
+with the same displacement from its own starting position. Contact and
+slip remain active. A missing layer or fixed hit can prevent pickup.
+**Split** restores the original selection so you can lift that flap alone.
+The selection is local to the view. Save files record the UV points of
+the actual pull or press. Undo and redo clear the selection.
+
+To push down from any camera angle, click a free flap with **Press**.
+Dragging still traces a crease. For a hidden flap or a group, select
+the layers first and choose **Press down**. This applies a descending
+platen only to those panels. On stock without a complete dividing crease,
+the footprint is the picked face plus nodes within 35 mm in material
+space. A vertical push has little leverage on an upright flap. Within
+20° of vertical a temporary grip first nudges the picked face toward
+the centre of the table-level supports by up to 25 mm. It acts along
+the horizontal component of the face normal to avoid sliding sideways. With no low
+supports the platen acts alone. Try tucking the sides farther in if
+the flap springs back. The tool unloads after pressing, so the stack can spring
+back. It can deepen an existing fold. Use a stroke to make a new one.
+**Flatten all** presses the entire stack.
+
 ## Add a straight score
 
 For a deliberate crease, open **Guide**, select a valley or mountain and choose a guide.
@@ -108,7 +136,7 @@ back. Valleys are positive and blue. Mountains are negative and red.
 Both tools locate a score. Grips, contact and bending determine how far
 the panel moves. The preview follows the current triangles. Julia
 reconstructs the guide from a point inside the panel and two material
-samples. A split clears the layer lock. If a line would produce a very
+samples. A new score clears ambiguous material selections. If a line would produce a very
 narrow triangle, try a different location or snap to a corner.
 
 A pressure imprint changes individual hinge rest angles. After
@@ -295,6 +323,16 @@ under a centred load. It preserves node locations and pins. Existing
 scores, pressure memory and refined meshes retain their connectivity.
 The `alternating` flag on the edge operation records the choice. Older
 operations that omit it retain the original triangulation.
+
+When **Unfold** registers the sheet on the table, the studio requests
+`quality` to improve narrow triangles. An interior edge can flip when
+the smallest angle of the pair increases and its minimum altitude is
+preserved or improved. Each pass visits hinges in deterministic order and
+uses a face at most once. Up to eight passes preserve UV samples,
+boundaries, scored and imprinted edges, fixed nodes and the spokes of
+crease junctions. This leaves the regular starting lattice and some
+constrained fans in place. Earlier files without the flag retain their
+original connectivity.
 
 The viewer stops averaging normals across bends greater than 90° so
 the two sides of a tight fold can be lit independently. Opening the

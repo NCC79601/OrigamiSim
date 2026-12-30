@@ -1,9 +1,11 @@
 import type { Ray, Scene } from 'three';
-import { LayerPick } from './layer-pick';
+import { contains, LayerPick } from './layer-pick';
 import { LayerView } from './layer-view';
 import { alignEdges, nearestEdge, snapPoint, through } from './panel-guides';
 import type { Bench, Mesh, Op, UV } from './protocol';
 
+const maxGroup = 8;
+const gap = (a: UV, b: UV) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 type Sample = { panel: number; at: UV };
 type Stroke = Extract<Op, { op: 'mark' }>;
 /** Current gesture on a selected material cell. Null enables direct grabbing. */
@@ -25,6 +27,8 @@ export class LayerEditor {
   private signature = '';
   private stack: Sample[] = [];
   private index = 0;
+  private first = 0;
+  private last = 0;
   private mode: LayerMode = null;
   private mountain = false;
   private cursor: Sample | null = null;
@@ -48,7 +52,18 @@ export class LayerEditor {
     if (sig !== this.signature) {
       this.signature = sig;
       this.panels = b?.panels ?? [];
-      this.clear();
+      // Refinement can split or reorder material panels. Keep the pick
+      // only when every material sample still has an unambiguous owner.
+      for (const sample of this.stack) {
+        const owners = this.panels.filter((p) => contains(p, sample.at));
+        const owner = owners[0];
+        if (!owner || owners.length !== 1) {
+          this.clear();
+          break;
+        }
+        sample.panel = this.panels.indexOf(owner);
+      }
+      this.reset();
       this.cache = null;
     }
   }
@@ -95,6 +110,102 @@ export class LayerEditor {
   get selection() {
     return { count: this.stack.length, index: this.index };
   }
+  /** Inclusive, zero-based range in the original near-to-far pickup order.
+   * The primary selection remains fixed as the range grows. */
+  get group() {
+    const size = this.stack.length ? this.last - this.first + 1 : 0;
+    return {
+      first: this.first,
+      last: size ? this.last : -1,
+      size,
+      canMerge: size > 0 && size < Math.min(maxGroup, this.stack.length),
+    };
+  }
+
+  /** Extend this temporary grip by one adjacent layer. Prefer the nearer
+   * neighbour of the primary pick, going deeper on a tie. Never wrap. */
+  merge(side?: 'above' | 'below'): boolean {
+    if (!this.group.canMerge) return false;
+    const above = this.first > 0,
+      below = this.last + 1 < this.stack.length;
+    const up = side
+      ? side === 'above'
+      : !below || (above && this.index - this.first < this.last - this.index);
+    if (up ? !above : !below) return false;
+    this.reset();
+    if (up) this.first--;
+    else this.last++;
+    return true;
+  }
+
+  /** Leave only the original primary layer selected. No material is edited. */
+  split() {
+    this.reset();
+    this.first = this.last = this.index;
+  }
+
+  private get members() {
+    const primary = this.stack[this.index];
+    return primary
+      ? [primary, ...this.stack.slice(this.first, this.last + 1).filter((s) => s !== primary)]
+      : [];
+  }
+
+  /** UVs in metres at the explicit pickup, primary first. These stay
+   * attached to the same material through camera and pose changes. */
+  points(): UV[] {
+    return this.members.map(({ at }): UV => [...at]);
+  }
+
+  private hits(ray: Ray) {
+    // Adjacent polygons both own a shared material edge. It is only one
+    // sheet there, even if its two triangles have different normals.
+    const stack: Sample[] = [];
+    for (const { panel, at } of this.pick.hits(ray)) {
+      if (!stack.some((sample) => gap(sample.at, at) <= 5e-8)) stack.push({ panel, at });
+    }
+    return stack;
+  }
+
+  /** Resolve a new pull in primary-first order. A grouped pull must
+   * intersect the entire contiguous stack, even when viewed from below.
+   * Missing or ambiguous members never degrade to a single-point pull. */
+  targets(ray: Ray, tol: number): UV[] | null {
+    if (this.group.size < 2) {
+      const at = this.target(ray, tol, false);
+      return at ? [at] : null;
+    }
+    const hits = this.hits(ray);
+    const resolved = new Map<Sample, number>();
+    for (const [depth, hit] of hits.entries()) {
+      const candidates = this.stack
+        .filter((s) => s.panel === hit.panel)
+        .sort((a, b) => gap(a.at, hit.at) - gap(b.at, hit.at));
+      const owner = candidates[0],
+        other = candidates[1];
+      if (!owner) continue;
+      const index = this.stack.indexOf(owner);
+      if (index < this.first || index > this.last) continue;
+      if (resolved.has(owner) || (other && gap(other.at, hit.at) - gap(owner.at, hit.at) <= 5e-8))
+        return null;
+      resolved.set(owner, depth);
+    }
+    let previous: number | undefined;
+    for (const sample of this.stack.slice(this.first, this.last + 1)) {
+      const current = resolved.get(sample);
+      if (current === undefined || (previous !== undefined && Math.abs(previous - current) !== 1))
+        return null;
+      previous = current;
+    }
+    const points: UV[] = [];
+    for (const member of this.members) {
+      const hit = hits[resolved.get(member) ?? -1];
+      if (!hit) return null;
+      points.push(hit.at);
+    }
+    return points;
+  }
+
   /** Consume pointer input for layer selection or construction. */
   get editing() {
     return !!this.mode;
@@ -111,12 +222,12 @@ export class LayerEditor {
   clear() {
     this.stack = [];
     this.index = 0;
-    this.reset();
+    this.split();
   }
   /** Cycle through the layers at the selected spot, nearest first. */
   next() {
-    this.reset();
     if (this.stack.length) this.index = (this.index + 1) % this.stack.length;
+    this.split();
   }
 
   private sample(ray: Ray, tol: number, press = false): Sample | null {
@@ -146,10 +257,11 @@ export class LayerEditor {
   down(ray: Ray, tol: number) {
     if (this.mode === 'pick') {
       if (!this.mesh || !this.panels.length) return false;
-      const hits = this.pick.hits(ray);
+      const hits = this.hits(ray);
       if (!hits.length) return false;
-      this.stack = hits.map(({ panel, at }) => ({ panel, at }));
+      this.stack = hits;
       this.index = 0;
+      this.split();
       this.selected();
       return true;
     }
@@ -213,9 +325,26 @@ export class LayerEditor {
     const p = this.panels[i];
     if (!p) return;
     const pick = this.pick;
+    if (!this.mode || (this.mode === 'pick' && !this.cursor)) {
+      for (const sample of this.members) {
+        const panel = this.panels[sample.panel];
+        if (!panel) continue;
+        // On an undivided sheet, don't wash the other side of the fold.
+        let separation = Infinity;
+        for (const s of this.stack) {
+          if (s !== sample && s.panel === sample.panel)
+            separation = Math.min(separation, gap(s.at, sample.at));
+        }
+        const focus = Number.isFinite(separation) ? sample.at : undefined;
+        v.panel(pick, sample.panel, panel, focus, Math.min(24 / scale, 0.45 * separation));
+      }
+      const primary = this.stack[this.index];
+      if (primary) v.dot(pick.path(i, primary.at, primary.at)[0], 12 / scale);
+      return;
+    }
     const focus = this.mode === 'pick' ? this.cursor?.at : this.focus;
     v.panel(pick, i, p, focus, 24 / scale);
-    if (!this.mode || this.mode === 'pick') return;
+    if (this.mode === 'pick') return;
     const dot = (u: UV, active = false) =>
       v.dot(pick.path(i, u, u)[0], (active ? 14 : 9) / scale, active);
     for (const [j, x] of p.entries()) {

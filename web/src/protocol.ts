@@ -50,7 +50,7 @@ export interface Bench {
   spread: boolean;
   imprints: Score[];
   scores: Score[];
-  anchors: (Anchor & { region?: UV[] })[];
+  anchors: (Anchor & { region?: UV[]; height?: number })[];
   panels: UV[][];
   fixed: UV[];
   local: boolean;
@@ -61,11 +61,14 @@ export interface Bench {
 export type Op =
   | { op: 'bench'; paper?: Stock }
   | { op: 'press'; refine?: boolean }
-  | { op: 'resume' | 'unpin' | 'settle' | 'flip' | 'unfold' }
+  | { op: 'resume' | 'settle' | 'flip' }
+  | { op: 'unfold'; quality?: boolean }
+  | { op: 'unpin'; raised?: boolean }
+  | { op: 'lower'; points: UV[] }
   | ({ op: 'mark'; inside: UV; guide: 'through' | 'align' } & Score)
   | ({ op: 'score' } & Score)
   | ({ op: 'anchor' } & Anchor)
-  | { op: 'pull'; at: UV; path: Delta[]; refine?: boolean }
+  | { op: 'pull'; at: UV; others?: UV[]; path: Delta[]; refine?: boolean }
   | PointGrip
   | EdgeGrip
   | Sweep;
@@ -78,7 +81,7 @@ export interface FoldDocument {
 }
 /** A request before its monotonically increasing transport id is assigned. */
 export type Command =
-  | { type: 'pull'; at?: UV; refine?: boolean; delta: Delta; finish: boolean }
+  | { type: 'pull'; at?: UV; others?: UV[]; refine?: boolean; delta: Delta; finish: boolean }
   | { type: 'preview'; op: EdgeGrip | PointGrip | Sweep }
   | { type: 'commit'; op: Op }
   | { type: 'undo' | 'redo' | 'cancel' }
@@ -96,7 +99,7 @@ export interface FrameState {
   canResume?: boolean;
 }
 /** Current application protocol. Handshake mismatches require a refresh. */
-export const VERSION = '2.3.0';
+export const VERSION = '2.4.0';
 /** Parse a full little-endian mesh, validating sizes before creating views. */
 export function decodeMesh(buffer: ArrayBuffer): Mesh {
   if (buffer.byteLength < 16) throw new Error('Truncated header');

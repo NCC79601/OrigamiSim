@@ -20,15 +20,27 @@ struct PullDraft
     op::Pull
     vertex::Int
     origin::Offset3
+    peers::Vector{Int}
+    starts::Vector{Offset3}
+    springs::Vector{GrabState}
 end
 
-function begin_pull(b, at, refine = false)
-    refine && _check_pull_hit(b, at)
-    m=refine ? refined_pull_mesh(b, at) : deepcopy(b.mesh)
-    v=refine ? _pull_vertex(m, at) : bench_node(m, at)
+function begin_pull(b, at, refine = false, others = PointUV[])
+    grouped=!isempty(others)
+    (refine || grouped) && _check_pull_hit(b, at)
+    for point in others
+        _check_pull_hit(b, point)
+    end
+    m=refine ? refined_pull_mesh(b, at, others) : deepcopy(b.mesh)
+    v=refine || grouped ? _pull_vertex(m, at) : bench_node(m, at)
     m.pinned[v] &&
         throw(ArgumentError("That point is fixed. Pull a free part of the paper."))
-    return PullDraft(m, ShellWork(m), Pull(at, Offset3[], refine), v, m.positions[v])
+    peers=Int[_pull_vertex(m, p) for p in others]
+    (v in peers || !allunique(peers)) &&
+        throw(ArgumentError("Pick farther inside each layer, away from the shared hinge."))
+    return PullDraft(
+        m, ShellWork(m), Pull(at, Offset3[], refine, others), v, m.positions[v],
+        peers, m.positions[peers], Vector{GrabState}(undef, length(peers)))
 end
 
 function pull_sample!(d, delta)
@@ -38,8 +50,18 @@ function pull_sample!(d, delta)
     change=delta-prev
     n=clamp(ceil(Int, sqrt(sum(abs2, change))/0.008), 1, 24)
     for j in 1:n
+        # Translate each spring from its own starting point. A common
+        # target position would crush the gap between the layers.
         grip=GrabState(true, d.vertex, d.origin+prev+(j/n)*change, 6.0)
-        minimize!(d.mesh.positions, d.work, grip, 6)
+        if isempty(d.peers)
+            minimize!(d.mesh.positions, d.work, grip, 6)
+        else
+            for i in eachindex(d.peers)
+                d.springs[i]=GrabState(true, d.peers[i], d.starts[i]+prev+(j/n)*change, 6.0)
+            end
+            minimize!(d.mesh.positions, d.work, grip, 6; springs = d.springs)
+            _check_edge_strain(d.mesh, d.work)
+        end
         imprint!(d.mesh, d.work.p)
     end
     push!(d.op.path, delta)
@@ -56,7 +78,7 @@ function measure_sheet(
 end
 
 function replay_pull(b, op)
-    d=begin_pull(b, op.at, op.refine)
+    d=begin_pull(b, op.at, op.refine, op.others)
     for delta in op.path
         pull_sample!(d, delta)
     end

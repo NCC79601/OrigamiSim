@@ -33,7 +33,14 @@
       <button type="button" id="guide" data-tool="through" title="Construct a crease · C"><i data-lucide="pencil-line"></i>Guide</button>
     </nav>
     <div class="context float">
-      <div class="group" id="lock" hidden><span id="layer"></span><button type="button" id="next">Next</button><button type="button" id="unlock" title="Release selection" aria-label="Unlock"><i data-lucide="x"></i></button></div>
+      <div class="group" id="lock" hidden>
+        <span id="layer"></span>
+        <button type="button" id="next" title="Cycle through the layers at this point">Next</button>
+        <button type="button" id="merge" title="Include an adjacent layer in the grip">Merge</button>
+        <button type="button" id="split" title="Keep only the original layer selected" hidden>Split</button>
+        <button type="button" id="unlock" title="Release selection" aria-label="Unlock"><i data-lucide="x"></i></button>
+      </div>
+      <button type="button" id="lower" title="Push the selection toward the table, then release" hidden>Press down</button>
       <div class="group" id="pins" hidden>
         <button type="button" id="pointMode" data-tool="pin">Point</button>
         <button type="button" id="clamp" data-tool="clamp"><i data-lucide="lock"></i>Clamp panel</button>
@@ -50,8 +57,8 @@
         <button type="button" id="resume" title="Return to the last held bend" hidden><i data-lucide="fingerprint"></i>Continue pressing</button>
         <button type="button" id="unfold" title="Spread the sheet and keep its creases · U" hidden><i data-lucide="unfold-horizontal"></i>Unfold</button>
         <button type="button" id="flip" title="Turn the sheet over · F"><i data-lucide="flip-horizontal-2"></i>Turn over</button>
-        <button type="button" id="press" title="Press down and release the stack" hidden><i data-lucide="fold-vertical"></i>Flatten</button>
       </div>
+      <button type="button" id="press" title="Press down and release the entire stack" hidden><i data-lucide="fold-vertical"></i><span>Flatten</span></button>
     </div>
     <div class="view float">
       <button type="button" id="reset" aria-label="Reset view" title="Reset view · R"><i data-lucide="scan"></i></button>
@@ -74,6 +81,7 @@
     <section class="popup" id="fixedMenu" hidden>
       <div class="row"><h2>Fixed points</h2><span id="fixed"></span></div>
       <div id="anchors"></div><p id="support"></p>
+      <button type="button" id="clearRaised" hidden>Release raised pins</button>
     </section>
     <section class="popup" id="timeline" hidden>
       <div class="row"><h2>History</h2><span id="count"></span></div>
@@ -88,7 +96,9 @@
       <p>Drag the background to orbit. Shift-drag or right-drag to pan. Scroll to zoom. Use the cube to choose a view.</p>
       <h2>Fold by hand</h2>
       <p>Match corners or edges. Brush along the bend. Check Keep holding to make several strokes, or use Continue pressing after letting go.</p>
-      <p>Use Pull or hold Alt to lift a point. Scroll during the drag to change depth. Pin several points or clamp a panel. Choose Layer to work underneath.</p>
+      <p>Use Pull or hold Alt to lift a point. Scroll during the drag to change depth. Pin several points or clamp a panel.</p>
+      <p>In Press, click a free flap to push it down or drag to crease. For a hidden flap, choose Layer, then Press down. Flatten presses the whole sheet. Open the pins menu to release raised supports.</p>
+      <p>Next selects a deeper layer. Merge adds a neighbour to your grip. Drag where they overlap, then Split to work on the original layer alone.</p>
       <p>G Grab · D Pull · B Press · P Pin · L Layer · C Guide<br>U Unfold · F Turn over · R Reset · Esc Cancel</p>
     </section>
   </main>

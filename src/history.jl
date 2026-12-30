@@ -47,7 +47,7 @@ function read_op(raw)::Operation
     kind=field(raw, "op")
     kind=="resume" && return Resume()
     kind in
-    ("bench", "score", "mark", "anchor", "unpin", "pull", "press",
+    ("bench", "score", "mark", "anchor", "unpin", "pull", "lower", "press",
         "settle", "edge", "sweep", "point", "unfold", "flip") ||
         throw(ArgumentError("This operation is unsupported. Open a free folding document."))
     return read_hand(raw, kind)
@@ -123,7 +123,7 @@ function transition(h::History, cmd, motion = nothing)
         return h, advance(active(h), op), true
     elseif kind=="commit"
         op=read_op(field(cmd, "op"))
-        if !isnothing(motion) && op isa Union{Sweep, Settle, Flip, Unfold, Press}
+        if !isnothing(motion) && op isa Union{Sweep, Settle, Flip, Unfold, Lower, Press}
             next=push_state(h, op, advance(active(h), op, motion))
         else
             next=append_op(h, op)

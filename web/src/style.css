@@ -220,6 +220,13 @@ canvas {
 .group {
   gap: 2px;
 }
+#lower {
+  background: var(--blue);
+  color: white;
+}
+#lower:hover {
+  background: #1744cc;
+}
 #layer {
   font-size: 12px;
   margin: 0 4px 0 10px;
@@ -264,6 +271,10 @@ canvas {
 }
 .restraints svg {
   width: 15px;
+}
+#showPins:where([data-raised="true"]) span {
+  line-height: 1.35;
+  white-space: pre-line;
 }
 #showPins,
 .popup:where(#fixedMenu) button {
@@ -426,6 +437,10 @@ h2 {
 #anchors button {
   margin-top: 6px;
 }
+#anchors [data-raised="true"] {
+  font-weight: 700;
+  background: #ffe4ab;
+}
 #anchors button:hover,
 #showPins:hover,
 #clearPins:hover {
@@ -540,6 +555,15 @@ h2 {
     top: 9px;
     max-width: calc(100% - 18px);
   }
+  .context:has(#lock:not([hidden])) {
+    flex-wrap: wrap;
+    justify-content: center;
+    width: max-content;
+  }
+  .context:has(#lock:not([hidden])) #lock {
+    justify-content: center;
+    flex-basis: 100%;
+  }
   .context button,
   .context label {
     font-size: 12px;
@@ -560,6 +584,10 @@ h2 {
     top: 63px;
     left: 9px;
     right: auto;
+  }
+  #stage:has(#lock:not([hidden])) .restraints,
+  #stage:has(#lock:not([hidden])) .view {
+    top: 100px;
   }
   #clearPins span {
     display: none;
