@@ -11,6 +11,9 @@ import {
   snapBoundary,
   WIDTH,
 } from './geometry';
+import { flapTrack, tuckProgress } from './handfold';
+import { PaperHandles } from './handles';
+import { ViewNavigation } from './navigation';
 import { markerMaterial, Sheet } from './paper';
 import { endpointHeight, placeGrip, projectedEdge } from './patternGeometry';
 import type { Crease, Layout, Mesh, UV } from './protocol';
@@ -22,6 +25,8 @@ export interface SceneCallbacks {
   layoutPreview: (right: number) => void;
   layoutCommit: (right: number) => void;
   cancel: () => void;
+  pin: (at: UV, index: number) => void;
+  tuck: (progress: number, commit: boolean) => void;
   bendStart: (at: UV) => void;
   bendMove: (delta: [number, number, number]) => void;
   bendEnd: () => void;
@@ -32,8 +37,24 @@ export interface SceneCallbacks {
 }
 
 type Gesture = { id: number } & (
-  | { type: 'orbit'; x: number; y: number }
-  | { type: 'fold'; start: number; y: number; last: number }
+  | { type: 'orbit'; x: number; y: number; pan: boolean }
+  | {
+      type: 'fold';
+      start: number;
+      x: number;
+      y: number;
+      last: number;
+      track: ReturnType<typeof flapTrack> | null;
+    }
+  | {
+      type: 'tuck';
+      start: number;
+      last: number;
+      x: number;
+      y: number;
+      axis: THREE.Vector2;
+      wing: boolean;
+    }
   | { type: 'draw'; a: UV }
   | {
       type: 'layout';
@@ -43,13 +64,22 @@ type Gesture = { id: number } & (
       axis: THREE.Vector2;
       last: number | null;
     }
-  | { type: 'bend'; x: number; y: number; at: UV; active: boolean }
+  | {
+      type: 'bend';
+      x: number;
+      y: number;
+      at: UV;
+      active: boolean;
+      origin: THREE.Vector3;
+      depth: number;
+      target?: THREE.Vector3;
+    }
 );
 
 const plane = new THREE.Plane(new THREE.Vector3(0, 0, 1));
 const axisY = new THREE.Vector3(0, 1, 0);
 
-/** Orthographic WebGL viewport for inspecting and manipulating a single A4 fold. */
+/** WebGL viewport for inspecting and manipulating the A4 sheet. */
 export class PaperScene {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly world = new THREE.Scene();
@@ -58,6 +88,12 @@ export class PaperScene {
   private readonly nearest = new THREE.Vector3();
   private readonly sheet = new Sheet();
   private readonly depth = new PaperDepth(this.sheet);
+  private readonly handles = new PaperHandles(this.world, this.camera, this.sheet);
+  private readonly navigation: ViewNavigation;
+  private pins: UV[] = [];
+  private pinMode = false;
+  private guideMask: number | null = null;
+  private tucking = false;
   private readonly line = new THREE.Mesh(
     new THREE.CylinderGeometry(1, 1, 1, 12),
     new THREE.MeshBasicMaterial({ color: 0x255de5, depthTest: false, depthWrite: false }),
@@ -98,8 +134,9 @@ export class PaperScene {
   ) {
     this.renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
     canvas.style.touchAction = 'none';
-    canvas.style.filter =
-      'drop-shadow(1px 3px 3px rgb(26 39 58 / 12%)) drop-shadow(6px 18px 19px rgb(26 39 58 / 14%))';
+    this.navigation = new ViewNavigation(canvas.parentElement ?? canvas, this.camera, () =>
+      this.invalidate(),
+    );
     this.line.renderOrder = 1;
     for (const dot of this.dots) dot.renderOrder = 2;
     this.grip.renderOrder = 3;
@@ -107,6 +144,7 @@ export class PaperScene {
     this.link.renderOrder = 2;
     this.world.add(this.sheet, this.line, ...this.dots, this.grip, this.endpointGrip, this.link);
     const options = { signal: this.events.signal };
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault(), options);
     canvas.addEventListener('pointerdown', this.down, options);
     canvas.addEventListener('pointermove', this.move, options);
     canvas.addEventListener('pointerup', this.up, options);
@@ -133,6 +171,25 @@ export class PaperScene {
     this.sheet.update(mesh, crease, layout);
     this.pendingId = mesh.id;
     this.invalidate();
+  }
+
+  /** Refresh tool overlays without changing the camera or recording an edit. */
+  public tools(pins: UV[], pinMode: boolean, guideMask: number | null, tucking: boolean) {
+    this.pins = pins;
+    this.pinMode = pinMode;
+    this.guideMask = guideMask;
+    this.tucking = tucking;
+    this.invalidate();
+  }
+
+  /** Capture the active grip on release even if Hold was off at pointer down. */
+  get grabbing() {
+    return this.gesture?.type === 'bend' && this.gesture.active;
+  }
+
+  /** Return from the dedicated pan tool when switching to a paper tool. */
+  public leavePan() {
+    this.navigation.setPan(false);
   }
 
   /** Enable the boundary-to-boundary drawing aid on a flat sheet. */
@@ -171,6 +228,7 @@ export class PaperScene {
 
   /** Restore the initial A4 framing without changing the model. */
   public resetCamera(): void {
+    this.leavePan();
     this.camera.reset();
     this.invalidate();
   }
@@ -181,6 +239,8 @@ export class PaperScene {
     this.observer.disconnect();
     this.endGesture();
     cancelAnimationFrame(this.frame);
+    this.navigation.dispose();
+    this.handles.dispose();
     this.depth.dispose();
     this.sheet.dispose();
     this.line.geometry.dispose();
@@ -215,11 +275,12 @@ export class PaperScene {
       this.frame = 0;
       if (this.sheet.visible)
         this.sheet.setDepth(
-          this.depth.render(this.renderer, this.camera),
+          this.depth.render(this.renderer, this.camera.active),
           this.renderer.getPixelRatio(),
         );
       this.overlay();
-      this.renderer.render(this.world, this.camera);
+      this.navigation.update();
+      this.renderer.render(this.world, this.camera.active);
       const id = this.pendingId;
       this.pendingId = null;
       if (id !== null && id !== this.renderedId) {
@@ -237,10 +298,12 @@ export class PaperScene {
     this.endpointGrip.visible = false;
     this.link.visible = false;
     for (const dot of this.dots) dot.visible = false;
+    this.handles.clear();
     if (this.drawing) {
       MARKS.forEach((p, i) => {
         this.mark(i, new THREE.Vector3(...p, 0), 8);
       });
+      if (this.guideMask !== null) this.handles.suggest(this.guideMask);
       if (!draft) return;
       const a = draft.a;
       this.mark(MARKS.length, new THREE.Vector3(...a, 0), 12);
@@ -254,8 +317,19 @@ export class PaperScene {
       this.line.quaternion.setFromUnitVectors(axisY, segment.normalize());
       return;
     }
+    if (this.tucking && this.mesh) {
+      this.handles.tuck(this.mesh, this.canvas.clientWidth, this.canvas.clientHeight);
+      return;
+    }
     if (this.bending || this.held) {
       const at = this.gesture?.type === 'bend' ? this.gesture.at : this.held ? this.lastPick : null;
+      if (this.mesh)
+        this.handles.supports(
+          this.mesh,
+          this.pins,
+          at,
+          this.gesture?.type === 'bend' ? this.gesture.target : undefined,
+        );
       if (at && this.mesh) {
         const index = nearestVertex(this.mesh.uvs, at);
         if (index >= 0)
@@ -270,23 +344,23 @@ export class PaperScene {
     if (!this.layout) {
       this.mark(0, start, 12);
       this.mark(1, end, 12);
-    } else if (this.crease?.angle === 0) {
+    } else if (this.crease?.angle === 0 && (this.layout.mask ?? 7) === 7) {
       this.endpointGrip.position.set(WIDTH, this.layout.right, 0);
-      this.endpointGrip.scale.setScalar(32 / this.scale);
+      this.endpointGrip.scale.setScalar(32 / this.camera.scaleAt(this.endpointGrip.position));
       const edge = projectedEdge(this.camera.quaternion, this.scale);
       this.endpointGrip.visible =
         !!edge && this.camera.sees(this.endpointGrip.position, this.sheet);
       if (edge) this.endpointGrip.material.rotation = Math.atan2(-edge.x, -edge.y);
       if (this.layout.horizontal === null) {
         this.link.position.set(...this.layout.intersection, 0);
-        this.link.scale.setScalar(13 / this.scale);
+        this.link.scale.setScalar(13 / this.camera.scaleAt(this.link.position));
         this.link.visible = this.camera.sees(this.link.position, this.sheet);
       }
     }
     this.grip.material = this.layout?.line === 'C' ? this.redGrip : this.blueGrip;
     placeGrip(path, !!this.layout, this.grip.position);
     this.grip.visible = this.camera.sees(this.grip.position, this.sheet);
-    this.grip.scale.setScalar(32 / this.scale);
+    this.grip.scale.setScalar(32 / this.camera.scaleAt(this.grip.position));
   }
 
   private mark(index: number, p: THREE.Vector3, size: number) {
@@ -294,7 +368,7 @@ export class PaperScene {
     if (!dot || (!this.drawing && !this.camera.sees(p, this.sheet))) return;
     dot.visible = true;
     dot.position.copy(p);
-    dot.scale.setScalar(size / this.scale);
+    dot.scale.setScalar(size / this.camera.scaleAt(p));
   }
 
   private ray(e: PointerEvent) {
@@ -304,7 +378,7 @@ export class PaperScene {
         (2 * (e.clientX - rect.left)) / rect.width - 1,
         1 - (2 * (e.clientY - rect.top)) / rect.height,
       ),
-      this.camera,
+      this.camera.active,
     );
     return this.raycaster.ray;
   }
@@ -360,12 +434,40 @@ export class PaperScene {
   }
 
   private down = (e: PointerEvent) => {
-    if (this.gesture || !e.isPrimary || e.button !== 0) return;
+    if (this.gesture || !e.isPrimary || ![0, 1, 2].includes(e.button)) return;
     const id = e.pointerId;
+    const pan = e.button !== 0 || e.shiftKey || this.navigation.panning;
     const a = !this.held && this.drawing ? this.boundary(e, true) : null;
     const at = !this.held && this.bending && this.canBend && !this.drawing ? this.pick(e) : null;
     const axis = this.layoutAxis(e);
-    if (axis && this.layout) {
+    const panel = this.tucking ? this.pick(e) : null;
+    const tuck = this.tucking
+      ? (this.handles.tuckAt(this.ray(e)) ??
+        (panel
+          ? this.handles.panelAt(panel, this.canvas.clientWidth, this.canvas.clientHeight)
+          : null))
+      : null;
+    const pin = this.handles.pinAt(this.ray(e));
+    if (pan) {
+      this.gesture = { type: 'orbit', id, x: e.clientX, y: e.clientY, pan: true };
+    } else if (this.tucking) {
+      if (tuck) {
+        const start = this.layout?.closure ?? 0;
+        this.gesture = {
+          type: 'tuck',
+          id,
+          x: e.clientX,
+          y: e.clientY,
+          start,
+          last: start,
+          ...tuck,
+        };
+      } else this.gesture = { type: 'orbit', id, x: e.clientX, y: e.clientY, pan: false };
+    } else if (this.bending && !this.drawing && !this.held && (pin >= 0 || (this.pinMode && at))) {
+      const point = this.pins[pin] ?? at;
+      if (point) this.callbacks.pin(point, pin);
+      return;
+    } else if (axis && this.layout) {
       this.gesture = {
         type: 'layout',
         id,
@@ -375,26 +477,56 @@ export class PaperScene {
         axis,
         last: null,
       };
-    } else if (at) {
-      this.gesture = { type: 'bend', id, x: e.clientX, y: e.clientY, at, active: false };
+    } else if (at && this.mesh) {
+      const origin = this.handles.point(this.mesh, at);
+      this.gesture = {
+        type: 'bend',
+        id,
+        x: e.clientX,
+        y: e.clientY,
+        at,
+        active: false,
+        origin,
+        depth: 0,
+      };
     } else if (a) {
       this.endpoint = a;
       this.gesture = { type: 'draw', id, a };
     } else if (!this.held && !this.bending && !this.drawing && this.crease && this.onFlap(e)) {
       const start = this.crease.angle;
-      this.gesture = { type: 'fold', id, start, last: start, y: e.clientY };
+      const pick = this.pick(e);
+      const track =
+        pick && panelDistance(this.crease, pick) * this.scale > 15
+          ? flapTrack(
+              this.crease,
+              pick,
+              this.camera.active,
+              this.canvas.clientWidth,
+              this.canvas.clientHeight,
+            )
+          : null;
+      this.gesture = { type: 'fold', id, start, last: start, x: e.clientX, y: e.clientY, track };
     } else {
-      this.gesture = { type: 'orbit', id, x: e.clientX, y: e.clientY };
+      this.gesture = { type: 'orbit', id, x: e.clientX, y: e.clientY, pan: false };
     }
     this.canvas.setPointerCapture(id);
     this.canvas.style.cursor = a ? 'crosshair' : 'grabbing';
     this.invalidate();
   };
 
-  private bend(g: Extract<Gesture, { type: 'bend' }>, e: PointerEvent, final: boolean) {
+  private tuck(g: Extract<Gesture, { type: 'tuck' }>, e: PointerEvent, final: boolean) {
+    const drag = new THREE.Vector2(e.clientX - g.x, e.clientY - g.y);
+    const p = tuckProgress(g.start, drag.dot(g.axis) / g.axis.lengthSq(), g.wing);
+    if (final && p === g.start) {
+      if (g.last !== p) this.callbacks.cancel();
+    } else if (final || p !== g.last) this.callbacks.tuck(p, final);
+    g.last = p;
+  }
+
+  private bend(g: Extract<Gesture, { type: 'bend' }>, e: MouseEvent, final: boolean) {
     const x = e.clientX - g.x,
       y = g.y - e.clientY;
-    if (Math.hypot(x, y) < 2) {
+    if (Math.hypot(x, y) < 2 && Math.abs(g.depth) < 1e-6) {
       if (g.active) {
         if (final) this.callbacks.cancel();
         else this.callbacks.bendMove([0, 0, 0]);
@@ -405,7 +537,10 @@ export class PaperScene {
       g.active = true;
       this.callbacks.bendStart(g.at);
     }
-    this.callbacks.bendMove(this.camera.bendDelta(x, y));
+    const delta = new THREE.Vector3(...this.camera.bendDelta(x, y, g.origin, g.depth));
+    g.target = g.origin.clone().add(delta);
+    this.invalidate();
+    this.callbacks.bendMove(delta.toArray());
     if (final) {
       this.lastPick = g.at;
       this.callbacks.bendEnd();
@@ -415,6 +550,11 @@ export class PaperScene {
   private move = (e: PointerEvent) => {
     const g = this.gesture;
     if (!g) {
+      if (this.tucking || this.navigation.panning || e.shiftKey) {
+        this.canvas.style.cursor =
+          this.tucking && this.handles.tuckAt(this.ray(e)) ? 'grab' : 'move';
+        return;
+      }
       if (this.held) {
         this.canvas.style.cursor = 'move';
         return;
@@ -435,11 +575,13 @@ export class PaperScene {
     }
     if (g.id !== e.pointerId) return;
     if (g.type === 'orbit') {
-      this.camera.orbit(e.clientX - g.x, e.clientY - g.y);
+      if (g.pan) this.camera.pan(e.clientX - g.x, e.clientY - g.y);
+      else this.camera.orbit(e.clientX - g.x, e.clientY - g.y);
       g.x = e.clientX;
       g.y = e.clientY;
       this.invalidate();
-    } else if (g.type === 'layout') {
+    } else if (g.type === 'tuck') this.tuck(g, e, false);
+    else if (g.type === 'layout') {
       const right = endpointHeight(g.start, g.axis, e.clientX - g.x, e.clientY - g.y);
       if (right === (g.last ?? g.start)) return;
       g.last = right;
@@ -450,7 +592,9 @@ export class PaperScene {
       this.endpoint = this.boundary(e);
       this.invalidate();
     } else {
-      const angle = dragAngle(g.start, g.y - e.clientY, this.canvas.clientHeight);
+      const angle =
+        g.track?.(e.clientX - g.x, e.clientY - g.y) ??
+        dragAngle(g.start, g.y - e.clientY, this.canvas.clientHeight);
       if (angle === g.last) return;
       g.last = angle;
       this.callbacks.preview(angle);
@@ -461,14 +605,17 @@ export class PaperScene {
     const g = this.gesture;
     if (!g || e.pointerId !== g.id) return;
     this.endGesture();
-    if (g.type === 'layout') {
+    if (g.type === 'tuck') this.tuck(g, e, true);
+    else if (g.type === 'layout') {
       const right = endpointHeight(g.start, g.axis, e.clientX - g.x, e.clientY - g.y);
       if (right !== g.start) this.callbacks.layoutCommit(right);
       else if (g.last !== null) this.callbacks.cancel();
     } else if (g.type === 'bend') {
       this.bend(g, e, true);
     } else if (g.type === 'fold') {
-      const angle = dragAngle(g.start, g.y - e.clientY, this.canvas.clientHeight);
+      const angle =
+        g.track?.(e.clientX - g.x, e.clientY - g.y) ??
+        dragAngle(g.start, g.y - e.clientY, this.canvas.clientHeight);
       if (angle !== g.start) this.callbacks.commit(angle);
       else if (g.last !== g.start) this.callbacks.cancel();
     } else if (g.type === 'draw') {
@@ -497,6 +644,7 @@ export class PaperScene {
     if (!this.gesture) return false;
     const preview =
       this.gesture.type === 'fold' ||
+      this.gesture.type === 'tuck' ||
       this.gesture.type === 'layout' ||
       (this.gesture.type === 'bend' && this.gesture.active);
     this.endGesture();
@@ -505,14 +653,32 @@ export class PaperScene {
   }
 
   private key = (e: KeyboardEvent) => {
-    if (e.key === 'Escape') this.cancel();
+    if (e.key === 'Escape') {
+      this.leavePan();
+      this.cancel();
+    }
   };
 
   private wheel = (e: WheelEvent) => {
     e.preventDefault();
-    if (this.gesture) return;
     const delta = e.deltaY * (e.deltaMode === 0 ? 1 : 16);
-    this.camera.magnify(delta);
+    if (this.gesture?.type === 'bend') {
+      const g = this.gesture;
+      g.depth = THREE.MathUtils.clamp(g.depth - delta * 0.00018, -0.06, 0.06);
+      this.bend(g, e, false);
+      return;
+    }
+    if (this.gesture) return;
+    const rect = this.canvas.getBoundingClientRect();
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(
+      new THREE.Vector2(
+        (2 * (e.clientX - rect.left)) / rect.width - 1,
+        1 - (2 * (e.clientY - rect.top)) / rect.height,
+      ),
+      this.camera.active,
+    );
+    this.camera.magnify(delta, ray.intersectObject(this.sheet, false)[0]?.point);
     this.invalidate();
   };
 }

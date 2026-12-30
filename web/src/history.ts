@@ -1,4 +1,5 @@
 import { createElement, Eraser, File, FlipVertical2, Hand, PenLine, Waves } from 'lucide';
+import { strokeIndex } from './handfold';
 import type { FoldDocument, Op } from './protocol';
 
 /** Signed display degrees, rounded independently of the stored rest angle. */
@@ -19,6 +20,11 @@ export const example: FoldDocument = {
 export function stepName(op?: Op, previous?: Op): string {
   if (!op) return 'A4 sheet';
   if (op.op === 'bend') return 'Hold bend';
+  if (op.op === 'pins') return op.points.length ? 'Fix paper' : 'Remove pins';
+  if (op.op === 'trace') return `Draw ${'ABC'[strokeIndex(op.a, op.b)]}`;
+  if (op.op === 'select') return `Pre-fold ${op.line}`;
+  if (op.op === 'collapse')
+    return op.progress === 1 ? 'Waterbomb base' : op.progress ? 'Tuck sides' : 'Open base';
   if (op.op === 'release') return 'Release';
   if (op.op === 'clear') return 'Clear crease';
   if (op.op === 'crease') return 'Draw crease';
@@ -48,6 +54,8 @@ export function renderHistory(container: HTMLElement, doc: FoldDocument) {
       else if (previous.horizontal !== op.horizontal)
         display = op.horizontal === null ? 'A × B' : `${Math.round(op.horizontal * 1e6) / 1000} mm`;
     }
+    if (op?.op === 'collapse') display = `${Math.round(100 * op.progress)}%`;
+    if (op?.op === 'pins' && op.points.length) display = `${op.points.length} fixed`;
     const key = label + display;
     if (op && (op.op === 'waterbomb' || op.op === 'crease' || op.op === 'clear')) previous = op;
     if (!row || row.getAttribute('data-key') !== key) {
@@ -66,7 +74,7 @@ export function renderHistory(container: HTMLElement, doc: FoldDocument) {
                 ? Eraser
                 : FlipVertical2;
       button.append(createElement(icon), label);
-      if (op && 'angle' in op) {
+      if (display) {
         const value = document.createElement('span');
         value.textContent = display;
         button.append(value);

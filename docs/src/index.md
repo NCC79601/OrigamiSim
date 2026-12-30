@@ -1,16 +1,18 @@
 # Flexible paper and linked precreases
 
 Run `make setup` once at the repository root, then `make demo` and open
-[the local studio](http://127.0.0.1:8765). Draw a single straight crease or
-choose the A4 waterbomb pattern. Drawing a new line replaces the current
-pattern. Undo restores it.
+[the local studio](http://127.0.0.1:8765). Draw a single straight crease,
+choose **Fold by hand** for blank A4, or start with the **Waterbomb** preset.
 
 ## Inspect overlapping panels
 
 Drag the background to orbit and scroll to zoom. Each drag increment rotates
 around axes in the view plane. The camera can roll and cross a top or bottom
 view without a fixed world-up constraint. Press **R** to recover the original
-view. A camera change leaves the material history untouched.
+view. Hold Shift and drag or use the right mouse button to pan. The Pan
+button also supports primary-button drags. Select a face via the cube for
+a known world direction. Parallel and perspective views match scale at the
+orbit centre. A camera change leaves the material history untouched.
 
 White and pale blue identify the front and back of the sheet. When the sheet
 is nearly closed, both visible regions can show the same face colour.
@@ -20,10 +22,17 @@ covers their centre. These visual cues do not enforce physical self-contact.
 
 ## Pull on the paper
 
-In **Bend** mode, drag a point on either panel up or down. Press **M** to show
+In **Bend** mode, drag a point on either panel. Press **M** to show
 the simulation mesh. The ray hit becomes a material point, and a spring pulls
-the nearest vertex towards the requested position. Vertices within 75 mm of
-the most distant material corner are temporarily fixed to suppress rigid drift.
+the nearest vertex towards the requested position. The target moves in the
+view plane. Use the wheel during a grip to change depth along the viewing ray.
+The green marker is the target and the blue one is the responding vertex.
+
+Use **Pin** to choose up to eight fixed spots. Each constrains the vertex
+closest in material coordinates at its unloaded position. Click the marker
+or **Unpin all** to remove supports. They persist through release and are
+cleared by edits to the folds. With no explicit pins, vertices within 75 mm
+of the most distant material corner are temporarily fixed to suppress drift.
 The other vertices respond through constant-strain triangles and bending
 hinges [Grinspun2003](@cite). The current interactive preset uses a 0.20 mm
 mechanical thickness, an 8 N/m grab spring and 10 s⁻¹ damping. These are
@@ -44,13 +53,58 @@ targets in meters, one per solver frame. Undo or open the saved file to
 reconstruct the frozen motion state, including velocities. **Release** adds
 a history step after unloading. Holding does not create plastic curvature.
 
+## Fold from a blank sheet
+
+**Fold by hand** starts with blank A4. Join the six marked endpoints in
+three pairs. Trace A, B and C in any order and either direction. The server
+checks each segment, adds only its edges and stores the two UV positions.
+After the last stroke, slide either wing inward, then bring down the upper
+edge. The **Press flat** and **Reopen** actions animate a scalar parameter.
+Each resulting pose is calculated in Julia. A gesture records one edit on
+release. Press Escape to cancel a preview.
+
+### Geometry of the symmetric branch
+
+The following construction applies to the standard concurrent pattern.
+Put the origin at the shared material point (105,192) mm and use 105 mm as
+the unit of length. The lower panel remains at rest. At a fraction p of the
+travel, let θ = 179° p, t = tan(θ / 2). The lower corners of the top square
+are R = (±1, −1, 0) and the corresponding top corners move to
+T = (±1, cos θ, sin θ). Each wing tip M must satisfy M⋅R = M⋅T = 1 and
+M⋅M = 1. Solving for the inward branch gives
+
+```math
+M = (\pm 1, -2t^2, 2t)/(1+2t^2).
+```
+
+Each of the six sectors is subdivided without stretching. The two diagonals
+are valleys with angle 2 atan(√2 t), and both horizontal rays have mountain
+angle −θ. These prescribed rest angles can be checked independently against
+the signed dihedrals and the elastic residual on the actual shared mesh.
+
+For 0 < θ ≤ 179°, each M is above the fixed lower panel. Its horizontal
+coordinate keeps the left and right halves separate. The top plane has normal
+(0, −sin θ, cos θ). Both R and M lie on the positive side. Within each half
+the plane through the horizontal fold with normal (0, −M_z, M_y) separates
+R and T. These tests apply to the full triangular panels by affinity.
+With the base nearly closed, vertical rays through the overlapping area
+cross the tail, lower wing, upper wing and top panel in order.
+
+The default stop keeps the upper edge about 1.83 mm off the lower panel.
+The tips are only about 8 μm apart. This branch treats the sheet as
+geometrically thin. It does not resolve thickness, arbitrary multi-crease
+motions or contact forces. Reopen the base for free bending or for
+editing individual lines.
+
 ## Compare linked and fixed precreases
 
 Choose **Waterbomb** and move the square endpoint along the right edge.
 The round handle changes the angle of the selected line. Selecting a
 different line first unfolds the previous one. The three precreases are
-edges in one continuous mesh. Only the selected line has a nonzero rest
-angle when folded. Simultaneous collapse remains outside this example.
+edges in one continuous mesh. Pre-folding changes only the selected rest
+angle. To bring all the lines together, return to the standard 87 mm
+endpoint with C at 192 mm, unfold the selected line, then choose
+**Close waterbomb**.
 
 Heights are measured from the bottom of the sheet. The intersection of A
 and B has coordinates (x, 87 + x) in millimetres, where x = 210² / (507 − h)
@@ -116,7 +170,7 @@ and bending terms. The studio evaluates the discrete shell residual in
 newtons to check this equilibrium [Grinspun2003](@cite).
 
 The [Julia API](api.md) exposes the energy, residual and XPBD step.
-The single-fold calculation above uses the direct rotation. The studio limits the angle to ±175° and does not
+The single-fold calculation above uses the direct rotation. The studio limits an individual pre-fold to ±175° and does not
 model self-contact. A small residual cannot certify that layers stay apart.
 
 The following example checks the area of the initial sheet and evaluates

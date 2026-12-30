@@ -8,10 +8,10 @@ async function orbitBelow(page: Page) {
   const box = await page.locator('canvas').boundingBox();
   if (!box) throw new Error('Missing viewport');
   const x = box.x + box.width * 0.12;
-  const y = box.y + (box.height - drag) / 2;
+  const y = box.y + (box.height + drag) / 2;
   await page.mouse.move(x, y);
   await page.mouse.down();
-  await page.mouse.move(x, y + drag, { steps: 8 });
+  await page.mouse.move(x, y - drag, { steps: 8 });
   await page.mouse.up();
 }
 

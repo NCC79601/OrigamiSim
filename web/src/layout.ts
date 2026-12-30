@@ -52,7 +52,8 @@ export function layoutPanel(root: HTMLElement, onEdit: (change: Change) => void)
     if (!p) return;
     for (const button of buttons) {
       button.setAttribute('aria-pressed', String(p.line === button.dataset.line));
-      button.disabled = !enabled;
+      button.disabled =
+        !enabled || !((p.mask ?? 7) & (1 << 'ABC'.indexOf(button.dataset.line ?? '')));
     }
     const linked = p.horizontal === null;
     toggle.setAttribute('aria-pressed', String(linked));
@@ -60,10 +61,10 @@ export function layoutPanel(root: HTMLElement, onEdit: (change: Change) => void)
     toggle.title = linked
       ? 'Unlink C at its current height'
       : 'Link C to the intersection of A and B';
-    toggle.disabled = !enabled;
+    toggle.disabled = !enabled || (p.mask ?? 7) !== 7;
     value = String(Math.round(p.right * 1e6) / 1000);
     if (document.activeElement !== endpoint) endpoint.value = value;
-    endpoint.disabled = !enabled;
+    endpoint.disabled = toggle.disabled;
     height.textContent = String(Math.round(p.height * 1e6) / 1000);
   };
 }

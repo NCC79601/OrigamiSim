@@ -80,7 +80,12 @@ end
 
 """Build a conforming A4 precrease mesh with one selected fold and two flat seams."""
 function flex_sheet(w::Waterbomb)
-    coarse = _pattern_coarse(pattern_lines(w), active_crease(w))
+    w.mask != 0x07 && return partial_mesh(w.mask, w.line, w.angle)
+    !iszero(w.closure) && return collapse_mesh(w.closure)
+    return _refine_pattern(_pattern_coarse(pattern_lines(w), active_crease(w)))
+end
+
+function _refine_pattern(coarse)
     # Keep the same frame budget as the single fold. Five subdivisions
     # retain a clamped support patch when bending is geometrically valid.
     budget = isqrt(576 ÷ length(coarse.triangles))

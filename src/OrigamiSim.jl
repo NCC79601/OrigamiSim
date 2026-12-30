@@ -1,7 +1,7 @@
 """
     OrigamiSim
 
-Material-space paper geometry, discrete shells and a replayable single-fold studio.
+Material-space geometry, discrete shells and a replayable A4 folding studio.
 """
 module OrigamiSim
 
@@ -26,8 +26,10 @@ include("singlefold.jl")
 
 include("history.jl")
 include("waterbomb.jl")
+include("handfold.jl")
 include("flex.jl")
 include("pattern_mesh.jl")
+include("collapse.jl")
 include("protocol.jl")
 include("gestures.jl")
 include("server.jl")
@@ -42,6 +44,10 @@ export start_server, serve
     snapshot(h1, advance(c, Fold(1.0)), true, UInt32(2))
     pattern=parse_command("""{"type":"commit","op":{"op":"waterbomb","right":0.087,"horizontal":null,"line":"A","angle":0}}""")
     h2, _, _=respond(h, nothing, pattern, UInt32(2))
+    respond(h2, nothing, parse_command("""{"type":"collapse","progress":0.5}"""), UInt32(3))
+    first=append_op(h, Trace(PointUV(0, 0.297), PointUV(0.210, 0.087)))
+    second=append_op(first, Trace(PointUV(0, 0.087), PointUV(0.210, 0.297)))
+    snapshot(second, active(second), false, UInt32(4))
     # Warm the topologies and exact request shapes used by pointer events.
     grab = parse_command("""{"type":"bend","at":[0.16,0.23],"delta":[0.01,0.01,0.02],"hold":false}""")
     hold = parse_command("""{"type":"bend","delta":[0.01,0.01,0.03],"hold":true}""")

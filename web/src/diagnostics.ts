@@ -9,7 +9,7 @@ export class Diagnostics {
   private times: number[] = [];
   /** Attach a collapsible local metrics display. */
   constructor(container: HTMLElement) {
-    this.pane = new Pane({ container, title: 'Single fold · no contact' });
+    this.pane = new Pane({ container, title: 'Paper mesh · no contact' });
     for (const [key, label] of [
       ['solve', 'Julia solve'],
       ['residual', 'Residual'],

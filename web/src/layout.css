@@ -10,6 +10,9 @@
   padding-inline: 5px;
   gap: 5px;
 }
+#layout[hidden] {
+  display: none;
+}
 #layout {
   padding-block: 14px;
   display: grid;

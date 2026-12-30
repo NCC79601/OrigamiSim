@@ -1,4 +1,12 @@
-import { type Mesh, OrthographicCamera, Quaternion, Raycaster, Vector3 } from 'three';
+import {
+  type Mesh,
+  OrthographicCamera,
+  PerspectiveCamera,
+  Quaternion,
+  Raycaster,
+  Vector2,
+  Vector3,
+} from 'three';
 import { HEIGHT, WIDTH } from './geometry';
 
 const center = new Vector3(WIDTH / 2, HEIGHT / 2, 0);
@@ -7,97 +15,178 @@ const home = new Quaternion()
   .setFromAxisAngle(new Vector3(0, 0, 1), 0.105)
   .multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), homeTilt));
 const radiansPerPixel = 0.006;
+const perspectiveRadius = 0.48;
 
-// Express the existing upward grab at the home view in camera coordinates.
-// A rolled or inverted view can then use the same gesture without recovering yaw.
-const lift = new Vector3(0, 0.3 * Math.cos(homeTilt), 1.25).applyAxisAngle(
-  new Vector3(1, 0, 0),
-  -homeTilt,
-);
+/** Standard views named from the front of an unfolded sheet. */
+export type AxisView = 'front' | 'back' | 'left' | 'right' | 'top' | 'bottom';
 
-/** Orthographic orbit around the material center. Its local frame is the only rotation state. */
+/** A shared orbit, image offset and zoom for the parallel and perspective views.
+ * Use active when rendering or raycasting. The inherited camera is the parallel lens.
+ */
 export class PaperCamera extends OrthographicCamera {
+  private readonly lens = new PerspectiveCamera(42, 1, 0.05, 1.05);
+  private usePerspective = false;
   private readonly axis = new Vector3();
   private readonly step = new Quaternion();
   private fit = 1;
   private readonly sight = new Raycaster();
+  // Panning moves the view in camera coordinates. Orbit still turns about
+  // the paper centre, even when that centre is no longer under the crosshair.
+  private readonly shift = new Vector2();
 
-  /** Frame the A4 sheet at a one-metre orbit radius with room for displaced corners. */
+  /** Frame the A4 sheet with the parallel lens and the original orientation. */
   constructor() {
     super(-1, 1, 1, -1, 0.5, 1.5);
     this.reset();
   }
 
-  /** Number of CSS pixels per simulated metre in the current view plane. */
+  /** Current lens with synchronized world and projection matrices. */
+  get active(): OrthographicCamera | PerspectiveCamera {
+    return this.usePerspective ? this.lens : this;
+  }
+
+  /** Whether the active lens uses perspective division. */
+  get perspective() {
+    return this.usePerspective;
+  }
+
+  /** Switch projection while preserving the scale and location of the centre plane. */
+  setPerspective(enabled: boolean) {
+    this.usePerspective = enabled;
+  }
+
+  /** Number of CSS pixels per simulated metre at the orbit centre. */
   get pixelsPerMeter() {
     return this.fit * this.zoom;
   }
 
-  /** Preserve both magnification and orientation across resizes. */
+  /** Number of CSS pixels per metre on the camera-facing plane through point. */
+  scaleAt(point: Vector3) {
+    if (!this.perspective) return this.pixelsPerMeter;
+    const depth = -point.clone().applyMatrix4(this.lens.matrixWorldInverse).z;
+    return (this.pixelsPerMeter * perspectiveRadius) / Math.max(depth, this.lens.near);
+  }
+
+  /** Preserve magnification and orientation when resizing the canvas. */
   resize(width: number, height: number) {
     const w = Math.max(1, width),
       h = Math.max(1, height);
-    this.fit = Math.min((0.8 * h) / HEIGHT, (0.76 * w) / WIDTH);
+    // Leave a pointer-width margin around the marked corners on phones.
+    const usable = w < 520 ? Math.min(0.76 * w, Math.max(0.48 * w, (w - 122) / 1.15)) : 0.76 * w;
+    this.fit = Math.min((0.8 * h) / HEIGHT, usable / WIDTH);
     this.right = w / (2 * this.fit);
     this.left = -this.right;
     this.top = h / (2 * this.fit);
     this.bottom = -this.top;
-    this.updateProjectionMatrix();
+    this.lens.aspect = w / h;
+    this.lens.fov = (2 * Math.atan(this.top / perspectiveRadius) * 180) / Math.PI;
+    this.updateLenses();
   }
 
-  /** Restore the initial A4 framing, including any accumulated roll. */
+  private updateLenses() {
+    this.updateProjectionMatrix();
+    this.lens.zoom = this.zoom;
+    this.lens.updateProjectionMatrix();
+  }
+
+  /** Restore the initial A4 framing, projection and orientation. */
   reset() {
+    this.usePerspective = false;
+    this.shift.set(0, 0);
     this.zoom = 1;
     this.quaternion.copy(home);
-    this.updateProjectionMatrix();
+    this.updateLenses();
     this.place();
   }
 
-  /** Orbit in local screen axes. Straight strokes compose to the same rotation at any event rate. */
+  /** Centre the sheet and look along a world axis, keeping the current zoom. */
+  align(view: AxisView) {
+    const xTurn = view === 'top' || view === 'bottom';
+    const axis = this.axis.set(xTurn ? 1 : 0, xTurn ? 0 : 1, 0);
+    const quarterTurns = { front: 0, back: 2, left: -1, right: 1, top: -1, bottom: 1 };
+    this.quaternion.setFromAxisAngle(axis, (quarterTurns[view] * Math.PI) / 2);
+    this.shift.set(0, 0);
+    this.place();
+  }
+
+  /** Orbit in local axes from a drag in CSS pixels, positive right and down. */
   orbit(dx: number, dy: number) {
     const distance = Math.hypot(dx, dy);
     if (!distance) return;
-    this.axis.set(dy, -dx, 0).divideScalar(distance);
+    // The camera moves opposite the visible near side of the sheet.
+    this.axis.set(-dy, -dx, 0).divideScalar(distance);
     this.step.setFromAxisAngle(this.axis, distance * radiansPerPixel);
     this.quaternion.multiply(this.step).normalize();
     this.place();
   }
 
+  /** Move the image by CSS pixels, positive right and down. */
+  pan(dx: number, dy: number) {
+    this.shift.x -= dx / this.pixelsPerMeter;
+    this.shift.y += dy / this.pixelsPerMeter;
+    this.place();
+  }
+
   private place() {
-    this.position.set(0, 0, 1).applyQuaternion(this.quaternion).add(center);
+    const { x, y } = this.shift;
+    this.position.set(x, y, 1).applyQuaternion(this.quaternion).add(center);
     this.up.set(0, 1, 0).applyQuaternion(this.quaternion);
     this.updateMatrixWorld();
+    this.lens.position.set(x, y, perspectiveRadius).applyQuaternion(this.quaternion).add(center);
+    this.lens.quaternion.copy(this.quaternion);
+    this.lens.up.copy(this.up);
+    this.lens.updateMatrixWorld();
   }
 
-  /** Test a marker's centre against the actual surface. Ignore only the last
-   * 0.05 mm so the triangle carrying the marker cannot hide its own handle. */
+  /** Test marker visibility through the same lens as the sheet. Ignore the
+   * last 0.05 mm so the carrying triangle cannot hide its own marker. */
   sees(anchor: Vector3, surface: Mesh) {
+    const camera = this.active;
+    const ndc = anchor.clone().project(camera);
+    if (Math.abs(ndc.z) > 1) return false;
+    this.sight.setFromCamera(new Vector2(ndc.x, ndc.y), camera);
     const { ray } = this.sight;
-    this.getWorldDirection(ray.direction);
-    const distance = ray.origin.subVectors(anchor, this.position).dot(ray.direction);
-    ray.origin.copy(anchor).addScaledVector(ray.direction, -distance);
+    const axial = -anchor.clone().applyMatrix4(camera.matrixWorldInverse).z;
+    const distance = anchor.distanceTo(ray.origin);
+    this.sight.near = (camera.near * distance) / axial;
     this.sight.far = distance - 0.00005;
-    return (
-      distance >= this.near &&
-      distance <= this.far &&
-      this.sight.intersectObject(surface, false).length === 0
-    );
+    return this.sight.intersectObject(surface, false).length === 0;
   }
 
-  /** Convert a wheel movement in CSS pixels to bounded optical zoom. */
-  magnify(delta: number) {
-    this.zoom = Math.max(0.45, Math.min(4, this.zoom * Math.exp(-0.0015 * delta)));
-    this.updateProjectionMatrix();
+  /** Zoom optically, keeping an optional world point fixed under the pointer. */
+  magnify(delta: number, focus?: Vector3) {
+    const old = this.zoom;
+    this.zoom = Math.max(0.45, Math.min(4, old * Math.exp(-0.0015 * delta)));
+    if (focus) {
+      const p = focus.clone().applyMatrix4(this.active.matrixWorldInverse);
+      const fraction = 1 - old / this.zoom;
+      this.shift.x += p.x * fraction;
+      this.shift.y += p.y * fraction;
+      this.place();
+    }
+    this.updateLenses();
+  }
+
+  /** Unproject an absolute drag from the original world hit. Right and upward are CSS
+   * pixels. Depth is in metres toward the camera. The returned world offset in metres
+   * is unclamped so the caller can apply the solver's displacement limit once. */
+  planeDelta(right: number, upward: number, anchor: Vector3, depth = 0): [number, number, number] {
+    const local = anchor.clone().applyMatrix4(this.active.matrixWorldInverse);
+    const fraction = this.perspective ? depth / -local.z : 0;
+    const meters = (1 - fraction) / this.scaleAt(anchor);
+    return new Vector3(
+      right * meters - local.x * fraction,
+      upward * meters - local.y * fraction,
+      depth,
+    )
+      .applyQuaternion(this.quaternion)
+      .toArray();
   }
 
   /** Convert a screen drag to an absolute world offset in metres, bounded by the grip radius. */
-  bendDelta(right: number, upward: number): [number, number, number] {
-    const offset = new Vector3(right, upward * lift.y, upward * lift.z).applyQuaternion(
-      this.quaternion,
-    );
-    offset.multiplyScalar(
-      Math.min(1 / this.pixelsPerMeter, (0.06 - Number.EPSILON) / offset.length()),
-    );
-    return [offset.x, offset.y, offset.z];
+  bendDelta(right: number, upward: number, anchor = center, depth = 0): [number, number, number] {
+    return new Vector3(...this.planeDelta(right, upward, anchor, depth))
+      .clampLength(0, 0.06 - Number.EPSILON)
+      .toArray();
   }
 }
