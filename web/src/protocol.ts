@@ -36,6 +36,10 @@ export interface Sweep {
   release?: boolean;
   refine?: boolean;
   directional?: boolean;
+  /** Keep the grip until the measured bend has pressure memory. */
+  autoRelease?: boolean;
+  /** Zero-based starts of disconnected trails after the first. */
+  breaks?: number[];
 }
 /** A point or a whole material cell fixed to its current position. */
 export interface Anchor {
@@ -58,6 +62,8 @@ export interface Bench {
   back: boolean;
   spread: boolean;
   imprints: Score[];
+  /** Measured sharp turns with signed pressure coverage under a closed grip. */
+  ridge?: { a: UV; b: UV; pressed: boolean }[];
   scores: Score[];
   anchors: (Anchor & { region?: UV[]; height?: number })[];
   panels: UV[][];
@@ -112,7 +118,7 @@ export interface FrameState {
   canResume?: boolean;
 }
 /** Current application protocol. Handshake mismatches require a refresh. */
-export const VERSION = '2.5.0';
+export const VERSION = '2.6.0';
 /** Parse a full little-endian mesh, validating sizes before creating views. */
 export function decodeMesh(buffer: ArrayBuffer): Mesh {
   if (buffer.byteLength < 16) throw new Error('Truncated header');

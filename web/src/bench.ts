@@ -43,7 +43,11 @@ export function describeTool(
       : tool === 'grab' && !b.spread
         ? 'Pull a layer or unfold to make a new fold'
         : tool === 'brush' && held
-          ? 'Trace the bend to set a crease'
+          ? b.ridge?.length
+            ? b.ridge.some((s) => !s.pressed)
+              ? 'Brush near the dashed line · Lift and continue anywhere'
+              : 'Crease complete · Let go to release'
+            : 'Brush near the bend · Lift and continue anywhere'
           : tool === 'brush' && b.spread
             ? 'Bend the sheet before pressing a crease'
             : hints[tool];

@@ -26,6 +26,11 @@ struct Sweep
     release::Bool
     refine::Bool
     directional::Bool
+    auto_release::Bool
+    breaks::Vector{Int}
+end
+function Sweep(path, release, refine, directional)
+    Sweep(path, release, refine, directional, false, Int[])
 end
 Sweep(path, release = false) = Sweep(path, release, false, false)
 struct Score

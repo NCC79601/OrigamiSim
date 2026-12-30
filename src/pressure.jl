@@ -86,7 +86,56 @@ function _brush_yields(kind, theta)
            (kind==MOUNTAIN && theta<0)
 end
 
+# A closed hand may span many short hinge segments. Do not mistake
+# an old, weak signed bias or an imprint on the reverse side for a pass.
+has_pressure(theta, rest) = sign(theta)*rest>=pi/2-deg2rad(4.0)
+
+# The client shows the same test as auto-release, per material segment.
+function ridge(b)
+    segments=@NamedTuple{a::NTuple{2, Float64}, b::NTuple{2, Float64}, pressed::Bool}[]
+    (isnothing(b.held) || b.held.progress<1) && return segments
+    m=b.mesh
+    x=m.positions
+    for (e, (i, j, k, l)) in pairs(m.hinge_edges)
+        theta=dihedral_angle(x[i], x[j], x[k], x[l])
+        abs(theta)>pi/2 || continue
+        push!(segments,
+            (; a = Tuple(m.rest_uv[i]), b = Tuple(m.rest_uv[j]),
+                pressed = has_pressure(theta, m.rest_angles[e])))
+    end
+    return segments
+end
+
+function bend_finished(b, m)
+    isnothing(b.held) && return false
+    b.held.progress==1 || return false
+    sharp=false
+    x=b.mesh.positions
+    for (e, (i, j, k, l)) in pairs(b.mesh.hinge_edges)
+        theta=dihedral_angle(x[i], x[j], x[k], x[l])
+        abs(theta)>pi/2 || continue
+        sharp=true
+        has_pressure(theta, m.rest_angles[e]) || return false
+    end
+    return sharp
+end
+
+# Trail starts are zero-based on the wire. Views share one sample budget.
+function brush_trails(op)
+    trails=typeof(view(op.path, 1:1))[]
+    first=1
+    for stop in op.breaks
+        push!(trails, view(op.path, first:stop))
+        first=stop+1
+    end
+    push!(trails, view(op.path, first:length(op.path)))
+    return trails
+end
 function sweep(b, op)
+    if isnothing(b.held) && (op.auto_release || !isempty(op.breaks))
+        throw(ArgumentError("Hold the paper before continuing this bend."))
+    end
+    trails=brush_trails(op)
     m=op.refine ? refined_pressure_mesh(b, op.path) : deepcopy(b.mesh)
     for at in op.path
         bench_node(m, at)
@@ -106,7 +155,7 @@ function sweep(b, op)
     tip=b.held isa PointGrip ||
         (op.directional && b.held isa EdgeGrip && b.held.progress==1)
     stop=tip ? -2*0.4/TABLE_K : 0.2CONTACT_GAP
-    affected=map(p->under_brush(p, op.path), m.rest_uv)
+    affected=map(p->any(path->under_brush(p, path), trails), m.rest_uv)
     loaded=falses(length(x))
     ceiling=fill(top, length(x))
     for step in 1:12
@@ -128,8 +177,10 @@ function sweep(b, op)
     written=false
     for (e, (i, j, k, l)) in pairs(m.hinge_edges)
         mid=(m.rest_uv[i]+m.rest_uv[j])/2
-        under_brush(mid, op.path) || continue
-        op.directional && !follows_stroke(m.rest_uv[i], m.rest_uv[j], op.path) && continue
+        any(
+            path->under_brush(mid, path) &&
+                  (!op.directional || follows_stroke(m.rest_uv[i], m.rest_uv[j], path)),
+            trails) || continue
         # A refined hinge can be much shorter than the brush radius.
         # Count support from the same local footprint across child edges.
         (loaded[i] || loaded[j] || loaded[k] || loaded[l] ||

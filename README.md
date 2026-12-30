@@ -27,15 +27,16 @@ open on demand so the sheet can use the full workspace.
 1. With **Grab**, drag the middle of the left edge towards the right edge.
    Release the mouse when the edges meet. The hand holds the sheet and
    the tool changes to **Press**.
-2. Find the rounded bend opposite the two edges you brought together.
-   Sweep along just half of that bend and release. The hand lets go by
-   default. Look for fine marks along the pressed portion and a more
-   open curve at the other end.
-3. Choose **Continue pressing** to recover the last grip with the first
-   stroke intact. Trace the rest of the bend and choose **Unfold**.
-   You can also undo the first stroke to return to the unpressed grip. Try **Let go** without
-   pressing to compare elastic recovery. To make several strokes before
-   releasing the sheet, enable **Keep holding**, then use **Let go**.
+2. Brush near the dashed line. Lift the mouse halfway through. The hand
+   keeps the edges together. Solid green marks show the pressed segments.
+3. Start again at either end or in the middle. The hand lets go when the
+   last gap closes. Choose **Unfold** to spread the sheet.
+4. For one continuous bend, **Press full bend** sweeps its entire length.
+   After a partial stroke the same button reads **Finish crease**.
+   **Keep holding** retains the grip even after a full pass.
+
+Choose **Let go** at any time to see the unpressed part spring back.
+**Continue pressing** restores the last grip and its pressure marks.
 
 ## Fold a square into a four-layer triangular base
 

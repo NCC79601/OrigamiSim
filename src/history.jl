@@ -70,7 +70,7 @@ function released_at(ops, states, cursor)
     end
     i>=2 || return nothing
     op=ops[i]
-    (op isa Settle || (op isa Sweep && op.release)) || return nothing
+    (op isa Settle || op isa Sweep) && isnothing(states[i].held) || return nothing
     isnothing(states[i - 1].held) && return nothing
     states[i].anchors==states[cursor].anchors || return nothing
     return i

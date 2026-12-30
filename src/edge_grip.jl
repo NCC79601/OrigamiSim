@@ -51,6 +51,34 @@ function _check_edge_strain(m, work)
     return nothing
 end
 
+function _restore_membrane!(work, gain)
+    if gain>1
+        work.p.mem_stiffness ./= gain
+        work.p.mem_compliance .*= gain
+    end
+    return nothing
+end
+
+# A tight bend near a junction can concentrate strain in a short
+# transverse edge. Retry only that hand step from its last safe pose,
+# increasing the membrane penalty without changing any bending memory.
+function _edge_step!(m, work, springs, saved, gain, ceiling = Inf)
+    x=m.positions
+    copyto!(saved, x)
+    while true
+        minimize!(x, work, GrabState(), 4; springs, ceiling)
+        _edge_strain_ok(m, work) && return gain
+        copyto!(x, saved)
+        if gain>=64
+            _restore_membrane!(work, gain)
+            throw(ArgumentError("The paper is stretching too far. Try a shorter grip."))
+        end
+        gain*=4
+        work.p.mem_stiffness .*= 4.0
+        work.p.mem_compliance ./= 4.0
+    end
+end
+
 """
     edge_grip!(m, work, at, target, progress)
 
@@ -81,6 +109,8 @@ function edge_grip!(m::SheetMesh, work::ShellWork, at::PointUV, target::PointUV,
     sync_pins!(work.p, m)
 
     # Follow the same fixed continuation steps on every preview and replay.
+    saved = similar(x)
+    gain = 1
     travel = min(1.0, progress/EDGE_TRAVEL)
     for step in 1:ceil(Int, 32travel)
         t = min(travel, step/32)
@@ -90,19 +120,20 @@ function edge_grip!(m::SheetMesh, work::ShellWork, at::PointUV, target::PointUV,
             position = start[j]+advance*(goal[j]-start[j])+lift
             springs[j] = GrabState(true, i, position, 300.0)
         end
-        minimize!(x, work, GrabState(), 4; springs)
-        _check_edge_strain(m, work)
+        gain=_edge_step!(m, work, springs, saved, gain)
     end
     if progress>EDGE_TRAVEL
         closing = (progress-EDGE_TRAVEL)/(1-EDGE_TRAVEL)
         height = max(maximum(last, x), EDGE_CEILING)
         for step in 1:ceil(Int, 16closing)
             ceiling = height+min(closing, step/16)*(EDGE_CEILING-height)
-            minimize!(x, work, GrabState(), 4; springs, ceiling)
-            _check_edge_strain(m, work)
+            gain=_edge_step!(m, work, springs, saved, gain, ceiling)
         end
     end
 
+    # The extra resistance belongs to the hand. Restore the original
+    # material before evaluating the residual or releasing the grip.
+    _restore_membrane!(work, gain)
     # Freeze the realized edge, not the spring targets, while the user brushes.
     m.pinned[source] .= true
     sync_pins!(work.p, m)

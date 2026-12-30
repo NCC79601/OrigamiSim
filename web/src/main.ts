@@ -124,7 +124,9 @@ function show(state: FrameState, mesh: Mesh, start: number) {
       hint('The sheet stopped short of the target. Check the table, pins and nearby layers.');
     }
   }
-  const relaxing = operation?.op === 'settle' || (operation?.op === 'sweep' && operation.release);
+  const relaxing =
+    operation?.op === 'settle' ||
+    (operation?.op === 'sweep' && (operation.release || (operation.autoRelease && !b.held)));
   button('release').dataset.relaxed = String(!!relaxing);
   if (!b.anchors.length && !element('fixedMenu').hidden) closeInspector();
   if ((b.bonds?.length ?? 0) < 2 && !element('bondMenu').hidden) closeInspector();
@@ -148,6 +150,11 @@ function show(state: FrameState, mesh: Mesh, start: number) {
     choose('grab');
   else describeTool(tool, b, scene.layers);
   button('resume').hidden = !state.canResume;
+  const whole = button('fullBend');
+  whole.hidden = !b.held || !scene.fullBend || !b.ridge?.some((s) => !s.pressed);
+  element('fullBendLabel').textContent = b.ridge?.some((s) => s.pressed)
+    ? 'Finish crease'
+    : 'Press full bend';
   element('stockName').textContent = b.paper === 'square' ? 'Square' : 'A4';
   if (!b.held && b.anchors.length && b.fixed.length === mesh.positions.length / 3) {
     element('hint').textContent = 'The entire sheet is fixed. Release all pins to continue.';
@@ -299,6 +306,10 @@ for (const op of ['unfold', 'flip', 'press', 'resume'] as const) {
     });
   };
 }
+button('fullBend').onclick = () => {
+  hint('');
+  scene.pressBend();
+};
 button('release').onclick = () => {
   scene.cancelGesture();
   send({ type: 'commit', op: { op: 'settle' } });
