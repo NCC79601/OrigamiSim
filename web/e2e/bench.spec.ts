@@ -350,3 +350,18 @@ test('fold a blank sheet into four layers using only mouse gestures', async ({ p
   await step(16);
   expect(current().mesh.positions).toEqual(folded.mesh.positions);
 });
+test('a compact desktop leaves the entire folded rim accessible', async ({ page }) => {
+  await page.setViewportSize({ width: 1156, height: 612 });
+  const { drag, to, step, current } = await freeStudio(page);
+  await drag(to(3, 2), to(195, 197));
+  await step(1);
+  await drag(to(0, 200), to(200, 0));
+  await step(2);
+  expect(current().info.imprints.length).toBeGreaterThan(0);
+  await page.locator('#unfold').click();
+  await step(3);
+  expect(current().info.panels).toHaveLength(2);
+  await drag(to(0, 200), to(200, 0));
+  await step(4);
+  expect(current().info.held?.op).toBe('point');
+});
