@@ -23,7 +23,9 @@ and run `make dev` in a second terminal.
    go. The far corner stays supported. Press **M** to see the triangles.
    Try the same gesture on a blank sheet by selecting **A4 sheet** in History.
 2. Turn on **Hold** before dragging to save the deformed state as a single edit.
-   Orbit by dragging the background and scroll to zoom. Press **R** to reset.
+   Drag the background to orbit freely through either pole, and scroll to
+   zoom. The rotation axes follow the screen. Press **R** to reset the
+   orientation and zoom without changing history.
    **Release** removes the grip and restores the unloaded shape.
 3. Switch to **Fold** (F) and drag the blue handle up or down to change the
    crease rest angle. Press **Esc** while dragging to cancel.

@@ -55,27 +55,6 @@ export function dragAngle(start: number, upward: number, height: number): number
   return limit(start + (Math.PI * upward) / Math.max(100, height * 0.45), -max, max);
 }
 
-/** Convert a drag from its press position (CSS px, upward positive) into a capped
- * world displacement (m). Only the horizontal component follows camera yaw.
- * A short in-plane component keeps lifts visible from a near-overhead camera. */
-export function bendDelta(
-  right: number,
-  upward: number,
-  pixelsPerMeter: number,
-  yaw: number,
-  tilt: number,
-): [number, number, number] {
-  const c = Math.cos(yaw),
-    s = Math.sin(yaw);
-  const forward = 0.3 * Math.cos(tilt) * upward;
-  const lift = 1.25 * upward;
-  const scale = Math.min(
-    1 / pixelsPerMeter,
-    (0.06 - Number.EPSILON) / Math.hypot(right, forward, lift),
-  );
-  return [(right * c - forward * s) * scale, (right * s + forward * c) * scale, lift * scale];
-}
-
 /** Find the closest simulation vertex for a visual marker without changing the picked UV. */
 export function nearestVertex(uvs: Float32Array, at: UV): number {
   let nearest = -1;

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
+import { PaperCamera } from './camera';
+import { PaperDepth } from './depth';
 import {
-  bendDelta,
   crossesSheet,
   dragAngle,
   HEIGHT,
@@ -34,7 +35,6 @@ type Gesture = { id: number } & (
   | { type: 'bend'; x: number; y: number; at: UV; active: boolean }
 );
 
-const center = new THREE.Vector3(WIDTH / 2, HEIGHT / 2, 0);
 const plane = new THREE.Plane(new THREE.Vector3(0, 0, 1));
 const axisY = new THREE.Vector3(0, 1, 0);
 
@@ -42,9 +42,11 @@ const axisY = new THREE.Vector3(0, 1, 0);
 export class PaperScene {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly world = new THREE.Scene();
-  private readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.01, 3);
+  private readonly camera = new PaperCamera();
   private readonly raycaster = new THREE.Raycaster();
+  private readonly nearest = new THREE.Vector3();
   private readonly sheet = new Sheet();
+  private readonly depth = new PaperDepth(this.sheet);
   private readonly line = new THREE.Mesh(
     new THREE.CylinderGeometry(1, 1, 1, 12),
     new THREE.MeshBasicMaterial({ color: 0x255de5, depthTest: false, depthWrite: false }),
@@ -65,10 +67,9 @@ export class PaperScene {
   private mesh: Mesh | null = null;
   private gesture: Gesture | null = null;
   private endpoint: UV | null = null;
-  private yaw = 0.105;
-  private tilt = 0.43;
-  private zoom = 1;
-  private scale = 1;
+  private get scale() {
+    return this.camera.pixelsPerMeter;
+  }
   private frame = 0;
   private pendingId: number | null = null;
   private renderedId: number | null = null;
@@ -103,7 +104,7 @@ export class PaperScene {
   public show(mesh: Mesh, crease: Crease | null): void {
     this.crease = crease;
     this.mesh = mesh;
-    this.sheet.update(mesh, crease, this.renderer.getPixelRatio());
+    this.sheet.update(mesh, crease);
     this.pendingId = mesh.id;
     this.invalidate();
   }
@@ -144,10 +145,8 @@ export class PaperScene {
 
   /** Restore the initial A4 framing without changing the model. */
   public resetCamera(): void {
-    this.yaw = 0.105;
-    this.tilt = 0.43;
-    this.zoom = 1;
-    this.view();
+    this.camera.reset();
+    this.invalidate();
   }
 
   /** Release WebGL resources, pointer capture, and every DOM subscription. */
@@ -156,6 +155,7 @@ export class PaperScene {
     this.observer.disconnect();
     this.endGesture();
     cancelAnimationFrame(this.frame);
+    this.depth.dispose();
     this.sheet.dispose();
     this.line.geometry.dispose();
     this.line.material.dispose();
@@ -172,27 +172,7 @@ export class PaperScene {
   private resize() {
     this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
     this.renderer.setSize(this.canvas.clientWidth, this.canvas.clientHeight, false);
-    this.view();
-  }
-
-  private view() {
-    const w = Math.max(1, this.canvas.clientWidth);
-    const h = Math.max(1, this.canvas.clientHeight);
-    this.scale = this.zoom * Math.min((0.8 * h) / HEIGHT, (0.76 * w) / WIDTH);
-    const c = this.camera;
-    c.right = w / (2 * this.scale);
-    c.left = -c.right;
-    c.top = h / (2 * this.scale);
-    c.bottom = -c.top;
-    const sx = Math.sin(this.yaw),
-      cx = Math.cos(this.yaw);
-    const sy = Math.sin(this.tilt),
-      cy = Math.cos(this.tilt);
-    c.position.set(sx * sy, -cx * sy, cy).add(center);
-    c.up.set(-sx * cy, cx * cy, sy);
-    c.lookAt(center);
-    c.updateProjectionMatrix();
-    c.updateMatrixWorld();
+    this.camera.resize(this.canvas.clientWidth, this.canvas.clientHeight);
     this.invalidate();
   }
 
@@ -201,6 +181,11 @@ export class PaperScene {
     if (this.frame) return;
     this.frame = requestAnimationFrame(() => {
       this.frame = 0;
+      if (this.sheet.visible)
+        this.sheet.setDepth(
+          this.depth.render(this.renderer, this.camera),
+          this.renderer.getPixelRatio(),
+        );
       this.overlay();
       this.renderer.render(this.world, this.camera);
       const id = this.pendingId;
@@ -254,15 +239,15 @@ export class PaperScene {
     const aMid = path[Math.floor(mid)],
       bMid = path[Math.ceil(mid)];
     if (aMid && bMid) {
-      this.grip.visible = true;
       this.grip.position.lerpVectors(aMid, bMid, 0.5);
+      this.grip.visible = this.camera.sees(this.grip.position, this.sheet);
       this.grip.scale.setScalar(32 / this.scale);
     }
   }
 
   private mark(index: number, p: THREE.Vector3, size: number) {
     const dot = this.dots[index];
-    if (!dot) return;
+    if (!dot || (!this.drawing && !this.camera.sees(p, this.sheet))) return;
     dot.visible = true;
     dot.position.copy(p);
     dot.scale.setScalar(size / this.scale);
@@ -304,7 +289,13 @@ export class PaperScene {
     for (let i = 1; i < path.length; i++) {
       const a = path[i - 1],
         b = path[i];
-      if (a && b && ray.distanceSqToSegment(a, b) < (9 / this.scale) ** 2) return true;
+      if (
+        a &&
+        b &&
+        ray.distanceSqToSegment(a, b, undefined, this.nearest) < (9 / this.scale) ** 2 &&
+        this.camera.sees(this.nearest, this.sheet)
+      )
+        return true;
     }
     const at = this.pick(e);
     return !!at && panelDistance(this.crease, at) > 0;
@@ -345,7 +336,7 @@ export class PaperScene {
       g.active = true;
       this.callbacks.bendStart(g.at);
     }
-    this.callbacks.bendMove(bendDelta(x, y, this.scale, this.yaw, this.tilt));
+    this.callbacks.bendMove(this.camera.bendDelta(x, y));
     if (final) {
       this.lastPick = g.at;
       this.callbacks.bendEnd();
@@ -371,11 +362,10 @@ export class PaperScene {
     }
     if (g.id !== e.pointerId) return;
     if (g.type === 'orbit') {
-      this.yaw += (e.clientX - g.x) * 0.006;
-      this.tilt += (e.clientY - g.y) * 0.006;
+      this.camera.orbit(e.clientX - g.x, e.clientY - g.y);
       g.x = e.clientX;
       g.y = e.clientY;
-      this.view();
+      this.invalidate();
     } else if (g.type === 'bend') {
       this.bend(g, e, false);
     } else if (g.type === 'draw') {
@@ -438,7 +428,7 @@ export class PaperScene {
     e.preventDefault();
     if (this.gesture) return;
     const delta = e.deltaY * (e.deltaMode === 0 ? 1 : 16);
-    this.zoom = THREE.MathUtils.clamp(this.zoom * Math.exp(-0.0015 * delta), 0.45, 4);
-    this.view();
+    this.camera.magnify(delta);
+    this.invalidate();
   };
 }
