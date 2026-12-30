@@ -1,4 +1,4 @@
-# OrigamiSim protocol 1.2.0
+# OrigamiSim protocol 1.2.1
 
 A localhost WebSocket at `/ws` carries UTF-8 JSON and little-endian binary mesh snapshots. Each connection owns a separate history. Reconnect by loading the last acknowledged document. A flat A4 sheet occupies [0, 0.210] × [0, 0.297] m with its origin at lower left, front normal +Z. Geometry uses SI units. A positive angle in radians is a valley, a negative angle a mountain. No self-contact in v1. The interactive range is ±175 degrees.
 
@@ -19,7 +19,7 @@ The `waterbomb` field of the state contains the operation fields plus the resolv
 
 For the precrease layout, the crossing is at (x, 0.087 + x) with x = 0.210² / (0.507 − right). Insert cuts in descending order of the first endpoint's height, breaking ties by increasing horizontal coordinate. Vertices within 10⁻¹² m of a cut belong to it. A coarse triangle altitude below 0.1 mm rejects the edit, including during validation of the redo suffix. A rejected draft may be skipped as the pointer crosses this range. A rejected commit restores the previous state.
 
-The server sends `{"type":"hello","version":"1.2.0"}` and an initial snapshot with request id 0. Every client command has a positive integer `id` in the uint32 range, increasing within a connection, and a `type`. Commands are applied in order.
+The server sends `{"type":"hello","version":"1.2.1"}` and an initial snapshot with request id 0. Every client command has a positive integer `id` in the uint32 range, increasing within a connection, and a `type`. Commands are applied in order.
 
 | type | additional fields | result |
 | --- | --- | --- |
@@ -32,7 +32,7 @@ The server sends `{"type":"hello","version":"1.2.0"}` and an initial snapshot wi
 | undo, redo | none | Move one operation if available |
 | load | document | Validate all operations and replay to the cursor atomically |
 
-A successful command produces one JSON `state` followed by one binary mesh. State has `id`, `preview` (boolean), `crease` (null or {a,b,angle,side} with side 1 for left or -1 for right), `residual` (N), `solveMs`, and on non-preview frames `document`. A rejected command yields only `{"type":"error","id":1,"message":"..."}` (0 if the id cannot be read). It never changes committed state. Clients must pair a frame with its state and discard outdated previews. Disconnecting drops temporary state.
+A successful command produces one JSON `state` followed by one binary mesh. State has `id`, `preview` (boolean), `crease` (null or {a,b,angle,side} with side 1 for left or -1 for right), `residual` (N), `solveMs`, `bendIssue` (null for a mesh that permits bending, otherwise a short explanation to show before a drag), and on non-preview frames `document`. A rejected command yields only `{"type":"error","id":1,"message":"..."}` (0 if the id cannot be read). It never changes committed state. Clients must pair a frame with its state and discard outdated previews. Disconnecting drops temporary state.
 
 ## Flexible preview
 

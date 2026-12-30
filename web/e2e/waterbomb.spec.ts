@@ -220,7 +220,12 @@ test('a numeric edit can be fixed immediately and a degenerate commit rolls back
   const moved = await checkpoint(3);
   expect(moved.state.waterbomb?.right).toBeCloseTo(0.108, 10);
   expect(moved.state.waterbomb?.height).toEqual(fixed.state.waterbomb?.height);
+  await page.locator('#bend').click();
+  await expect(page.locator('#tip')).toContainText('Relink C');
+  await expect(page.locator('#hold')).toBeDisabled();
   await page.locator('#link').click();
   await checkpoint(4);
+  await expect(page.locator('#hold')).toBeEnabled();
+  await expect(page.locator('#tip')).toContainText('Drag the paper');
   await expect(page.locator('#cHeight')).toHaveText('197.526');
 });

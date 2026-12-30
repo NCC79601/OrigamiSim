@@ -78,6 +78,7 @@ export class PaperScene {
   private layout: Layout | null = null;
   private drawing = false;
   private bending = false;
+  private canBend = true;
   private held = false;
   private lastPick: UV | null = null;
   private mesh: Mesh | null = null;
@@ -119,7 +120,13 @@ export class PaperScene {
   }
 
   /** Display one complete server snapshot with its paired crease state. */
-  public show(mesh: Mesh, crease: Crease | null, layout: Layout | null = null): void {
+  public show(
+    mesh: Mesh,
+    crease: Crease | null,
+    layout: Layout | null = null,
+    canBend = true,
+  ): void {
+    this.canBend = canBend;
     this.layout = layout;
     this.crease = crease;
     this.mesh = mesh;
@@ -356,7 +363,7 @@ export class PaperScene {
     if (this.gesture || !e.isPrimary || e.button !== 0) return;
     const id = e.pointerId;
     const a = !this.held && this.drawing ? this.boundary(e, true) : null;
-    const at = !this.held && this.bending && !this.drawing ? this.pick(e) : null;
+    const at = !this.held && this.bending && this.canBend && !this.drawing ? this.pick(e) : null;
     const axis = this.layoutAxis(e);
     if (axis && this.layout) {
       this.gesture = {
@@ -418,7 +425,7 @@ export class PaperScene {
       }
       if (!this.drawing)
         this.canvas.style.cursor = this.bending
-          ? this.pick(e)
+          ? this.canBend && this.pick(e)
             ? 'grab'
             : 'move'
           : this.onFlap(e)

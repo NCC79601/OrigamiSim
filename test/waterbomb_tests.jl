@@ -9,6 +9,7 @@
     start, _, (event, flat) = apply(O.History(), (; type = "commit", op = initial))
     state = JSON.parse(event)
     @test state["waterbomb"]["height"] ≈ 0.192
+    @test state["bendIssue"] === nothing
     @test !haskey(only(state["document"]["ops"]), "intersection")
     draft, _, (event, preview) = apply(start, (; type = "layout", op = moved))
     state = JSON.parse(event)
@@ -20,6 +21,8 @@
     @test linked == preview
     detached, _, (event, unlinked) = apply(next, (; type = "commit", op = fixed))
     @test unlinked != linked
+    @test occursin("Relink C", JSON.parse(event)["bendIssue"])
+    @test_throws ArgumentError O.start_bend(O.active(detached), O.PointUV(0.105, 0.15))
     @test JSON.parse(event)["crease"]["a"] == [0, 0.192]
     folded, _, (event, frame) = apply(detached, (;
         type = "commit", op = (; op = "fold", angle = -1.4)))

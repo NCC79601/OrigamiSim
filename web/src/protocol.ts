@@ -60,12 +60,13 @@ export interface FrameState {
   preview: boolean;
   crease: Crease | null;
   waterbomb: Layout | null;
+  bendIssue: string | null;
   solveMs: number;
   residual: number;
   document?: FoldDocument;
 }
 /** Current application protocol. Handshake mismatches require a refresh. */
-export const VERSION = '1.2.0';
+export const VERSION = '1.2.1';
 /** Parse a full little-endian mesh, validating sizes before creating views. */
 export function decodeMesh(buffer: ArrayBuffer): Mesh {
   if (buffer.byteLength < 16) throw new Error('Truncated header');

@@ -115,7 +115,7 @@ function updateTools() {
   button('bend').disabled = !online;
   button('bend').setAttribute('aria-pressed', String(bendMode && !drawing));
   button('hold').hidden = !bendMode || drawing || held;
-  button('hold').disabled = !online;
+  button('hold').disabled = !online || !!current?.bendIssue;
   button('hold').setAttribute('aria-pressed', String(keep));
   button('release').hidden = !held;
   button('release').disabled = !online || bending.releasing;
@@ -140,9 +140,8 @@ function updateTools() {
           ? 'Releasing…'
           : 'Bend held · drag to orbit'
         : bendMode
-          ? keep
-            ? 'Drag to bend and hold'
-            : 'Drag the paper up or down to bend'
+          ? (current?.bendIssue ??
+            (keep ? 'Drag to bend and hold' : 'Drag the paper up or down to bend'))
           : !current?.crease
             ? 'Choose Crease to draw a fold'
             : current.waterbomb && current.crease.angle === 0
@@ -151,7 +150,7 @@ function updateTools() {
 }
 function restore() {
   if (committed && current) {
-    scene.show(committed, current.crease, current.waterbomb);
+    scene.show(committed, current.crease, current.waterbomb, !current.bendIssue);
     if (!drawing) panel(current.waterbomb, online && !heldPoint());
     showAngle(current.crease?.angle ?? 0);
   }
@@ -270,7 +269,7 @@ const client = new StudioClient({
     }
     if (!drawing) {
       stats.accept(state, start);
-      scene.show(mesh, state.crease, state.waterbomb);
+      scene.show(mesh, state.crease, state.waterbomb, !state.bendIssue);
       if (state.preview && state.waterbomb) panel(state.waterbomb, online && !heldPoint());
       if (!state.preview) showAngle(state.crease?.angle ?? 0);
     }
