@@ -1,4 +1,4 @@
-const PROTOCOL_VERSION = "2.1.0"
+const PROTOCOL_VERSION = "2.2.0"
 const MAGIC = UInt32(0x314d534f)
 const MAX_MESSAGE_BYTES = 2^21
 
@@ -38,7 +38,10 @@ function render_pair(
         h::History, c::BenchState, preview::Bool, id::UInt32, mesh, residual, start, motion = nothing)
     solveMs = (time_ns()-start)/1e6
     state=(; type = "state", id, preview, bench = bench_info(c), residual, solveMs)
-    event = preview ? state : merge(state, (; document = document(h)))
+    event = preview ? state :
+            merge(state,
+        (; document = document(h),
+            canResume = !isnothing(released_at(h.ops, h.states, h.cursor))))
     text = JSON.json(event)
     if !isnothing(motion) && motion.used>1
         frames=[Float32[v for p in motion.frames[i] for v in p] for i in 1:motion.used]

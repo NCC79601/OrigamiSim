@@ -22,12 +22,13 @@ struct PullDraft
     origin::Offset3
 end
 
-function begin_pull(b, at)
-    m=deepcopy(b.mesh)
-    v=bench_node(m, at)
+function begin_pull(b, at, refine = false)
+    refine && _check_pull_hit(b, at)
+    m=refine ? refined_pull_mesh(b, at) : deepcopy(b.mesh)
+    v=refine ? _pull_vertex(m, at) : bench_node(m, at)
     m.pinned[v] &&
         throw(ArgumentError("That point is fixed. Pull a free part of the paper."))
-    return PullDraft(m, ShellWork(m), Pull(at, Offset3[]), v, m.positions[v])
+    return PullDraft(m, ShellWork(m), Pull(at, Offset3[], refine), v, m.positions[v])
 end
 
 function pull_sample!(d, delta)
@@ -55,15 +56,21 @@ function measure_sheet(
 end
 
 function replay_pull(b, op)
-    d=begin_pull(b, op.at)
+    d=begin_pull(b, op.at, op.refine)
     for delta in op.path
         pull_sample!(d, delta)
     end
     return bench_result(b, d.mesh, d.work)
 end
 
-function compress(b, press, motion = nothing)
-    m=deepcopy(b.mesh)
+function compress(b, press, motion = nothing, refine = false)
+    m=press && refine ? refined_pressure_mesh(b) : deepcopy(b.mesh)
+    if !isnothing(motion)
+        # The transport buffer was created before the press picked its mesh.
+        for frame in motion.frames
+            resize!(frame, length(m.positions))
+        end
+    end
     w=ShellWork(m)
     if press
         height=maximum(x->x[3], m.positions)

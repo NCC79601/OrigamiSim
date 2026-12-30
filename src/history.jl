@@ -5,7 +5,7 @@ const MAX_OPS = 10000
 const Offset3 = SVector{3, Float64}
 const MAX_SAMPLES = 600
 include("bench_types.jl")
-const Operation=Union{Bench, HandAction}
+const Operation=Union{Bench, HandAction, Resume}
 
 struct History
     ops::Vector{Operation}
@@ -45,8 +45,9 @@ end
 
 function read_op(raw)::Operation
     kind=field(raw, "op")
+    kind=="resume" && return Resume()
     kind in
-    ("bench", "score", "mark", "anchor", "pull", "press",
+    ("bench", "score", "mark", "anchor", "unpin", "pull", "press",
         "settle", "edge", "sweep", "point", "unfold", "flip") ||
         throw(ArgumentError("This operation is unsupported. Open a free folding document."))
     return read_hand(raw, kind)
@@ -57,8 +58,34 @@ function document(h::History)
         ops = map(record, h.ops), cursor = h.cursor)
 end
 
+record(::Resume) = (; op = "resume")
+
+# A brush can be resumed even after removing an accidental full clamp.
+# Never apply a past hand pose to a changed set of material constraints.
+function released_at(ops, states, cursor)
+    i=cursor
+    while i>0 && ops[i] isa Union{Anchor, Unpin}
+        i-=1
+    end
+    i>=2 || return nothing
+    op=ops[i]
+    (op isa Settle || (op isa Sweep && op.release)) || return nothing
+    isnothing(states[i - 1].held) && return nothing
+    states[i].anchors==states[cursor].anchors || return nothing
+    return i
+end
+
+function resume(ops, states, cursor)
+    i=released_at(ops, states, cursor)
+    isnothing(i) && throw(ArgumentError("There is no previous grip to resume."))
+    previous=states[i - 1]
+    op=ops[i]
+    return op isa Sweep ? sweep(previous, op) : previous
+end
+
 function append_op(h::History, op::Operation)
-    return push_state(h, op, advance(active(h), op))
+    state=op isa Resume ? resume(h.ops, h.states, h.cursor) : advance(active(h), op)
+    return push_state(h, op, state)
 end
 
 function push_state(h, op, state)
@@ -81,7 +108,7 @@ function read_history(raw)
     # Validate the redo suffix before replacing the current document.
     for item in ops
         op=read_op(item)
-        state=advance(state, op)
+        state=op isa Resume ? resume(parsed, states, length(parsed)) : advance(state, op)
         push!(parsed, op)
         push!(states, state)
     end
@@ -100,6 +127,12 @@ function transition(h::History, cmd, motion = nothing)
             next=push_state(h, op, advance(active(h), op, motion))
         else
             next=append_op(h, op)
+        end
+        # Old files may contain a full-sheet clamp. Keep them loadable
+        # and let users remove any of the overlapping anchors individually.
+        if op isa Anchor && length(active(next).anchors)>length(active(h).anchors) &&
+           all(active(next).mesh.pinned)
+            throw(ArgumentError("That would lock the entire sheet. Pin a point instead."))
         end
     elseif kind=="load"
         next=read_history(field(cmd, "document"))

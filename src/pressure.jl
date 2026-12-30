@@ -43,6 +43,32 @@ function under_brush(p, path)
     return false
 end
 
+# Follow the stroke over a neighbourhood comparable to the brush radius.
+# A single short segment is too sensitive to pointer jitter at a crossing.
+# Taking a chord on either side of the closest sample also handles a long
+# straight stroke recorded as just its two endpoints.
+function follows_stroke(a, b, path)
+    mid=(a+b)/2
+    nearest=argmin(i->sum(abs2, mid-path[i]), eachindex(path))
+    p=path[nearest]
+    lo=hi=nearest
+    while lo>1 && sum(abs2, path[lo]-p)<BRUSH_RADIUS^2
+        lo-=1
+    end
+    while hi<length(path) && sum(abs2, path[hi]-p)<BRUSH_RADIUS^2
+        hi+=1
+    end
+    tangent=path[hi]-path[lo]
+    if sum(abs2, tangent)<0.006^2
+        # At a reversal use the longer leg. A dab has no preferred axis.
+        u, v=path[hi]-p, p-path[lo]
+        tangent=sum(abs2, u)>sum(abs2, v) ? u : v
+    end
+    sum(abs2, tangent)<0.006^2 && return true
+    edge=b-a
+    return sum(tangent .* edge)^2>=cospi(1/8)^2*sum(abs2, tangent)*sum(abs2, edge)
+end
+
 function imprints(m)
     return [(; a = Tuple(m.rest_uv[i]), b = Tuple(m.rest_uv[j]),
                 kind = m.rest_angles[e]>0 ? "valley" : "mountain", angle = m.rest_angles[e])
@@ -59,7 +85,7 @@ function _brush_yields(kind, theta)
 end
 
 function sweep(b, op)
-    m=deepcopy(b.mesh)
+    m=op.refine ? refined_pressure_mesh(b, op.path) : deepcopy(b.mesh)
     for at in op.path
         bench_node(m, at)
     end
@@ -73,9 +99,10 @@ function sweep(b, op)
         b.held.progress==1 ? clearance : max(clearance, height)
     # At the rim only one material surface meets the table. Press its
     # midsurface towards the table and retain self-contact.
-    # On a tightly closed point grip the ridge may be flush with the
+    # On a tightly closed grip the ridge may be flush with the
     # table. Preload the two equal penalty springs in series by 0.4 N.
-    tip=b.held isa PointGrip
+    tip=b.held isa PointGrip ||
+        (op.directional && b.held isa EdgeGrip && b.held.progress==1)
     stop=tip ? -2*0.4/TABLE_K : 0.2CONTACT_GAP
     affected=map(p->under_brush(p, op.path), m.rest_uv)
     loaded=falses(length(x))
@@ -100,6 +127,7 @@ function sweep(b, op)
     for (e, (i, j, k, l)) in pairs(m.hinge_edges)
         mid=(m.rest_uv[i]+m.rest_uv[j])/2
         under_brush(mid, op.path) || continue
+        op.directional && !follows_stroke(m.rest_uv[i], m.rest_uv[j], op.path) && continue
         # A refined hinge can be much shorter than the brush radius.
         # Count support from the same local footprint across child edges.
         (loaded[i] || loaded[j] || loaded[k] || loaded[l] ||

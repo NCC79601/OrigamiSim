@@ -19,8 +19,10 @@ struct Flip end
 struct Sweep
     path::Vector{PointUV}
     release::Bool
+    refine::Bool
+    directional::Bool
 end
-Sweep(path) = Sweep(path, false)
+Sweep(path, release = false) = Sweep(path, release, false, false)
 struct Score
     a::PointUV
     b::PointUV
@@ -44,8 +46,15 @@ Anchor(at, panel) = Anchor(at, panel, PointUV[])
 struct Pull
     at::PointUV
     path::Vector{Offset3}
+    refine::Bool
 end
-struct Press end
+Pull(at, path) = Pull(at, path, false)
+struct Press
+    refine::Bool
+end
+Press() = Press(false)
+struct Unpin end
+struct Resume end
 struct Settle end
 struct BenchState
     scores::Vector{Score}
@@ -59,4 +68,4 @@ struct BenchState
     spread::Bool
 end
 const HandAction = Union{
-    Score, Mark, Anchor, Pull, Press, Settle, EdgeGrip, PointGrip, Sweep, Unfold, Flip}
+    Score, Mark, Anchor, Unpin, Pull, Press, Settle, EdgeGrip, PointGrip, Sweep, Unfold, Flip}
