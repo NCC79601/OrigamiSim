@@ -56,6 +56,23 @@ it('coalesces movement and sends the final displacement even while waiting', () 
   expect(sent[1]).toEqual({ type: 'pull', delta: [0, 0, -0.01], finish: true });
   expect(stepName({ op: 'pull', at: [0.1, 0.2], path: [[0, 0, 0.03]] })).toBe('Lift paper');
 });
+it('records the other UVs only on group pickup and forgets them after splitting', () => {
+  const { controls, sent, tick } = fixture();
+  controls.start([0.03, 0.04], [[0.17, 0.04]]);
+  controls.move([0, 0, 0.01]);
+  tick();
+  controls.end();
+  controls.start([0.03, 0.04]);
+  controls.move([0, 0, -0.01]);
+  controls.end();
+  expect(sent[0]).toMatchObject({ others: [[0.17, 0.04]] });
+  expect(sent[1]).not.toHaveProperty('others');
+  expect(sent[2]).not.toHaveProperty('others');
+  expect(stepName({ op: 'lower', points: [[0, 0]] })).toBe('Press down layer');
+  expect(
+    stepName({ op: 'pull', at: [0.03, 0.04], others: [[0.17, 0.04]], path: [[0, 0, 0.01]] }),
+  ).toBe('Pull 2 layers');
+});
 it('discards pending animation callbacks on cancellation', () => {
   const { controls, tick, sent } = fixture();
   controls.start([0.1, 0.1]);

@@ -1,6 +1,6 @@
 import { EqualDepth, Mesh as Mesh3D } from 'three';
 import { describe, expect, it } from 'vitest';
-import { creaseVertices, HEIGHT, nearestVertex, WIDTH } from '../src/geometry';
+import { creaseVertices, HEIGHT, nearestVertex, stillRaised, WIDTH } from '../src/geometry';
 import { Sheet } from '../src/paper';
 import type { Mesh, UV } from '../src/protocol';
 import type { Score } from '../src/scoring';
@@ -11,6 +11,24 @@ describe('paper display geometry', () => {
     positions: new Float32Array([0, 0, 0, WIDTH, 0, 0, WIDTH, HEIGHT, 0, 0, HEIGHT, 0]),
     uvs: new Float32Array([0, 0, WIDTH, 0, WIDTH, HEIGHT, 0, HEIGHT]),
     indices: new Uint32Array([0, 1, 2, 0, 2, 3]),
+  });
+
+  it('checks springback at the pressed material point and ignores unrelated peaks', () => {
+    const before = frame(),
+      after = frame();
+    before.positions[2] = 0.1;
+    before.positions[5] = 0.11;
+    after.positions[2] = 0.012;
+    after.positions[5] = 0.105;
+    expect(stillRaised(before, after, [[0, 0]])).toBe(false);
+    expect(
+      stillRaised(before, after, [
+        [0, 0],
+        [WIDTH, 0],
+      ]),
+    ).toBe(true);
+    before.positions[5] = 0.021;
+    expect(stillRaised(before, after, [[WIDTH, 0]])).toBe(false);
   });
 
   it('reuses buffers, refreshes pick bounds and preserves the old snapshot', () => {

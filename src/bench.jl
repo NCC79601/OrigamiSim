@@ -13,6 +13,21 @@ function flag(raw, key)
     return value
 end
 
+function layer_hits(raw, key, limit)
+    hits=field(raw, key)
+    hits isa AbstractVector && 1<=length(hits)<=limit ||
+        throw(ArgumentError("Invalid layer selection"))
+    points=PointUV[material_point(hit) for hit in hits]
+    allunique(points) || throw(ArgumentError("Select distinct layers."))
+    return points
+end
+function other_hits(raw, at)
+    haskey(raw, "others") || return PointUV[]
+    others=layer_hits(raw, "others", 7)
+    at in others && throw(ArgumentError("Select distinct layers."))
+    return others
+end
+
 function read_hand(raw, kind)
     kind=="bench" && return Bench(paper_name(get(raw, "paper", "a4")))
     if kind in ("edge", "point")
@@ -30,9 +45,10 @@ function read_hand(raw, kind)
             flag(raw, "refine"), flag(raw, "directional"))
     end
     kind=="flip" && return Flip()
-    kind=="unfold" && return Unfold()
+    kind=="unfold" && return Unfold(flag(raw, "quality"))
+    kind=="lower" && return Lower(layer_hits(raw, "points", 8))
     kind=="press" && return Press(flag(raw, "refine"))
-    kind=="unpin" && return Unpin()
+    kind=="unpin" && return Unpin(flag(raw, "raised"))
     kind=="settle" && return Settle()
     if kind in ("score", "mark")
         sign=field(raw, "kind")
@@ -53,7 +69,7 @@ function read_hand(raw, kind)
     path=field(raw, "path")
     path isa AbstractVector && 1<=length(path)<=MAX_SAMPLES ||
         throw(ArgumentError("Invalid pull path length"))
-    return Pull(at, Offset3[bench_delta(x) for x in path], flag(raw, "refine"))
+    return Pull(at, Offset3[bench_delta(x) for x in path], flag(raw, "refine"), other_hits(raw, at))
 end
 record(b::Bench) = (; op = "bench", paper = string(b.paper))
 function record(e::EdgeGrip)
@@ -64,15 +80,19 @@ function record(e::PointGrip)
     (; op = "point", at = Tuple(e.at), target = Tuple(e.target), e.progress)
 end
 record(::Flip) = (; op = "flip")
-record(::Unfold) = (; op = "unfold")
+record(a::Unfold) = a.quality ? (; op = "unfold", quality = true) : (; op = "unfold")
+record(a::Lower) = (; op = "lower", points = map(Tuple, a.points))
 function record(s::Sweep)
     (; op = "sweep", path = map(Tuple, s.path), s.release, s.refine, s.directional)
 end
 record(p::Press) = (; op = "press", p.refine)
-record(::Unpin) = (; op = "unpin")
+record(a::Unpin) = a.raised ? (; op = "unpin", raised = true) : (; op = "unpin")
 record(::Settle) = (; op = "settle")
 record(a::Anchor) = (; op = "anchor", at = Tuple(a.at), a.panel)
-record(p::Pull) = (; op = "pull", at = Tuple(p.at), path = map(Tuple, p.path), p.refine)
+function record(p::Pull)
+    grip=(; op = "pull", at = Tuple(p.at), path = map(Tuple, p.path), p.refine)
+    return isempty(p.others) ? grip : merge(grip, (; others = map(Tuple, p.others)))
+end
 function record(s::Mark)
     return (; op = "mark", inside = Tuple(s.inside), a = Tuple(s.a), b = Tuple(s.b),
         guide = s.align ? "align" : "through", kind = s.kind==VALLEY ? "valley" :
@@ -85,8 +105,7 @@ end
 function bench_info(b::BenchState)
     return (; paper = string(stock(b.mesh)), scores = map(record, b.scores),
         imprints = imprints(b.mesh), held = isnothing(b.held) ? nothing : record(b.held),
-        anchors = [a.panel ? merge(record(a), (; region = map(Tuple, a.region))) :
-                   record(a) for a in b.anchors], b.moved, b.back, b.spread, b.contacts,
+        anchors = [anchor_info(b.mesh, a) for a in b.anchors], b.moved, b.back, b.spread, b.contacts,
         panels = bench_panels(b.scores, b.mesh), fixed = map(Tuple, b.mesh.rest_uv[b.mesh.pinned]),
         var"local" = any(s->s.bounded, b.scores))
 end
@@ -104,12 +123,22 @@ advance(b::BenchState, a::Mark) = mark_panel(free_sheet(b), a)
 advance(b::BenchState, a::Anchor) = toggle_anchor(free_sheet(b), a)
 advance(b::BenchState, a::Pull) = replay_pull(free_sheet(b), a)
 advance(b::BenchState, a::PointGrip) = hold_point(free_sheet(b), a)
-advance(b::BenchState, ::Unfold, motion = nothing) = unfold(free_sheet(b), motion)
+function advance(b::BenchState, a::Unfold, motion = nothing)
+    unfold(free_sheet(b), motion, a.quality)
+end
+function advance(b::BenchState, a::Lower, motion = nothing)
+    lower_layers(free_sheet(b), a.points, motion)
+end
 advance(b::BenchState, ::Flip, motion = nothing) = flip_sheet(free_sheet(b), motion)
 function advance(b::BenchState, a::Press, motion = nothing)
     compress(free_sheet(b), true, motion, a.refine)
 end
-advance(b::BenchState, ::Unpin) = with_anchors(free_sheet(b), Anchor[])
+function advance(b::BenchState, op::Unpin)
+    free_sheet(b)
+    retained=op.raised ?
+             filter(a->anchor_height(b.mesh, a)<=TABLE_SUPPORT_HEIGHT, b.anchors) : Anchor[]
+    return with_anchors(b, retained)
+end
 function advance(b::BenchState, ::Settle, motion = nothing)
     isnothing(b.held) ? compress(b, false) : unload_edge(b, b.held, motion)
 end
@@ -129,7 +158,10 @@ function pull_frame(h, draft, cmd, id)
     b=active(h)
     free_sheet(b)
     if haskey(cmd, "at")
-        draft=begin_pull(b, material_point(cmd["at"]), flag(cmd, "refine"))
+        at=material_point(cmd["at"])
+        draft=begin_pull(b, at, flag(cmd, "refine"), other_hits(cmd, at))
+    elseif haskey(cmd, "others")
+        throw(ArgumentError("Choose layers when starting a pull."))
     end
     draft isa PullDraft || throw(ArgumentError("Start a new pull"))
     finish=get(cmd, "finish", false)

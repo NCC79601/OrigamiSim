@@ -62,6 +62,18 @@ function anchor_mask(m, a)
     return BitVector(p==a.at for p in m.rest_uv)
 end
 
+const TABLE_SUPPORT_HEIGHT = 0.005
+
+# Use the full footprint, including vertices introduced after a clamp.
+function anchor_height(m, a)
+    mask=anchor_mask(m, a)
+    return maximum((m.positions[i][3] for i in eachindex(mask) if mask[i]); init = 0.0)
+end
+function anchor_info(m, a)
+    item=merge(record(a), (; height = anchor_height(m, a)))
+    return a.panel ? merge(item, (; region = map(Tuple, a.region))) : item
+end
+
 function apply_anchors!(m, list)
     fill!(m.pinned, false)
     for t in list

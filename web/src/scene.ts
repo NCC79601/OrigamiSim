@@ -27,10 +27,11 @@ type Gesture = { id: number; x: number; y: number } & (
   | { type: 'guide' }
   | { type: 'edge'; op: EdgeGrip; axis: UV }
   | { type: 'point'; at: UV; table: TableTargets; op: PointGrip | null }
-  | { type: 'press'; stroke: BrushPath; rim: Rim }
+  | { type: 'press'; stroke: BrushPath; rim: Rim; tap: UV | null }
   | {
       type: 'bend';
       at: UV;
+      others: UV[];
       active: boolean;
       origin: THREE.Vector3;
       depth: number;
@@ -416,11 +417,21 @@ export class PaperScene {
         this.gesture = { ...base, type: 'guide' };
       }
     } else if (!pan && this.tool === 'brush') {
-      const at = this.brush(ray, this.rim);
+      // A tap loads the visible face, while strokes follow the ridge
+      // under the brush. Never redirect a locked pick onto another flap.
+      const tap =
+        this.bench.held || this.bench.spread
+          ? null
+          : (this.pick(ray, false) ??
+            (this.layers.locked === undefined
+              ? this.rim.hit(ray, 10 / this.scale, false, this.visible)
+              : null));
+      const at = this.brush(ray, this.rim) ?? tap;
       if (at)
         this.gesture = {
           ...base,
           type: 'press',
+          tap,
           stroke: new BrushPath(this.clamp(at)),
           rim: this.rim,
         };
@@ -464,11 +475,18 @@ export class PaperScene {
       } else if (edge) {
         this.gesture = { ...base, type: 'edge', op: edge, axis: this.edgeAxis(edge, this.mesh) };
       } else if (at) {
-        const origin = this.handles.point(this.mesh, at);
+        const hits = this.layers.group.size > 1 ? this.layers.targets(ray, this.tolerance) : [at];
+        const primary = hits?.[0];
+        if (!hits || !primary) {
+          this.callbacks.hint('Drag where all selected layers overlap, or split the group.');
+          return;
+        }
+        const origin = this.handles.point(this.mesh, primary);
         this.gesture = {
           ...base,
           type: 'bend',
-          at: this.clamp(at),
+          at: this.clamp(primary),
+          others: hits.slice(1).map((p) => this.clamp(p)),
           origin,
           depth: 0,
           active: false,
@@ -486,7 +504,7 @@ export class PaperScene {
     if (!g.active && Math.hypot(dx, dy) < 2 && Math.abs(g.depth) < 1e-6) return;
     if (!g.active) {
       g.active = true;
-      this.callbacks.pull.start(g.at);
+      this.callbacks.pull.start(g.at, g.others);
     }
     const d = this.camera.pullDelta(dx, dy, g.origin, g.depth, this.lift);
     g.target = g.origin.clone().add(new THREE.Vector3(...d));
@@ -527,6 +545,12 @@ export class PaperScene {
         this.callbacks.send({ type: 'cancel' });
       }
     } else {
+      if (g.tap && Math.hypot(dx, dy) < 4) {
+        if (final)
+          this.callbacks.send({ type: 'commit', op: { op: 'lower', points: [this.clamp(g.tap)] } });
+        return;
+      }
+      g.tap = null;
       const at = this.brush(this.ray(e), g.rim, g.stroke.path.at(-1));
       if (g.stroke.add(at && this.clamp(at), Math.hypot(dx, dy) / this.scale)) {
         g.x = e.clientX;
@@ -594,6 +618,10 @@ export class PaperScene {
   private cancel = () => {
     this.cancelGesture();
   };
+  /** Resolve pressure hits in original stock coordinates, including rim picks. */
+  pressurePoints() {
+    return this.layers.points().map((at) => this.clamp(at));
+  }
   /** Abort an uncommitted motion, restoring the acknowledged sheet. */
   cancelGesture() {
     const g = this.gesture,

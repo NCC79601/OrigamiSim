@@ -16,7 +16,10 @@ struct PointGrip
     target::PointUV
     progress::Float64
 end
-struct Unfold end
+struct Unfold
+    quality::Bool
+end
+Unfold() = Unfold(false)
 struct Flip end
 struct Sweep
     path::Vector{PointUV}
@@ -49,13 +52,20 @@ struct Pull
     at::PointUV
     path::Vector{Offset3}
     refine::Bool
+    others::Vector{PointUV}
 end
-Pull(at, path) = Pull(at, path, false)
+Pull(at, path, refine = false) = Pull(at, path, refine, PointUV[])
+struct Lower
+    points::Vector{PointUV}
+end
 struct Press
     refine::Bool
 end
 Press() = Press(false)
-struct Unpin end
+struct Unpin
+    raised::Bool
+end
+Unpin() = Unpin(false)
 struct Resume end
 struct Settle end
 struct BenchState
@@ -70,4 +80,5 @@ struct BenchState
     spread::Bool
 end
 const HandAction = Union{
-    Score, Mark, Anchor, Unpin, Pull, Press, Settle, EdgeGrip, PointGrip, Sweep, Unfold, Flip}
+    Score, Mark, Anchor, Unpin, Pull, Lower, Press, Settle,
+    EdgeGrip, PointGrip, Sweep, Unfold, Flip}

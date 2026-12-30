@@ -7,11 +7,13 @@ export function stepName(op: Op): string {
     case 'resume':
       return 'Resume pressing';
     case 'unpin':
-      return 'Release all pins';
+      return op.raised ? 'Release raised pins' : 'Release all pins';
     case 'anchor':
       return op.panel ? 'Toggle clamp' : 'Toggle pin';
     case 'pull':
-      return 'Lift paper';
+      return op.others?.length ? `Pull ${op.others.length + 1} layers` : 'Lift paper';
+    case 'lower':
+      return op.points.length > 1 ? `Press down ${op.points.length} layers` : 'Press down layer';
     case 'point':
       return 'Bring points together';
     case 'flip':

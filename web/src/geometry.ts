@@ -1,4 +1,4 @@
-import type { UV } from './protocol';
+import type { Mesh, UV } from './protocol';
 
 /** Material dimensions of the A4 sheet in meters. */
 export const WIDTH = 0.21;
@@ -22,6 +22,16 @@ export function nearestVertex(uvs: Float32Array, at: UV): number {
     }
   }
   return nearest;
+}
+
+/** A tall pickup that barely descended may need a deeper tuck before another press. */
+export function stillRaised(before: Mesh, after: Mesh, picks: UV[]) {
+  return picks.some((at) => {
+    const z = 3 * nearestVertex(before.uvs, at) + 2;
+    // Local pressure keeps the same mesh and node order throughout.
+    const start = before.positions[z] ?? 0;
+    return start > 0.03 && (after.positions[z] ?? 0) > 0.8 * start;
+  });
 }
 
 /** Ordered simulation vertices on the material crease. The tolerance absorbs

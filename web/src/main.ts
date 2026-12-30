@@ -31,6 +31,7 @@ import { describeTool, element, supports, timeline } from './bench';
 import { Bending } from './bending';
 import { StudioClient } from './client';
 import { Diagnostics } from './diagnostics';
+import { stillRaised } from './geometry';
 import { inspectors } from './inspectors';
 import type { Command, FoldDocument, FrameState, Mesh, Stock } from './protocol';
 import { PaperScene, type Tool } from './scene';
@@ -86,7 +87,7 @@ function choose(next: Tool) {
   if (current?.bench.held && next !== 'brush') return;
   tool = next;
   scene.configure(tool, input('mountain').checked);
-  if (current) describeTool(tool, current.bench, scene.layers.selection);
+  if (current) describeTool(tool, current.bench, scene.layers);
 }
 function show(state: FrameState, mesh: Mesh, start: number) {
   diagnostics.accept(state, start);
@@ -97,10 +98,19 @@ function show(state: FrameState, mesh: Mesh, start: number) {
   element('memory').textContent = b.imprints.length ? `${b.imprints.length} pressed segments` : '';
   if (!state.document) return;
   const wasHeld = current?.bench.held;
+  const previous = geometry;
   current = state;
   geometry = mesh;
   doc = state.document;
   const operation = doc.ops[doc.cursor - 1];
+  if (
+    operation?.op === 'lower' &&
+    state.motion?.length &&
+    previous &&
+    stillRaised(previous, mesh, operation.points)
+  ) {
+    hint('The flap is still raised. Pull it farther over the base and press again.');
+  }
   const relaxing = operation?.op === 'settle' || (operation?.op === 'sweep' && operation.release);
   button('release').dataset.relaxed = String(!!relaxing);
   if (!b.anchors.length && !element('fixedMenu').hidden) closeInspector();
@@ -122,7 +132,7 @@ function show(state: FrameState, mesh: Mesh, start: number) {
     !doc.cursor
   )
     choose('grab');
-  else describeTool(tool, b, scene.layers.selection);
+  else describeTool(tool, b, scene.layers);
   button('resume').hidden = !state.canResume;
   element('stockName').textContent = b.paper === 'square' ? 'Square' : 'A4';
   if (!b.held && b.anchors.length && b.fixed.length === mesh.positions.length / 3) {
@@ -130,7 +140,6 @@ function show(state: FrameState, mesh: Mesh, start: number) {
   }
   button('unfold').hidden = b.spread;
   button('flip').hidden = !b.spread;
-  button('press').hidden = b.spread;
   for (const action of ['unfold', 'flip']) {
     button(action).disabled = !!b.anchors.length;
     button(action).title = b.anchors.length
@@ -158,6 +167,7 @@ function show(state: FrameState, mesh: Mesh, start: number) {
 function seek(cursor: number) {
   if (!doc) return;
   scene.cancelGesture();
+  scene.layers.clear();
   const delta = cursor - doc.cursor;
   for (let i = 0; i < Math.abs(delta); i++) client.send({ type: delta > 0 ? 'redo' : 'undo' });
 }
@@ -173,7 +183,10 @@ const client = new StudioClient({
   error(message) {
     scene.cancelGesture();
     if (current && geometry) scene.show(geometry, current.bench);
-    hint(message);
+    if (message.includes('conflicting anchors') && element('showPins').dataset.raised === 'true') {
+      if (element('fixedMenu').hidden) button('showPins').click();
+      hint('Raised pins are holding the paper up. Release them and try again.');
+    } else hint(message);
   },
 });
 const pull = new Bending(client, () => {
@@ -197,6 +210,21 @@ for (const item of document.querySelectorAll<HTMLButtonElement>('[data-tool]')) 
     choose(item.dataset.tool as Tool);
   };
 }
+button('merge').onclick = () => {
+  scene.layers.merge();
+  choose(tool === 'pull' ? 'pull' : 'grab');
+};
+button('split').onclick = () => {
+  scene.layers.split();
+  choose(tool);
+};
+button('lower').onclick = () => {
+  const points = scene.pressurePoints();
+  if (!points.length) return;
+  scene.cancelGesture();
+  hint('');
+  send({ type: 'commit', op: { op: 'lower', points } });
+};
 button('next').onclick = () => {
   scene.layers.next();
   choose(tool);
@@ -206,6 +234,12 @@ button('unlock').onclick = () => {
   choose('grab');
 };
 button('done').onclick = () => choose('grab');
+button('clearRaised').onclick = () => {
+  scene.cancelGesture();
+  hint('');
+  closeInspector();
+  send({ type: 'commit', op: { op: 'unpin', raised: true } });
+};
 button('clearPins').onclick = () => {
   scene.cancelGesture();
   closeInspector();
@@ -216,7 +250,10 @@ for (const op of ['unfold', 'flip', 'press', 'resume'] as const) {
     if (current?.bench.held || button(op).hidden) return;
     scene.cancelGesture();
     hint('');
-    send({ type: 'commit', op: op === 'press' ? { op, refine: true } : { op } });
+    send({
+      type: 'commit',
+      op: op === 'press' ? { op, refine: true } : op === 'unfold' ? { op, quality: true } : { op },
+    });
   };
 }
 button('release').onclick = () => {
@@ -234,6 +271,7 @@ for (const type of ['undo', 'redo'] as const)
   button(type).onclick = () => {
     scene.cancelGesture();
     hint('');
+    scene.layers.clear();
     send({ type });
   };
 function blank(paper: Stock) {

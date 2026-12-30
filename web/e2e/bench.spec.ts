@@ -289,9 +289,9 @@ test('explicit construction and clamp remain optional on a blank square', async 
   expect(current().info.fixed).toHaveLength(0);
 });
 
-test('fold a blank sheet into four layers using only mouse gestures', async ({ page }) => {
-  test.slow();
-  const { current, step, drag, to, xy, actual } = await freeStudio(page);
+async function tuckSides(page: Page) {
+  const studio = await freeStudio(page);
+  const { current, step, drag, to, xy, actual } = studio;
   const click = (name: string) => page.locator(`#${name}`).click();
   const blank = current().mesh;
   expect(current().info.imprints).toEqual([]);
@@ -345,6 +345,74 @@ test('fold a blank sheet into four layers using only mouse gestures', async ({ p
   await drag(xy(actual(200, 100)), to(132, 25));
   await step(14);
   expect(actual(100, 200).z).toBeGreaterThan(0.05);
+  return { ...studio, click, blank };
+}
+
+test('press a selected flap, lift two layers together and split the grip', async ({ page }) => {
+  test.slow();
+  await page.setViewportSize({ width: 960, height: 619 });
+  const { current, step, drag, to, xy, actual, click } = await tuckSides(page);
+  const {
+    state: { document: tucks },
+    info: { fixed },
+  } = current();
+  if (!tucks) throw Error('Missing history');
+  expect(tucks.ops.filter((o) => o.op === 'unfold').every((o) => o.quality)).toBe(true);
+  const top = xy(actual(100, 167));
+  await click('pick');
+  await page.mouse.click(...top);
+  await expect(page.locator('#press')).toBeVisible();
+  await click('lower');
+  await step(15);
+  const stack = current();
+  expect(stack.state.document?.ops.at(-1)?.op).toBe('lower');
+  expect(Math.max(...stack.mesh.positions.filter((_, i) => i % 3 === 2))).toBeLessThan(0.026);
+  expect(stack.info.fixed).toEqual(fixed);
+  await click('pick');
+  await page.mouse.click(...to(62, 22));
+  await expect(page.locator('#layer')).toHaveText('Layer 1 / 4');
+  await click('merge');
+  await expect(page.locator('#layer')).toHaveText('Layers 1–2 / 4');
+  await expect(page.locator('#pin')).toBeDisabled();
+  await drag(to(62, 22), to(62, 35));
+  await step(16);
+  const grip = current().state.document?.ops.at(-1);
+  if (grip?.op !== 'pull') throw Error('Missing grip');
+  expect(grip.others).toHaveLength(1);
+  expect(grip.at).not.toEqual(grip.others?.[0]);
+  await click('split');
+  await expect(page.locator('#layer')).toHaveText('Layer 1 / 4');
+  await expect(page.locator('#pin')).toBeEnabled();
+  await drag(to(62, 35), to(62, 45));
+  await step(17);
+  expect(current().state.document?.ops.at(-1)).not.toHaveProperty('others');
+  await click('undo');
+  await expect(page.locator('#lock')).toBeHidden();
+  // Replay the same two tucks with two raised supports and a table clamp.
+  const pins = [
+    { op: 'anchor', at: [0.1, 0.17], panel: false },
+    { op: 'anchor', at: [0.03, 0.13], panel: false },
+  ];
+  await page.locator('#file').setInputFiles({
+    name: 'pins.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ ...tucks, ops: [...tucks.ops, ...pins], cursor: 16 })),
+  });
+  await step(16);
+  await expect(page.locator('#pinCount')).toContainText('2 raised');
+  await click('showPins');
+  await click('clearRaised');
+  await step(17);
+  expect(current().info.anchors).toEqual(stack.info.anchors);
+  await click('brush');
+  await page.mouse.click(...top);
+  await step(18);
+  expect(current().mesh.positions).toEqual(stack.mesh.positions);
+});
+
+test('fold a blank sheet into four layers using only mouse gestures', async ({ page }) => {
+  test.slow();
+  const { current, step, drag, to, xy, actual, click, blank } = await tuckSides(page);
   await drag(xy(actual(100, 200)), to(100, 2));
   await step(15);
   await click('press');

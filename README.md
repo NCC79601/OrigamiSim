@@ -47,8 +47,10 @@ open on demand so the sheet can use the full workspace.
 4. Choose **Pin**, then **Clamp panel** and click inside the bottom triangle.
    With **Pull**, draw the left and right ends of the horizontal
    crease inwards and slightly down, one at a time. Keep the bottom
-   triangle still. Bring the top edge down towards the bottom edge.
-5. Click **Flatten**. Choose **Release all** and try
+   triangle still. Draw each side well inside the base. Orbit if the
+   lifted triangle appears edge-on.
+5. With **Press**, click the upper triangle once. Or choose **Layer**,
+   select the flap and click **Press down**. Choose **Release all** and try
    **Relax paper**. Click **Layer** inside either half of the stack to
    inspect the four layers. If a corner is still outside, undo the last
    pull and tuck it farther in before flattening.
@@ -63,14 +65,19 @@ pins and clamps before using either action.
 
 - Choose **Pin** once, then click several points. Click a lock to
   remove it. The pin count opens a list, including hidden pins.
-  **Release all** clears the set in a single undoable edit.
+  **Release raised pins** frees supports above 5 mm while keeping the
+  ones on the table. **Release all** clears the set in one undoable edit.
 - **Pin → Clamp panel** holds a region bounded by scores or continuous
   pressed creases after unfolding. Amber shading shows the held area
   on visible layers. A half stroke alone leaves a single panel.
   Use point pins until a crease divides that panel.
 - **Layer** selects the front hit at the clicked spot. **Next** cycles
   through the stack. Turn the view to inspect a hidden flap before
-  pulling it. Clear the selection to resume ordinary picking.
+  pulling it. **Merge** adds a neighbouring layer to the grip. Drag in
+  the overlap or press the group down together. **Split** keeps the
+  original layer selected. Clear the selection to resume ordinary picking.
+- Clicking with **Press** on a free flap pushes it toward the table.
+  Dragging traces a crease. **Flatten** presses the entire sheet.
 - For an optional straight score, **Guide → Through points** extends a line through two
   points on a material panel. **Align edges** constructs a crease from two
   edges of that panel. Blue denotes a valley and red denotes a mountain,

@@ -50,12 +50,21 @@ function _private_patch(b, m)
     return m
 end
 
-function refined_pull_mesh(b, at)
-    v=bench_node(b.mesh, at)
-    m=_sample_pickup(b.mesh, at, v)
+function refined_pull_mesh(b, at, others = PointUV[])
+    points=PointUV[at]
+    append!(points, others)
+    m=b.mesh
+    for point in points
+        m=_sample_pickup(m, point, bench_node(m, point))
+    end
+    return _refine_grip(b, m, points)
+end
+
+function _refine_grip(b, m, points)
     cap = FREE_SPLITS-(length(m.rest_uv)-length(b.mesh.rest_uv))
     function weight(i, j, k, l)
-        r2 = sum(abs2, (m.rest_uv[i]+m.rest_uv[j])/2-at)
+        mid = (m.rest_uv[i]+m.rest_uv[j])/2
+        r2 = minimum(at->sum(abs2, mid-at), points)
         r2<0.04^2 || return 0.0
         x = m.positions
         angle = abs(dihedral_angle(x[i], x[j], x[k], x[l]))
