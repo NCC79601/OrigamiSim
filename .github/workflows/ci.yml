@@ -1,0 +1,77 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  merge_group:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Julia, web and browser checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: julia-actions/setup-julia@v3
+        with:
+          version: '1.13'
+      - uses: julia-actions/cache@v3
+        with:
+          delete-old-caches: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: make setup
+      - run: make check COVERAGE=true
+      - run: make docs
+      - name: Install Chromium and system libraries
+        working-directory: web
+        run: npx playwright install --with-deps chromium
+      - run: make test-e2e
+      - uses: julia-actions/julia-processcoverage@v1
+        with:
+          directories: src
+      - name: Normalize coverage paths to the repository root
+        run: |
+          sed 's|^SF:src/|SF:web/src/|' web/coverage/lcov.info > web-lcov.info
+          grep -q '^SF:.*\.jl$' lcov.info
+          grep -q '^SF:web/src/.*\.ts$' web-lcov.info
+      - uses: actions/upload-artifact@v7
+        with:
+          name: coverage
+          path: |
+            lcov.info
+            web-lcov.info
+          if-no-files-found: error
+
+  # Only the reporting job needs an OIDC token. Test failures block this job.
+  codecov:
+    name: Publish coverage
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: coverage
+      - uses: codecov/codecov-action@v5
+        with:
+          use_oidc: true
+          files: lcov.info,web-lcov.info
+          disable_search: true
+          fail_ci_if_error: false
