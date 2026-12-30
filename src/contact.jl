@@ -1,0 +1,221 @@
+"""Fixed connectivity for self-contact. Edge order is independent of face traversal."""
+struct ContactData
+    faces::Vector{NTuple{3, Int}}
+    edges::Vector{NTuple{2, Int}}
+end
+
+function ContactData(mesh::SheetMesh)
+    edges = NTuple{2, Int}[]
+    for (i, j, k) in mesh.triangles
+        push!(edges, minmax(i, j), minmax(j, k), minmax(k, i))
+    end
+    return ContactData(copy(mesh.triangles), unique!(sort!(edges)))
+end
+
+@inline function _segment_weight(r, u)
+    q = _dot3(u, u)
+    return q > 0 ? clamp(_dot3(r, u)/q, 0.0, 1.0) : 0.0
+end
+
+@inline function _nearer_pair(x, y)
+    return _dot3(x[1], x[1]) <= _dot3(y[1], y[1]) ? x : y
+end
+
+# The signed weights interpolate the first closest point minus the second.
+# Clamping to closed features also covers boundary edges and vertices.
+@inline function _closest_pair(::Val{:vf}, p, a, b, c)
+    u, v, r = b-a, c-a, p-a
+    n = _cross3(u, v)
+    q = _dot3(n, n)
+    if q > 0
+        s = _dot3(_cross3(r, v), n)/q
+        t = _dot3(_cross3(u, r), n)/q
+        if s >= 0 && t >= 0 && s+t <= 1
+            return (_dot3(r, n)/q)*n, (1.0, s+t-1, -s, -t)
+        end
+    end
+    s = _segment_weight(r, u)
+    t = _segment_weight(r, v)
+    h = _segment_weight(p-b, c-b)
+    ab = (r-s*u, (1.0, s-1, -s, 0.0))
+    ac = (r-t*v, (1.0, t-1, 0.0, -t))
+    bc = (p-b-h*(c-b), (1.0, 0.0, h-1, -h))
+    return _nearer_pair(_nearer_pair(ab, ac), bc)
+end
+
+@inline function _closest_pair(::Val{:ee}, a, b, c, d)
+    u, v, r = b-a, d-c, c-a
+    n = _cross3(u, v)
+    q = _dot3(n, n)
+    # Below sqrt(eps) in sine, cross-product roundoff can turn disjoint
+    # collinear segments into an apparent interior crossing. Fall back to
+    # endpoint witnesses. CCD still verifies all four support inequalities.
+    if q > eps(Float64)*_dot3(u, u)*_dot3(v, v)
+        s = _dot3(_cross3(r, v), n)/q
+        t = _dot3(_cross3(r, u), n)/q
+        if 0 <= s <= 1 && 0 <= t <= 1
+            return (-_dot3(r, n)/q)*n, (1-s, s, t-1, -t)
+        end
+    end
+    # Parallel edges and out-of-segment minima have an endpoint witness.
+    s = _segment_weight(-r, v)
+    t = _segment_weight(b-c, v)
+    h = _segment_weight(r, u)
+    j = _segment_weight(d-a, u)
+    acd = (-r-s*v, (1.0, 0.0, s-1, -s))
+    bcd = (b-c-t*v, (0.0, 1.0, t-1, -t))
+    cab = (h*u-r, (1-h, h, -1.0, 0.0))
+    dab = (a-d+j*u, (1-j, j, 0.0, -1.0))
+    return _nearer_pair(_nearer_pair(acd, bcd), _nearer_pair(cab, dab))
+end
+
+function _add_contact!(g, H, ids, r, w, d, gap, k)
+    # Distance has no unique gradient at zero. CCD keeps admissible paths separated.
+    d > 0 || return
+    n = r/d
+    force = (k*(d-gap))*n
+    @inbounds for i in 1:4
+        g[ids[i]] += w[i]*force
+    end
+    if H !== nothing
+        @inbounds for j in 1:4, b in 1:3
+
+            col = 3*ids[j]-3+b
+            f = k*w[j]*n[b]
+            for i in 1:4, a in 1:3
+
+                H[3 * ids[i] - 3 + a, col] += f*w[i]*n[a]
+            end
+        end
+    end
+    return
+end
+
+@inline function _pair_energy!(g, H, x, ids, kind, gap, k, state)
+    i, j, h, l = ids
+    @inbounds r, w = _closest_pair(kind, x[i], x[j], x[h], x[l])
+    d = sqrt(_dot3(r, r))
+    e, count, closest = state
+    if d < gap
+        _add_contact!(g, H, ids, r, w, d, gap, k)
+        e += 0.5*k*(gap-d)^2
+        count += 1
+    end
+    return e, count, min(closest, d)
+end
+
+"""
+Accumulate the gradient and optional xyz-interleaved Gauss-Newton matrix of
+the quadratic distance penalty. Return joules, active primitive pairs, and
+the nearest disjoint-feature distance in meters (Inf for no eligible pairs).
+At a tie, use the first minimizing witness in a fixed traversal.
+"""
+function contact!(gradient::Vector{Offset3}, H::Union{Nothing, Matrix{Float64}},
+        x::Vector{Offset3}, data::ContactData, gap::Float64, stiffness::Float64)
+    state = (0.0, 0, Inf)
+    @inbounds for (a, b, c) in data.faces
+        lo = min.(x[a], x[b], x[c])
+        hi = max.(x[a], x[b], x[c])
+        for i in eachindex(x)
+            p = x[i]
+            maximum(max.(lo-p, p-hi)) >= max(gap, state[3]) && continue
+            (i==a || i==b || i==c) && continue
+            state = _pair_energy!(
+                gradient, H, x, (i, a, b, c), Val(:vf), gap, stiffness, state)
+        end
+    end
+    @inbounds for i in eachindex(data.edges)
+        a, b = data.edges[i]
+        lo, hi = min.(x[a], x[b]), max.(x[a], x[b])
+        for j in 1:(i - 1)
+            c, d = data.edges[j]
+            lower = max.(lo-max.(x[c], x[d]), min.(x[c], x[d])-hi)
+            maximum(lower) >= max(gap, state[3]) && continue
+            (a==c || a==d || b==c || b==d) && continue
+            state = _pair_energy!(
+                gradient, H, x, (a, b, c, d), Val(:ee), gap, stiffness, state)
+        end
+    end
+    return state
+end
+
+# Every pair of points on the two simplices is a convex combination of
+# endpoint pairs. A fixed separating normal certifies a whole linear step
+# up to the first endpoint pair whose projected distance reaches the guard.
+@inline function _plane_time(r, dr, n, guard)
+    h = _dot3(r, n)-guard
+    h > 0 || return 0.0
+    approach = -_dot3(dr, n)
+    return approach > 0 ? h/approach : Inf
+end
+
+@inline function _safe_interval(::Val{:vf}, p, a, b, c, dp, da, db, dc, n, guard)
+    return min(_plane_time(p-a, dp-da, n, guard), _plane_time(p-b, dp-db, n, guard),
+        _plane_time(p-c, dp-dc, n, guard))
+end
+
+@inline function _safe_interval(::Val{:ee}, a, b, c, d, da, db, dc, dd, n, guard)
+    return min(_plane_time(a-c, da-dc, n, guard), _plane_time(a-d, da-dd, n, guard),
+        _plane_time(b-c, db-dc, n, guard), _plane_time(b-d, db-dd, n, guard))
+end
+
+const _CCD_EPS = 1.0e-13
+
+function _pair_limit(kind, x, dx, ids, cap, gap)
+    i, j, k, l = ids
+    @inbounds begin
+        a, b, c, d = x[i], x[j], x[k], x[l]
+        da, db, dc, dd = dx[i], dx[j], dx[k], dx[l]
+    end
+    t = 0.0
+    guard = _CCD_EPS
+    for iteration in 1:16
+        p, q, r, s = a+t*da, b+t*db, c+t*dc, d+t*dd
+        v, _ = _closest_pair(kind, p, q, r, s)
+        distance = sqrt(_dot3(v, v))
+        if iteration == 1
+            guard = max(_CCD_EPS, 0.05*min(gap, distance))
+        end
+        distance > guard || break
+        dt = _safe_interval(kind, p, q, r, s, da, db, dc, dd, v/distance, guard)
+        dt >= cap-t && return cap
+        dt > 1.0e-14 || break
+        t += dt
+    end
+    return t
+end
+
+"""
+Bound the fraction of a linear trial step from a separated configuration.
+Use swept boxes and conservative advancement for disjoint vertex-face and
+edge-edge pairs. The penalty gap is soft. Only crossing is forbidden.
+"""
+function contact_limit(x::Vector{Offset3}, dx::Vector{Offset3}, data::ContactData, gap::Float64)
+    cap = 1.0
+    @inbounds for (a, b, c) in data.faces
+        p, q, r = x[a]+dx[a], x[b]+dx[b], x[c]+dx[c]
+        lo = min.(x[a], x[b], x[c], p, q, r)
+        hi = max.(x[a], x[b], x[c], p, q, r)
+        for i in eachindex(x)
+            u, v = x[i], x[i]+dx[i]
+            maximum(max.(lo-max.(u, v), min.(u, v)-hi)) > _CCD_EPS && continue
+            (i==a || i==b || i==c) && continue
+            cap = _pair_limit(Val(:vf), x, dx, (i, a, b, c), cap, gap)
+        end
+    end
+    @inbounds for i in eachindex(data.edges)
+        a, b = data.edges[i]
+        p, q = x[a]+dx[a], x[b]+dx[b]
+        lo = min.(x[a], x[b], p, q)
+        hi = max.(x[a], x[b], p, q)
+        for j in 1:(i - 1)
+            c, d = data.edges[j]
+            r, s = x[c]+dx[c], x[d]+dx[d]
+            lower = max.(lo-max.(x[c], x[d], r, s), min.(x[c], x[d], r, s)-hi)
+            maximum(lower) > _CCD_EPS && continue
+            (a==c || a==d || b==c || b==d) && continue
+            cap = _pair_limit(Val(:ee), x, dx, (a, b, c, d), cap, gap)
+        end
+    end
+    return cap
+end

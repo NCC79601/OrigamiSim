@@ -7,6 +7,7 @@ export class Bending {
   private frame = 0;
   private at: UV | null = null;
   private delta: Delta = [0, 0, 0];
+  private physical = false;
   private samples = 0;
   private idle = 0;
   private waiting = false;
@@ -28,7 +29,8 @@ export class Bending {
   }
 
   /** Begin a fresh material pick. A click without displacement makes no change. */
-  start(at: UV) {
+  start(at: UV, physical = false) {
+    this.physical = physical;
     this.stop();
     this.at = at;
     this.samples = 0;
@@ -50,7 +52,7 @@ export class Bending {
       } else if (this.at && this.samples === 599) {
         this.onLimit();
         return;
-      } else if (this.at && this.idle < 20) {
+      } else if (this.at && this.idle < (this.physical ? 2 : 20)) {
         this.sample(false);
         this.idle++;
       } else return;
@@ -71,10 +73,11 @@ export class Bending {
   private sample(hold: boolean) {
     if (!this.at) return;
     this.client.send({
-      type: 'bend',
+      ...(this.physical
+        ? { type: 'pull' as const, finish: hold }
+        : { type: 'bend' as const, hold }),
       ...(this.samples === 0 ? { at: this.at } : {}),
       delta: this.delta,
-      hold,
     });
     this.samples++;
   }

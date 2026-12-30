@@ -13,7 +13,8 @@
     <div class="header-label">Fold studio</div>
     <div class="actions">
       <input id="file" type="file" hidden accept=".json,application/json">
-      <button type="button" id="make" aria-label="Fold by hand" title="Make a waterbomb from blank A4"><i data-lucide="origami"></i><span>Fold by hand</span></button>
+      <button type="button" id="free" title="Start a blank sheet with self-contact"><i data-lucide="hand"></i><span id="freeTitle">Free fold</span></button>
+      <button type="button" id="make" aria-label="Guided demo" title="Guided geometric waterbomb demo"><i data-lucide="origami"></i><span>Guided demo</span></button>
       <button type="button" id="open" title="Open an OrigamiSim JSON document"><i data-lucide="folder-open"></i>Open</button>
       <button type="button" id="save" class="primary" disabled><i data-lucide="download"></i>Save</button>
     </div>
@@ -42,7 +43,8 @@
         <strong>Controls</strong>
         <p>Drag the background to orbit. Shift-drag, right-drag or use Pan to move the view. Scroll to zoom. The cube selects a view. Switch between Parallel and Perspective beside it.</p>
         <p>Pin a spot with P or Pin, then drag another part of the sheet in Bend. Scroll while holding to lift or lower. Click a pin to remove it. Hold keeps a bend after you let go.</p>
-        <p>Fold by hand starts a blank A4 waterbomb. Connect the marked pairs in any order. Squeeze the sides inward or drag the top edge down to finish.</p>
+        <p>Free fold uses a flexible sheet with self-contact. Score valleys or mountains, clamp one panel, then pull another. Scroll during a pull to lift or lower it. Press layers compresses the current shape against the table.</p>
+        <p>Guided demo follows a symmetric geometric path. Join the marked pairs and use the arrow handles.</p>
         <p>Fold by pulling a flap or sliding its round handle vertically. Crease replaces the pattern outside the hand-fold steps.</p>
         <dl><dt>Bend / Fold / Crease</dt><dd>B / F / C</dd><dt>Show mesh</dt><dd>M</dd><dt>Reset view</dt><dd>R</dd><dt>Cancel gesture</dt><dd>Esc</dd><dt>Undo / Redo</dt><dd>⌘ Z / ⇧ ⌘ Z</dd></dl>
       </div>
@@ -52,6 +54,34 @@
         <div class="paper-icon"><i data-lucide="file"></i></div>
         <div><h2>A4 paper</h2><span>210 × 297 mm</span></div>
         <button type="button" id="clear" aria-label="Clear crease" title="Clear crease"><i data-lucide="eraser"></i></button>
+      </section>
+      <section id="bench" hidden>
+        <div class="row"><h2>Free fold</h2><span id="scoreCount"></span></div>
+        <div class="bench-row score-tools">
+          <button type="button" id="free-valley"><svg viewBox="0 0 20 12" aria-hidden="true"><path d="M1 2L10 10L19 2"/></svg>Valley</button>
+          <button type="button" id="free-mountain"><svg viewBox="0 0 20 12" aria-hidden="true"><path d="M1 10L10 2L19 10"/></svg>Mountain</button>
+        </div>
+        <div class="bench-row">
+          <button type="button" id="free-clamp" title="Fix an entire panel"><i data-lucide="scan"></i>Clamp</button>
+          <button type="button" id="free-point" title="Pin a vertex (P)"><i data-lucide="pin"></i>Pin</button>
+          <button type="button" id="free-pull" title="Pull the surface (B)"><i data-lucide="hand"></i>Pull</button>
+        </div>
+        <p id="guideText"></p>
+        <label class="lift-grip" title="Raise the pull target along the viewing ray to clear the table. Scroll while dragging for manual depth."><input type="checkbox" id="liftGrip" checked>Lift while pulling</label>
+        <div class="bench-row">
+          <button type="button" id="settlePaper" title="Relax the sheet with no hand or platen force">Relax</button>
+          <button type="button" id="applyPressure" class="primary" title="Compress against the table, then lift the press">Press layers</button>
+        </div>
+        <div class="row bench-meta"><span>Self-contact</span><output id="contactCount"></output></div>
+        <details id="benchRecipe">
+          <summary>Try a waterbomb</summary>
+          <ol>
+            <li>Draw a blue X across the upper square, from each top corner to the opposite edge.</li>
+            <li>Switch to Mountain. Draw a red line through the crossing, from left to right.</li>
+            <li>Clamp the lower panel. Pull one end of the red line inward and down, then the other.</li>
+            <li>Bring the top edge down past the centre. Press the layers.</li>
+          </ol>
+        </details>
       </section>
       <section id="guide" hidden>
         <div class="row"><h2>Waterbomb base</h2><span id="steps"></span></div>

@@ -43,7 +43,7 @@ function _cut_panels!(uv, panels, line)
     return next
 end
 
-function _pattern_coarse(lines, active)
+function _panel_mesh(lines)
     spec = paper_spec(:a4)
     w, h = spec.width, spec.height
     uv = PointUV[(0, 0), (w, 0), (w, h), (0, h)]
@@ -60,20 +60,26 @@ function _pattern_coarse(lines, active)
     hinges = _extract_hinge_edges(triangles)
     kinds = fill(FLAT, length(hinges))
     rest = zeros(length(hinges))
-    angle = active.angle
-    for (e, (i, j, _, _)) in pairs(hinges)
-        if iszero(_pattern_distance(active, uv[i])) &&
-           iszero(_pattern_distance(active, uv[j]))
-            rest[e] = angle
-            kinds[e] = angle < 0 ? MOUNTAIN : angle > 0 ? VALLEY : FLAT
-        end
-    end
     x = [SVector(u, v, 0.0) for (u, v) in uv]
     mesh = SheetMesh(uv, x, zero(x), triangles, hinges, rest, kinds, falses(length(uv)))
     # Near-coincident intersections create slivers that amplify roundoff
     # in the shell residual. Keep the same 0.1 mm scale as corner snapping.
     _min_altitude(mesh) >= 1e-4 - eps(h) ||
-        throw(ArgumentError("Intersections are too close. Relink the horizontal crease."))
+        throw(ArgumentError("Intersections are too close. Move the line farther from the crossing."))
+    return mesh
+end
+
+function _pattern_coarse(lines, active)
+    mesh = _panel_mesh(lines)
+    uv = mesh.rest_uv
+    angle = active.angle
+    for (e, (i, j, _, _)) in pairs(mesh.hinge_edges)
+        if iszero(_pattern_distance(active, uv[i])) &&
+           iszero(_pattern_distance(active, uv[j]))
+            mesh.rest_angles[e] = angle
+            mesh.crease_kinds[e] = angle < 0 ? MOUNTAIN : angle > 0 ? VALLEY : FLAT
+        end
+    end
     _rotate_panel!(mesh, active.a, active.b, angle)
     return mesh
 end

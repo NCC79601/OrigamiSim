@@ -17,9 +17,36 @@ Open [the studio](http://127.0.0.1:8765). The server binds to loopback.
 Stop it with Ctrl+C. For live frontend editing run `make serve` after a build
 and run `make dev` in a second terminal.
 
-## Fold a waterbomb by hand
+## Free fold with self-contact
 
-1. Choose **Fold by hand** to start on blank A4. Trace the two diagonals
+Choose **Free fold** or open [a blank workbench](http://127.0.0.1:8765/?free).
+For a waterbomb, keep **Lift while pulling** enabled and try these gestures
+from the home view. They are examples of input, with no pattern matching
+or prescribed vertex trajectory in this workspace.
+
+1. With **Valley**, draw a blue X across the upper square. Drag each top
+   corner to the opposite edge 87 mm above the bottom. Pick **Mountain**
+   and draw the red horizontal across the intersection.
+2. Choose **Clamp** and click inside the lower panel. This fixes the whole
+   region. **Pin** holds a single point instead. Click a gold marker to release it.
+3. Pull the left end of the red line toward the centre and a little down.
+   Let go. Repeat with the right end. Observe how the unheld wing responds.
+4. Drag the top edge down beyond the crossing. Use **Press layers** to
+   lower and release a flat platen. **Relax** runs more unloaded iterations.
+   Orbit to see the stacked layers. The contact readout counts active
+   geometric feature pairs, not layers.
+5. Undo, redo or save at any step. Use **New sheet** to try different cuts.
+   Make all scores before clamping or deforming. To change an earlier stroke,
+   undo to that step. The wheel changes depth during a pull, even when
+   automatic lifting is disabled.
+
+This mode uses a damped quasi-static discrete shell with self-contact.
+Intermediate pulls pause on release so the next hand can grab another point.
+See the [manual](docs/src/index.md) for the model, assumptions and tests.
+
+## Guided geometric demo
+
+1. Choose **Guided demo** to start on blank A4. Trace the two diagonals
    and the horizontal through their intersection. Either direction and any
    order work. The dashed line suggests one of the remaining strokes.
 2. To try a single line, choose **Pre-fold this line**, pull the flap and
@@ -77,7 +104,7 @@ range is −175° to +175°.
 
 ## Model and limits
 
-The studio supports one free straight crease, a linked A4 precrease
+The separate template controls support a single straight crease, a linked A4 precrease
 pattern and a simultaneous closure of the standard waterbomb geometry.
 The closure follows a symmetric zero-thickness folding path with 179°
 upper-panel rotation at full travel. Dynamic grabs are available before
@@ -94,8 +121,10 @@ solver frames. Very narrow panels still support Fold but can be too thin for
 the current dynamic mesh. This can happen when fixing C separates nearby
 crossings. Relink C to restore a shared crossing and resume bending.
 
-There is no self-contact, stacked-layer editing, plastic pressing or inverse
-design yet. The residual checks elastic balance only. See the
+The template and Bend controls do not enable self-contact. Free fold has
+frictionless soft contact, a flat table, layer pressing and simple score
+memory. It currently accepts up to six straight chords on the flat sheet
+and uses a coarse mesh. Inverse design remains future work. See the
 [mechanics notes](docs/src/index.md) and [WebSocket contract](protocol/spec.md).
 
 ## Development

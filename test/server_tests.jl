@@ -25,7 +25,7 @@
             @test HTTP.get("http://$addr/ws"; status_exception = false).status==426
             @test HTTP.post("http://$addr/"; status_exception = false).status==405
             WS.open("ws://$addr/ws") do ws
-                @test JSON.parse(WS.receive(ws))["version"]=="1.3.0"
+                @test JSON.parse(WS.receive(ws))["version"]=="1.4.0"
                 @test pair(ws, 0)[1]["crease"]===nothing
                 WS.send(ws,
                     """{"id":1,"type":"commit","op":{"op":"crease","a":[0,0.297],"b":[0.21,0.087],"angle":0.9}}""")

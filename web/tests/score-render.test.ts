@@ -1,0 +1,134 @@
+import * as THREE from 'three';
+import { expect, it } from 'vitest';
+import { HEIGHT, WIDTH } from '../src/geometry';
+import { Sheet } from '../src/paper';
+import type { Mesh, UV } from '../src/protocol';
+import type { Score } from '../src/scoring';
+
+const x = WIDTH / 2,
+  y = HEIGHT / 2;
+const horizontal: Score = { a: [0, y], b: [WIDTH, y], kind: 'valley' };
+const vertical: Score = { a: [x, HEIGHT], b: [x, 0], kind: 'mountain' };
+
+// CCW triangles surround the crossing. Each quadrant has two triangles on
+// the same plane, with a discontinuity across both scores.
+function fan(
+  ring: UV[] = [
+    [0, y],
+    [0, 0],
+    [x, 0],
+    [WIDTH, 0],
+    [WIDTH, y],
+    [WIDTH, HEIGHT],
+    [x, HEIGHT],
+    [0, HEIGHT],
+  ],
+): Mesh {
+  const points: UV[] = [[x, y], ...ring];
+  return {
+    id: 1,
+    uvs: new Float32Array(points.flat()),
+    positions: new Float32Array(
+      points.flatMap(([u, v]) => [u, v, 0.3 * Math.abs(u - x) - 0.2 * Math.abs(v - y)]),
+    ),
+    indices: new Uint32Array(ring.flatMap((_, i) => [0, i + 1, ((i + 1) % ring.length) + 1])),
+  };
+}
+
+function overlay(sheet: Sheet) {
+  const mesh = sheet.children[0];
+  if (!(mesh instanceof THREE.Mesh)) throw new Error('Expected a triangle overlay');
+  return mesh;
+}
+
+it('keeps normals smooth within panels and splits the four sectors of a crossing', () => {
+  const sheet = new Sheet();
+  const mesh = fan();
+  sheet.update(mesh, null, null, [horizontal, vertical]);
+  const index = sheet.geometry.getIndex();
+  if (!index) throw new Error('Missing sheet triangles');
+  const centers = Array.from({ length: 8 }, (_, i) => index.getX(i * 3));
+  expect(new Set(centers).size).toBe(4);
+  const normal = sheet.geometry.getAttribute('normal');
+  for (let i = 0; i < 8; i += 2) {
+    const v = index.getX(3 * i);
+    expect(v).toBe(index.getX(3 * i + 3));
+    const actual = new THREE.Vector3().fromBufferAttribute(normal, v);
+    const expected = new THREE.Vector3(
+      i === 0 || i === 6 ? 0.3 : -0.3,
+      i < 4 ? -0.2 : 0.2,
+      1,
+    ).normalize();
+    expect(actual.dot(expected)).toBeCloseTo(1, 6);
+  }
+  expect(mesh.indices).toEqual(fan().indices);
+  sheet.dispose();
+});
+
+it('colours each incident edge on the visible triangle with or without grid lines', () => {
+  const sheet = new Sheet();
+  const mesh = fan();
+  const scores = [{ ...horizontal }, vertical];
+  sheet.update(mesh, null, null, scores);
+  const layer = overlay(sheet);
+  expect(layer.visible).toBe(true);
+  expect(layer.material.depthTest).toBe(true);
+  expect(layer.material.depthWrite).toBe(false);
+  expect(layer.material.depthFunc).toBe(THREE.EqualDepth);
+  expect(layer.material.polygonOffset).toBe(false);
+  expect(layer.material.uniforms.showGrid.value).toBe(false);
+  const corners = layer.geometry.getAttribute('position');
+  const marks = layer.geometry.getAttribute('scoreEdges');
+  for (let i = 0; i < 3; i++) {
+    expect([marks.getX(i), marks.getY(i), marks.getZ(i)]).toEqual([0, 0, 1]);
+    expect([marks.getX(i + 3), marks.getY(i + 3), marks.getZ(i + 3)]).toEqual([0, -1, 0]);
+  }
+  const next = fan();
+  next.positions[2] = 0.025;
+  sheet.setWireframe(true);
+  sheet.update(next, null, null, structuredClone(scores));
+  expect(layer.geometry.getAttribute('position')).toBe(corners);
+  expect(layer.geometry.getAttribute('scoreEdges')).toBe(marks);
+  for (let i = 0; i < corners.count; i += 3) expect(corners.getZ(i)).toBeCloseTo(0.025);
+  sheet.setWireframe(false);
+  expect(layer.visible).toBe(true);
+  if (scores[0]) scores[0].kind = 'mountain';
+  sheet.update(next, null, null, scores);
+  expect(layer.geometry.getAttribute('scoreEdges').getZ(0)).toBe(-1);
+  sheet.update(next, null);
+  expect(layer.visible).toBe(false);
+  sheet.setWireframe(true);
+  expect(layer.geometry.getAttribute('scoreEdges').array.every((m: number) => m === 0)).toBe(true);
+  sheet.dispose();
+});
+
+it('does not extend a segment or split around its interior tip', () => {
+  const sheet = new Sheet();
+  sheet.update(fan(), null, null, [{ ...horizontal, a: [x, y] }]);
+  const index = sheet.geometry.getIndex();
+  if (!index) throw new Error('Missing sheet triangles');
+  const marks = overlay(sheet).geometry.getAttribute('scoreEdges');
+  for (let i = 0; i < 8; i++) {
+    expect(index.getX(3 * i)).toBe(0);
+    expect(marks.getZ(3 * i)).toBe(i === 4 ? 1 : 0);
+    expect(marks.getY(3 * i)).toBe(i === 3 ? 1 : 0);
+  }
+  sheet.dispose();
+});
+
+it('resolves twelve independent sectors at the intersection of six diagonal scores', () => {
+  const left: UV[] = Array.from({ length: 6 }, (_, i) => [0, (HEIGHT * (6 - i)) / 7]);
+  const right: UV[] = left.map(([, v]) => [WIDTH, HEIGHT - v]);
+  const mesh = fan([...left, ...right]);
+  const sheet = new Sheet();
+  sheet.update(
+    mesh,
+    null,
+    null,
+    left.map((a, i) => ({ a, b: right[i] ?? [0, 0], kind: i % 2 ? 'valley' : 'mountain' })),
+  );
+  const index = sheet.geometry.getIndex();
+  if (!index) throw new Error('Missing sheet triangles');
+  expect(new Set(Array.from({ length: 12 }, (_, i) => index.getX(3 * i))).size).toBe(12);
+  sheet.dispose();
+});

@@ -1,3 +1,5 @@
+import type { Score } from './scoring';
+
 /** Material point in metres from the front face's lower left corner. */
 export type UV = [number, number];
 /** Directed crease with a signed rest angle in radians and a moving side. */
@@ -31,8 +33,24 @@ export interface Layout extends Waterbomb {
   mask?: number;
   closure?: number;
 }
+/** A point or a whole material cell fixed to its current position. */
+export interface Anchor {
+  at: UV;
+  panel: boolean;
+}
+/** Derived information for free folding on a table. */
+export interface Bench {
+  scores: Score[];
+  anchors: Anchor[];
+  moved: boolean;
+  contacts: number;
+}
 /** One atomic user edit. */
 export type Op =
+  | { op: 'bench' | 'press' | 'settle' }
+  | ({ op: 'score' } & Score)
+  | ({ op: 'anchor' } & Anchor)
+  | { op: 'pull'; at: UV; path: Delta[] }
   | Waterbomb
   | { op: 'pins'; points: UV[] }
   | { op: 'trace'; a: UV; b: UV }
@@ -52,6 +70,7 @@ export interface FoldDocument {
 }
 /** A request before its monotonically increasing transport id is assigned. */
 export type Command =
+  | { type: 'pull'; at?: UV; delta: Delta; finish: boolean }
   | { type: 'layout'; op: Waterbomb }
   | { type: 'collapse'; progress: number }
   | { type: 'bend'; at?: UV; delta: Delta; hold?: boolean }
@@ -62,6 +81,7 @@ export type Command =
   | { type: 'load'; document: FoldDocument };
 /** Metadata paired with one binary frame of the same request id. */
 export interface FrameState {
+  bench?: Bench | null;
   type: 'state';
   id: number;
   preview: boolean;
@@ -74,7 +94,7 @@ export interface FrameState {
   document?: FoldDocument;
 }
 /** Current application protocol. Handshake mismatches require a refresh. */
-export const VERSION = '1.3.0';
+export const VERSION = '1.4.0';
 /** Parse a full little-endian mesh, validating sizes before creating views. */
 export function decodeMesh(buffer: ArrayBuffer): Mesh {
   if (buffer.byteLength < 16) throw new Error('Truncated header');

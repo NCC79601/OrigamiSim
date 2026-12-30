@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import type { PaperCamera } from './camera';
-import { nearestVertex } from './geometry';
+import { HEIGHT, nearestVertex, WIDTH } from './geometry';
 import { STROKES, screenAxis } from './handfold';
 import { markerMaterial, type Sheet } from './paper';
-import type { Mesh, UV } from './protocol';
+import type { Anchor, Mesh, UV } from './protocol';
+import type { Score } from './scoring';
 
 function segment(color: number, dashed: boolean) {
   const material = dashed
@@ -44,7 +45,17 @@ export class PaperHandles {
   private target = new THREE.Sprite(markerMaterial(false, '#0e9775'));
   private guide = segment(0x537bdc, true);
   private force = segment(0x0b9173, false);
-  private sprites = [...this.pins, ...this.ends, ...this.wings.map((w) => w.sprite), this.target];
+  private grabs = Array.from({ length: 16 }, () => ({
+    sprite: new THREE.Sprite(markerMaterial(false, '#137968')),
+    at: [0, 0] as UV,
+  }));
+  private sprites = [
+    ...this.pins,
+    ...this.grabs.map((g) => g.sprite),
+    ...this.ends,
+    ...this.wings.map((w) => w.sprite),
+    this.target,
+  ];
   constructor(
     scene: THREE.Scene,
     private readonly camera: PaperCamera,
@@ -97,6 +108,54 @@ export class PaperHandles {
     return this.pins.findIndex(
       (s) => s.visible && ray.distanceToPoint(s.position) < 13 / this.camera.scaleAt(s.position),
     );
+  }
+  /** Snap pointer presses near visible edge landmarks to the same material
+   * node on every mesh update. A grab still acts on a single node. */
+  boundaryGrips(mesh: Mesh, scores: readonly Score[], fixed: readonly Anchor[]) {
+    const anchors: UV[] = [
+      ...scores.flatMap((s) => [s.a, s.b]),
+      [WIDTH / 2, HEIGHT],
+      [WIDTH / 2, 0],
+      [0, HEIGHT / 2],
+      [WIDTH, HEIGHT / 2],
+    ];
+    const used = new Set<number>();
+    anchors.forEach((at, i) => {
+      const g = this.grabs[i],
+        v = nearestVertex(mesh.uvs, at);
+      if (!g || used.has(v)) return;
+      const uv: UV = [mesh.uvs[2 * v] ?? 0, mesh.uvs[2 * v + 1] ?? 0];
+      const side = (p: UV, s: Score) =>
+        (p[0] - s.a[0]) * (s.b[1] - s.a[1]) - (p[1] - s.a[1]) * (s.b[0] - s.a[0]);
+      if (
+        fixed.some((a) =>
+          a.panel
+            ? scores.every((s) => side(uv, s) * side(a.at, s) >= -1e-9)
+            : nearestVertex(mesh.uvs, a.at) === v,
+        )
+      )
+        return;
+      used.add(v);
+      const p = this.point(mesh, at);
+      if (!this.camera.sees(p, this.sheet)) return;
+      g.at = at;
+      this.show(g.sprite, p, 12);
+    });
+  }
+  /** Resolve an edge pick in the active lens. Occluded handles are hidden. */
+  gripAt(ray: THREE.Ray) {
+    let hit: UV | null = null,
+      best = 12;
+    for (const g of this.grabs) {
+      if (!g.sprite.visible) continue;
+      const p = g.sprite.position,
+        d = ray.distanceToPoint(p) * this.camera.scaleAt(p);
+      if (d < best) {
+        best = d;
+        hit = g.at;
+      }
+    }
+    return hit;
   }
   /** Show the outer wing tips and midpoint of the top edge on the deformed mesh. */
   tuck(mesh: Mesh, width: number, height: number) {

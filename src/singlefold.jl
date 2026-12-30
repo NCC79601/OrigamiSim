@@ -34,12 +34,17 @@ function _panel_triangles(uv, panel)
     return argmax(f -> minimum(t -> _triangle_quality(uv, t), f), fan.(eachindex(panel)))
 end
 
-function _chord_mesh(a, b, angle, w, h)
+function _check_chord(a, b, w, h)
     _boundary_distance(a, w, h)
     _boundary_distance(b, w, h)
     if (a[1] == b[1] && a[1] in (0.0, w)) || (a[2] == b[2] && a[2] in (0.0, h))
         throw(ArgumentError("the crease must divide the sheet into two panels"))
     end
+    return nothing
+end
+
+function _chord_mesh(a, b, angle, w, h)
+    _check_chord(a, b, w, h)
     uv = [SVector(0.0, 0.0), SVector(w, 0.0), SVector(w, h), SVector(0.0, h)]
     a in uv || push!(uv, a)
     b in uv || push!(uv, b)

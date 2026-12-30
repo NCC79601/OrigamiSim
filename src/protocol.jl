@@ -1,4 +1,4 @@
-const PROTOCOL_VERSION = "1.3.0"
+const PROTOCOL_VERSION = "1.4.0"
 const MAGIC = UInt32(0x314d534f)
 const MAX_MESSAGE_BYTES = 2^21
 
@@ -42,7 +42,7 @@ function render_pair(
              (; a = Tuple(line.a), b = Tuple(line.b),
         angle = line.angle, side = moving_side(line.a, line.b))
     state = (; type = "state", id, preview, crease, pins = map(Tuple, pinned_points(h)),
-        waterbomb = layout_state(c), bendIssue = bend_issue(c, mesh), residual, solveMs)
+        bench = bench_info(c), waterbomb = layout_state(c), bendIssue = bend_issue(c, mesh), residual, solveMs)
     event = preview ? state : merge(state, (; document = document(h)))
     text = JSON.json(event)
     ncodeunits(text) <= 2_000_000 || throw(ArgumentError("Document too large"))
@@ -54,6 +54,9 @@ function snapshot(h::History, c::Pattern, preview::Bool, id::UInt32)
     if !preview && held(h)
         draft = replay_bend(c, h.ops[h.cursor]::Bend, pinned_points(h))
         return render_pair(h, c, false, id, draft.state.mesh, draft.residual, start)
+    end
+    if c isa BenchState
+        return render_pair(h, c, preview, id, c.mesh, c.residual, start)
     end
     mesh = flex_sheet(c)
     residual = max_residual_norm(mesh.positions, build_physics_data(mesh, BEND_MATERIAL))

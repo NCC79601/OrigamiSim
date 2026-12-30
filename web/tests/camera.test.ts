@@ -16,6 +16,24 @@ function camera() {
   return c;
 }
 
+it('lifts a free grip along the viewing ray without reversing the screen drag', () => {
+  const cam = camera();
+  const p = new Vector3(0.018, 0.187, 0);
+  for (const perspective of [true, false]) {
+    cam.setPerspective(perspective);
+    const lift = new Vector3(...cam.pullDelta(63, -43, p, 0, true));
+    const manual = new Vector3(...cam.pullDelta(63, -43, p, 0, false));
+    expect(lift.z).toBeGreaterThan(0.01);
+    expect(manual.z).toBeLessThan(0);
+    for (const offset of [lift, manual]) {
+      const screen = p.clone().add(offset).project(cam.active).sub(p.clone().project(cam.active));
+      expect(screen.x * 500).toBeCloseTo(63, 7);
+      expect(screen.y * 400).toBeCloseTo(-43, 7);
+    }
+    expect(new Vector3(...cam.pullDelta(5000, -5000, p, 0.2, true)).length()).toBeCloseTo(0.4);
+  }
+});
+
 it('preserves the home projection, zoom limits and reset after full rotations', () => {
   const c = camera();
   const center = new Vector3(0.105, 0.1485, 0);

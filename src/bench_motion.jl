@@ -1,0 +1,77 @@
+# Update the crease memory only where the material was actually folded
+# in the scored direction. The two halves of a score can yield independently.
+function imprint!(m, p)
+    x=m.positions
+    @inbounds for (e, (i, j, k, l)) in pairs(m.hinge_edges)
+        m.crease_kinds[e]==FLAT && continue
+        s=m.crease_kinds[e]==VALLEY ? 1.0 : -1.0
+        θ=dihedral_angle(x[i], x[j], x[k], x[l])
+        if s*θ>s*p.rest_angles[e]
+            p.rest_angles[e]=θ
+            m.rest_angles[e]=θ
+        end
+    end
+end
+
+struct PullDraft
+    mesh::SheetMesh
+    work::ShellWork
+    op::Pull
+    vertex::Int
+    origin::Offset3
+end
+
+function begin_pull(b, at)
+    m=deepcopy(b.mesh)
+    v=bench_node(m, at)
+    m.pinned[v] &&
+        throw(ArgumentError("That point is fixed. Pull a free part of the paper."))
+    return PullDraft(m, ShellWork(m), Pull(at, Offset3[]), v, m.positions[v])
+end
+
+function pull_sample!(d, delta)
+    length(d.op.path)<MAX_SAMPLES ||
+        throw(ArgumentError("End this pull and start another."))
+    prev=isempty(d.op.path) ? zero(Offset3) : last(d.op.path)
+    change=delta-prev
+    n=clamp(ceil(Int, sqrt(sum(abs2, change))/0.008), 1, 24)
+    for j in 1:n
+        grip=GrabState(true, d.vertex, d.origin+prev+(j/n)*change, 6.0)
+        minimize!(d.mesh.positions, d.work, grip, 6)
+        imprint!(d.mesh, d.work.p)
+    end
+    push!(d.op.path, delta)
+    return nothing
+end
+
+bench_result(b, m, w) = measure_sheet(b.scores, b.anchors, m, true, w)
+function measure_sheet(scores, anchors, m, moved, w)
+    _, count, _=shell_terms!(w.gradient, nothing, m.positions, w, GrabState(), Inf)
+    r=sqrt(maximum(_normsq, w.gradient))
+    isfinite(r) || throw(ArgumentError("Unstable sheet"))
+    return BenchState(scores, anchors, m, moved, count, r)
+end
+
+function replay_pull(b, op)
+    d=begin_pull(b, op.at)
+    for delta in op.path
+        pull_sample!(d, delta)
+    end
+    return bench_result(b, d.mesh, d.work)
+end
+
+function compress(b, press)
+    m=deepcopy(b.mesh)
+    w=ShellWork(m)
+    if press
+        height=maximum(x->x[3], m.positions)
+        top=0.003
+        for i in 1:24
+            ceiling=max(top, height+(top-height)*i/24)
+            minimize!(m.positions, w, GrabState(), 5; ceiling)
+            imprint!(m, w.p)
+        end
+    end
+    minimize!(m.positions, w, GrabState(), press ? 40 : 20)
+    return bench_result(b, m, w)
+end

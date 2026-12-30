@@ -38,6 +38,25 @@ function fixture() {
 }
 afterEach(() => vi.unstubAllGlobals());
 
+it('records free pulls as one ordered edit without an automatic reset', () => {
+  const { controls, sent, tick, reply } = fixture();
+  controls.start([0.04, 0.06], true);
+  controls.move([0, 0.09, 0.025]);
+  tick();
+  controls.move([0.01, 0.1, 0.032]);
+  controls.end(true);
+  reply();
+  tick();
+  expect(sent).toEqual([
+    { type: 'pull', at: [0.04, 0.06], delta: [0, 0.09, 0.025], finish: false },
+    { type: 'pull', delta: [0.01, 0.1, 0.032], finish: true },
+  ]);
+  controls.start([0.05, 0.1]);
+  controls.move([0, 0.01, 0]);
+  tick();
+  expect(sent.at(-1)?.type).toBe('bend');
+});
+
 it('coalesces movement and sends the final displacement even while waiting', () => {
   const { controls, sent, tick, reply } = fixture();
   controls.start([0.1, 0.2]);

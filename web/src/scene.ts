@@ -17,6 +17,7 @@ import { ViewNavigation } from './navigation';
 import { markerMaterial, Sheet } from './paper';
 import { endpointHeight, placeGrip, projectedEdge } from './patternGeometry';
 import type { Crease, Layout, Mesh, UV } from './protocol';
+import { type Score, scoreAnchors, snappedStroke } from './scoring';
 
 /** Gesture callbacks with material coordinates and world displacements in metres. */
 export interface SceneCallbacks {
@@ -90,6 +91,9 @@ export class PaperScene {
   private readonly depth = new PaperDepth(this.sheet);
   private readonly handles = new PaperHandles(this.world, this.camera, this.sheet);
   private readonly navigation: ViewNavigation;
+  private lift = true;
+  private anchors: import('./protocol').Anchor[] = [];
+  private scores: Score[] | null = null;
   private pins: UV[] = [];
   private pinMode = false;
   private guideMask: number | null = null;
@@ -105,7 +109,7 @@ export class PaperScene {
   private readonly endpointGrip = new THREE.Sprite(markerMaterial('endpoint'));
   private readonly link = new THREE.Sprite(markerMaterial(false, '#e13d49'));
   private readonly dots = Array.from(
-    { length: MARKS.length + 2 },
+    { length: Math.max(18, MARKS.length + 2) },
     () => new THREE.Sprite(this.dotMaterial),
   );
   private readonly observer = new ResizeObserver(() => this.resize());
@@ -168,8 +172,20 @@ export class PaperScene {
     this.layout = layout;
     this.crease = crease;
     this.mesh = mesh;
-    this.sheet.update(mesh, crease, layout);
+    this.sheet.update(mesh, crease, layout, this.scores ?? []);
     this.pendingId = mesh.id;
+    this.invalidate();
+  }
+
+  /** Set physical score lines independently of the optional template overlay. */
+  public freeFold(
+    scores: Score[] | null,
+    anchors: import('./protocol').Anchor[] = [],
+    lift = true,
+  ) {
+    this.lift = lift;
+    this.anchors = anchors;
+    this.scores = scores;
     this.invalidate();
   }
 
@@ -300,19 +316,22 @@ export class PaperScene {
     for (const dot of this.dots) dot.visible = false;
     this.handles.clear();
     if (this.drawing) {
-      MARKS.forEach((p, i) => {
+      const marks = this.scores ? scoreAnchors(this.scores) : MARKS;
+      marks.forEach((p, i) => {
         this.mark(i, new THREE.Vector3(...p, 0), 8);
       });
       if (this.guideMask !== null) this.handles.suggest(this.guideMask);
       if (!draft) return;
-      const a = draft.a;
-      this.mark(MARKS.length, new THREE.Vector3(...a, 0), 12);
-      if (!b) return;
-      this.mark(MARKS.length + 1, new THREE.Vector3(...b, 0), 12);
-      if (!crossesSheet(a, b)) return;
-      const segment = new THREE.Vector3(b[0] - a[0], b[1] - a[1], 0);
+      const pair = this.scores && b ? snappedStroke(draft.a, b, this.scores, this.tolerance) : null;
+      const a = pair?.[0] ?? draft.a;
+      this.mark(marks.length, new THREE.Vector3(...a, 0), 12);
+      const end = pair?.[1] ?? b;
+      if (!end) return;
+      this.mark(marks.length + 1, new THREE.Vector3(...end, 0), 12);
+      if (!this.scores && !crossesSheet(a, end)) return;
+      const segment = new THREE.Vector3(end[0] - a[0], end[1] - a[1], 0);
       this.line.visible = true;
-      this.line.position.set((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, 0);
+      this.line.position.set((a[0] + end[0]) / 2, (a[1] + end[1]) / 2, 0);
       this.line.scale.set(1 / this.scale, segment.length(), 1 / this.scale);
       this.line.quaternion.setFromUnitVectors(axisY, segment.normalize());
       return;
@@ -322,6 +341,9 @@ export class PaperScene {
       return;
     }
     if (this.bending || this.held) {
+      if (this.scores && this.mesh && !this.pinMode && !this.gesture) {
+        this.handles.boundaryGrips(this.mesh, this.scores, this.anchors);
+      }
       const at = this.gesture?.type === 'bend' ? this.gesture.at : this.held ? this.lastPick : null;
       if (this.mesh)
         this.handles.supports(
@@ -383,9 +405,30 @@ export class PaperScene {
     return this.raycaster.ray;
   }
 
+  private get tolerance() {
+    return Math.min(0.01, 18 / this.scale);
+  }
   private boundary(e: PointerEvent, starting = false): UV | null {
     const hit = this.ray(e).intersectPlane(plane, new THREE.Vector3());
     if (!hit || Math.abs(this.raycaster.ray.direction.z) < 0.05) return null;
+    if (this.scores) {
+      const d = Math.min(
+        Math.abs(hit.x),
+        Math.abs(hit.y),
+        Math.abs(hit.x - WIDTH),
+        Math.abs(hit.y - HEIGHT),
+      );
+      if (
+        starting &&
+        (d > this.tolerance ||
+          hit.x < -this.tolerance ||
+          hit.x > WIDTH + this.tolerance ||
+          hit.y < -this.tolerance ||
+          hit.y > HEIGHT + this.tolerance)
+      )
+        return null;
+      return [hit.x, hit.y];
+    }
     const point = snapBoundary([hit.x, hit.y], Math.min(0.01, 13 / this.scale));
     if (starting && Math.hypot(hit.x - point[0], hit.y - point[1]) * this.scale > 28) return null;
     return point;
@@ -438,7 +481,10 @@ export class PaperScene {
     const id = e.pointerId;
     const pan = e.button !== 0 || e.shiftKey || this.navigation.panning;
     const a = !this.held && this.drawing ? this.boundary(e, true) : null;
-    const at = !this.held && this.bending && this.canBend && !this.drawing ? this.pick(e) : null;
+    const grip =
+      this.scores && !this.pinMode && !this.drawing ? this.handles.gripAt(this.ray(e)) : null;
+    const at =
+      !this.held && this.bending && this.canBend && !this.drawing ? (grip ?? this.pick(e)) : null;
     const axis = this.layoutAxis(e);
     const panel = this.tucking ? this.pick(e) : null;
     const tuck = this.tucking
@@ -537,7 +583,11 @@ export class PaperScene {
       g.active = true;
       this.callbacks.bendStart(g.at);
     }
-    const delta = new THREE.Vector3(...this.camera.bendDelta(x, y, g.origin, g.depth));
+    const delta = new THREE.Vector3(
+      ...(this.scores
+        ? this.camera.pullDelta(x, y, g.origin, g.depth, this.lift)
+        : this.camera.bendDelta(x, y, g.origin, g.depth)),
+    );
     g.target = g.origin.clone().add(delta);
     this.invalidate();
     this.callbacks.bendMove(delta.toArray());
@@ -620,6 +670,12 @@ export class PaperScene {
       else if (g.last !== g.start) this.callbacks.cancel();
     } else if (g.type === 'draw') {
       const b = this.boundary(e);
+      if (this.scores) {
+        const pair = b && snappedStroke(g.a, b, this.scores, this.tolerance);
+        if (pair) this.callbacks.draw(...pair);
+        else this.callbacks.hint('Join two different edges with a new crease.');
+        return;
+      }
       if (b && crossesSheet(g.a, b)) this.callbacks.draw(g.a, b);
       else this.callbacks.hint('Draw between two different edges of the sheet.');
     }
@@ -664,7 +720,8 @@ export class PaperScene {
     const delta = e.deltaY * (e.deltaMode === 0 ? 1 : 16);
     if (this.gesture?.type === 'bend') {
       const g = this.gesture;
-      g.depth = THREE.MathUtils.clamp(g.depth - delta * 0.00018, -0.06, 0.06);
+      const limit = this.scores ? 0.25 : 0.06;
+      g.depth = THREE.MathUtils.clamp(g.depth - delta * 0.00018, -limit, limit);
       this.bend(g, e, false);
       return;
     }
