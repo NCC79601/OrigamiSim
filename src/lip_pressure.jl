@@ -16,6 +16,7 @@ function _held_result(b, m, hand, motion)
 end
 
 function move_lips(b, op, motion)
+    isempty(b.grips) || throw(ArgumentError("Release the hands first."))
     isnothing(b.held) || throw(ArgumentError("Release the previous grip first."))
     hand=b.hand
     m=deepcopy(isnothing(b.sampling) ? b.mesh : b.sampling.mesh)

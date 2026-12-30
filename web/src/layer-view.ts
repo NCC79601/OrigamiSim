@@ -150,6 +150,66 @@ class PanelWash {
   }
 }
 
+// One depth-equal draw per connected stack keeps hidden faces hidden.
+// Use the paper's vertex shader so both passes round clip positions identically.
+class StackTint {
+  readonly mesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+  private pick: LayerPick | null = null;
+  private group: ReadonlyMap<number, UV> | null = null;
+  constructor(index: number) {
+    // Golden-angle hue spacing keeps adjacent groups distinguishable.
+    const color = new THREE.Color().setHSL(
+      (0.435 + index * 0.382) % 1,
+      0.38,
+      0.51,
+      THREE.SRGBColorSpace,
+    );
+    this.mesh = new THREE.Mesh(
+      new THREE.BufferGeometry(),
+      new THREE.ShaderMaterial({
+        vertexShader,
+        uniforms: { tint: { value: color.convertLinearToSRGB() } },
+        fragmentShader: 'uniform vec3 tint; void main(){gl_FragColor=vec4(tint,.32);}',
+        side: THREE.DoubleSide,
+        depthFunc: THREE.EqualDepth,
+        depthWrite: false,
+        transparent: true,
+        forceSinglePass: true,
+      }),
+    );
+    this.mesh.name = 'Merged stack';
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = -1;
+  }
+  show(pick: LayerPick, group: ReadonlyMap<number, UV>) {
+    const mesh = this.mesh;
+    mesh.visible = true;
+    if (pick === this.pick && group === this.group) return;
+    this.pick = pick;
+    this.group = group;
+    const faces = Array.from(group.keys(), (i) => pick.faces(i));
+    const size = faces.reduce((n, x) => n + x.length, 0);
+    let pos = mesh.geometry.getAttribute('position');
+    if (!pos || pos.array.length !== size) {
+      mesh.geometry.dispose();
+      mesh.geometry = new THREE.BufferGeometry();
+      pos = new THREE.BufferAttribute(new Float32Array(size), 3).setUsage(THREE.DynamicDrawUsage);
+      mesh.geometry.setAttribute('position', pos);
+    }
+    let offset = 0;
+    for (const face of faces) {
+      pos.array.set(face, offset);
+      offset += face.length;
+    }
+    pos.needsUpdate = true;
+  }
+  dispose() {
+    this.mesh.removeFromParent();
+    this.mesh.geometry.dispose();
+    this.mesh.material.dispose();
+  }
+}
+
 /** Material selection overlay. Only the explicit construction guides can
  * show through an occluder. The hidden perimeter is drawn dashed. */
 export class LayerView {
@@ -163,6 +223,7 @@ export class LayerView {
   private readonly dots: THREE.Sprite[] = [];
   private count = 0;
   private readonly washes: PanelWash[] = [];
+  private readonly tints: StackTint[] = [];
   private used = 0;
 
   /** Attach construction guides and lazy, reusable layer overlays. */
@@ -171,9 +232,16 @@ export class LayerView {
     this.clear();
   }
 
-  /** Clear transient cues before the next redraw. */
-  clear() {
+  /** Clear transient cues and release any stacks no longer in the document. */
+  clear(stacks = 0) {
+    while (this.tints.length > stacks) {
+      const entry = this.tints.pop();
+      if (!entry) break;
+      entry.mesh.visible = false;
+      entry.dispose();
+    }
     this.used = this.count = 0;
+    for (const entry of this.tints) entry.mesh.visible = false;
     for (const layer of this.washes) layer.clear();
     for (const object of [...this.dots, ...this.lines]) object.visible = false;
   }
@@ -190,11 +258,15 @@ export class LayerView {
     layer.panel(pick, i, poly, focus, radius);
   }
 
-  /** Two differently sized dots form a ring at coincident projections
-   * and separate as the camera moves to show both material locations. */
-  pair(a: THREE.Vector3 | undefined, b: THREE.Vector3 | undefined, size: number) {
-    this.marker(a, size, this.material);
-    this.marker(b, 0.67 * size, this.partner);
+  /** Shade every visible member of a merged stack with the same tint. */
+  tint(pick: LayerPick, group: ReadonlyMap<number, UV>, index: number) {
+    let entry = this.tints[index];
+    if (!entry) {
+      entry = new StackTint(index);
+      this.world.add(entry.mesh);
+      this.tints[index] = entry;
+    }
+    entry.show(pick, group);
   }
 
   /** A guide, focused material point or an earlier member of the selection. */
@@ -230,6 +302,7 @@ export class LayerView {
   dispose() {
     this.world.remove(...this.lines, ...this.dots);
     for (const layer of this.washes) layer.dispose();
+    for (const entry of this.tints) entry.dispose();
     for (const m of [this.material, this.active, this.partner]) {
       m.map?.dispose();
       m.dispose();

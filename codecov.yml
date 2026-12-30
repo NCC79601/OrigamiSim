@@ -1,0 +1,2 @@
+# Keep coverage reports in Checks without posting PR comments.
+comment: false

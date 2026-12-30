@@ -30,8 +30,9 @@ function _pressure_metric(b, m, points)
     return metric
 end
 
-function _pressure_shape(uv, i, j, k, l)
-    nodes=(uv[i], uv[j], uv[k], uv[l], (uv[i]+uv[j])/2)
+function _pressure_shape(uv, i, j, k, l, fraction = 0.5)
+    nodes=(uv[i], uv[j], uv[k], uv[l],
+        fraction==0.5 ? (uv[i]+uv[j])/2 : uv[i]+fraction*(uv[j]-uv[i]))
     for (a, b, c) in ((1, 5, 3), (5, 2, 3), (2, 5, 4), (5, 1, 4))
         sine, h=_face_shape(nodes, a, b, c)
         sine>=sind(10.0) && h>=ADAPT_ALTITUDE || return false
@@ -41,13 +42,15 @@ end
 
 # Pressure passes only touch original edges whose two faces have not
 # already been subdivided. Each added midpoint has a unique inverse.
-function _pressure_parents(original)
+function _pressure_parents(original; quality = false)
     uv=original.rest_uv
-    return Dict(uv[i]+0.5*(uv[j]-uv[i])=>(i, j) for (i, j, _, _) in original.hinge_edges)
+    return Dict(uv[i]+_split_fraction(i, j, quality)*(uv[j]-uv[i])=>(i, j)
+    for (i, j, _, _) in original.hinge_edges)
 end
 
 function pressure_pass(
-        b, m, points::Vector{PointUV}; motion = nothing, dense = false)::SheetMesh
+        b, m, points::Vector{PointUV}; motion = nothing,
+        dense = false, quality = false)::SheetMesh
     isnothing(b.held) || return m
     metric=_pressure_metric(b, m, points)
     n=length(b.mesh.positions)
@@ -59,23 +62,27 @@ function pressure_pass(
     end
     function weight(i, j, k, l)
         w=get(metric, (i, j), 0.0)
-        w>0 && _pressure_shape(m.rest_uv, i, j, k, l) ? w : 0.0
+        w>0 && _pressure_shape(m.rest_uv, i, j, k, l, _split_fraction(i, j, quality)) ? w :
+        0.0
     end
     # Subdivide in bounded batches. A second pass can use the curvature
     # measured under load, without spending the full budget at pickup.
-    out=dense ? _split_long_hinges(m, weight, 0.012, 16; limit = DENSE_LIMIT) :
+    out=quality ? _split_long_hinges(m, weight, 0.010, 18; quality, limit = DENSE_LIMIT) :
+        dense ? _split_long_hinges(m, weight, 0.012, 16; limit = DENSE_LIMIT) :
         _split_long_hinges(m, weight, 0.018, 6)
     out===m && return m
     apply_anchors!(out, b.anchors)
     out.pinned[eachindex(m.pinned)].=m.pinned
     if !isnothing(motion)
-        parents=_pressure_parents(b.mesh)
+        parents=_pressure_parents(b.mesh; quality)
         for (step, frame) in pairs(motion.frames)
             resize!(frame, length(out.positions))
             step>motion.used && continue
             for v in (length(m.positions) + 1):length(out.positions)
                 i, j=parents[out.rest_uv[v]]
-                frame[v]=(frame[i]+frame[j])/2
+                frame[v]=quality ?
+                         frame[i]+_split_fraction(i, j, true)*(frame[j]-frame[i]) :
+                         (frame[i]+frame[j])/2
             end
         end
     end
@@ -83,16 +90,17 @@ function pressure_pass(
 end
 
 """Create a private mesh before a free press. Empty points load the whole sheet."""
-function adaptive_pressure(b, points::Vector{PointUV}; dense = false, motion = nothing)::SheetMesh
-    m=pressure_pass(b, b.mesh, points; dense, motion)
+function adaptive_pressure(b, points::Vector{PointUV}; dense = false,
+        motion = nothing, quality = false)::SheetMesh
+    m=pressure_pass(b, b.mesh, points; dense, motion, quality)
     return m===b.mesh ? deepcopy(m) : m
 end
 
 # Test all proximity pairs affected by removing the midpoint. The extra
 # clearance exceeds its admissible travel back to the original segment.
-function _pressure_contact(m, edges, v)
+function _pressure_contact(m, edges, v, gap = CONTACT_GAP)
     x=m.positions
-    pad=(CONTACT_GAP+0.0001)^2
+    pad=(gap+0.0001)^2
     for (i, j, k) in m.triangles
         if v in (i, j, k)
             for p in eachindex(x)
@@ -129,18 +137,20 @@ function _bonded_patch(b, m, v)
     return false
 end
 
-function _relaxed_midpoint(b, m, edges, v, i, j)
+function _relaxed_midpoint(b, m, edges, v, i, j, quality = false)
     (m.pinned[v] || _bonded_patch(b, m, v)) && return false
     x=m.positions
-    _normsq(x[v]-(x[i]+x[j])/2)<=0.000025^2 || return false
-    iszero(m.velocities[v]-(m.velocities[i]+m.velocities[j])/2) || return false
+    t=_split_fraction(i, j, quality)
+    sample(y) = quality ? y[i]+t*(y[j]-y[i]) : (y[i]+y[j])/2
+    _normsq(x[v]-sample(x))<=(quality ? 0.00004 : 0.000025)^2 || return false
+    iszero(m.velocities[v]-sample(m.velocities)) || return false
     x[v][3]>=-1e-8 || return false
     for (e, (a, b, c, d)) in pairs(m.hinge_edges)
         v in (a, b) || continue
         m.crease_kinds[e]==FLAT && iszero(m.rest_angles[e]) || return false
         abs(dihedral_angle(x[a], x[b], x[c], x[d]))<deg2rad(3.0) || return false
     end
-    return !_pressure_contact(m, edges, v)
+    return !_pressure_contact(m, edges, v, quality ? min(b.gap, SEATED_GAP) : CONTACT_GAP)
 end
 
 """
@@ -149,16 +159,18 @@ end
 Undo only pressure subdivisions that have relaxed since insertion.
 Preserve the actual end state and memory of all remaining material nodes.
 """
-function compact_pressure(b, m, original::SheetMesh; motion = nothing)::SheetMesh
+function compact_pressure(
+        b, m, original::SheetMesh; motion = nothing, quality = false)::SheetMesh
     n=length(original.positions)
     length(m.positions)>n || return m
-    parents=_pressure_parents(original)
+    parents=_pressure_parents(original; quality)
     edges=ContactData(m).edges
     keep=Dict{NTuple{2, Int}, Float64}()
     for v in (n + 1):length(m.positions)
         key=get(parents, m.rest_uv[v], nothing)
         isnothing(key) && return m
-        _relaxed_midpoint(b, m, edges, v, key...) || (keep[key]=0.5)
+        _relaxed_midpoint(b, m, edges, v, key..., quality) ||
+            (keep[key]=_split_fraction(key..., quality))
     end
     n+length(keep)==length(m.positions) && return m
     out=_adapt_edges(original, ContactData(original).edges, keep; limit = DENSE_LIMIT)

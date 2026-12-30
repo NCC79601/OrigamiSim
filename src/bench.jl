@@ -60,18 +60,32 @@ function read_hand(raw, kind)
         dense=flag(raw, "dense")
         dense && !adaptive &&
             throw(ArgumentError("Dense pressure requires adaptive contact."))
-        return kind=="lower" ? Lower(layer_hits(raw, "points", 8), adaptive, dense) :
-               Press(flag(raw, "refine"), adaptive, dense)
-    elseif kind=="merge" && haskey(raw, "points")
+        quality=flag(raw, "quality")
+        quality && !dense && throw(ArgumentError("Mesh quality requires dense pressure."))
+        return kind=="lower" ?
+               Lower(layer_hits(raw, "points", 8), adaptive, dense, quality) :
+               Press(flag(raw, "refine"), adaptive, dense, quality)
+    elseif kind in ("merge", "split") && haskey(raw, "points")
         (haskey(raw, "a") || haskey(raw, "b")) &&
             throw(ArgumentError("Use a single face selection."))
         points=layer_hits(raw, "points", 8)
+        kind=="split" && return SplitFaces(points, flag(raw, "group"))
         length(points)>=2 || throw(ArgumentError("Select at least two faces."))
-        return MergeFaces(points)
+        return MergeFaces(points, flag(raw, "stack"))
     elseif kind=="refine"
         values=field(raw, "points")
-        return RefineMesh(values isa AbstractVector && isempty(values) ? PointUV[] :
-                          layer_hits(raw, "points", 8))
+        points=values isa AbstractVector && isempty(values) ? PointUV[] :
+               layer_hits(raw, "points", 8)
+        quality=flag(raw, "quality")
+        if haskey(raw, "radius") || haskey(raw, "path")
+            radius=number(field(raw, "radius"))
+            path=field(raw, "path")
+            quality && 0.004<=radius<=0.08 && path isa AbstractVector &&
+            1<=length(path)<=MAX_SAMPLES ||
+                throw(ArgumentError("Invalid mesh brush."))
+            return RefineMesh(points, true, PointUV[material_point(v) for v in path], radius)
+        end
+        return RefineMesh(points, quality, PointUV[], 0.0)
     elseif kind in ("lift", "spread")
         progress=number(field(raw, "progress"))
         0<progress<=1 || throw(ArgumentError("Invalid grip travel."))
@@ -85,11 +99,12 @@ function read_hand(raw, kind)
             theta=number(field(raw, "angle"))
             abs(theta)<=deg2rad(175.0)+1e-12 ||
                 throw(ArgumentError("Keep the fold within 175 degrees."))
-            return SetAngle(a, b, theta)
+            return SetAngle(a, b, theta, flag(raw, "stack"))
         end
         return FacePair(a, b, kind=="split")
     end
     kind=="unpin" && return Unpin(flag(raw, "raised"))
+    kind=="letgo" && return LetGo(haskey(raw, "at") ? material_point(raw["at"]) : nothing)
     kind=="settle" && return Settle()
     if kind in ("score", "mark")
         sign=field(raw, "kind")
@@ -112,7 +127,9 @@ function read_hand(raw, kind)
     path=field(raw, "path")
     path isa AbstractVector && 1<=length(path)<=MAX_SAMPLES ||
         throw(ArgumentError("Invalid pull path length"))
-    return Pull(at, Offset3[bench_delta(x) for x in path], flag(raw, "refine"), other_hits(raw, at))
+    deltas=Offset3[bench_delta(x) for x in path]
+    kind=="hold" && return Hold(at, deltas)
+    return Pull(at, deltas, flag(raw, "refine"), other_hits(raw, at), flag(raw, "quality"))
 end
 record(b::Bench) = (; op = "bench", paper = string(b.paper))
 function record(e::EdgeGrip)
@@ -126,10 +143,14 @@ record(::Flip) = (; op = "flip")
 record(a::Unfold) = a.quality ? (; op = "unfold", quality = true) : (; op = "unfold")
 function record(a::Lower)
     op=(; op = "lower", points = map(Tuple, a.points))
+    a.quality && return merge(op, (; adaptive = true, dense = true, quality = true))
     a.dense && return merge(op, (; adaptive = true, dense = true))
     return a.adaptive ? merge(op, (; adaptive = true)) : op
 end
-record(a::SetAngle) = (; op = "angle", a = Tuple(a.a), b = Tuple(a.b), a.angle)
+_stack_op(op, stack) = stack ? merge(op, (; stack)) : op
+function record(a::SetAngle)
+    _stack_op((; op = "angle", a = Tuple(a.a), b = Tuple(a.b), a.angle), a.stack)
+end
 record(a::FacePair) = (; op = a.split ? "split" : "merge", a = Tuple(a.a), b = Tuple(a.b))
 function record(s::Sweep)
     item=(; op = "sweep", path = map(Tuple, s.path), s.release, s.refine, s.directional)
@@ -137,9 +158,19 @@ function record(s::Sweep)
     return isempty(s.breaks) ? item : merge(item, (; s.breaks))
 end
 record(a::LipGrip) = (; op = a.spread ? "spread" : "lift", at = Tuple(a.at), a.progress)
-record(a::MergeFaces) = (; op = "merge", points = map(Tuple, a.points))
-record(a::RefineMesh) = (; op = "refine", points = map(Tuple, a.points))
+record(a::MergeFaces) = _stack_op((; op = "merge", points = map(Tuple, a.points)), a.stack)
+record(a::SplitFaces) = (; op = "split", points = map(Tuple, a.points), a.group)
+record(a::Hold) = (; op = "hold", at = Tuple(a.at), path = map(Tuple, a.path))
+record(a::LetGo) = isnothing(a.at) ? (; op = "letgo") : (; op = "letgo", at = Tuple(a.at))
+function record(a::RefineMesh)
+    op=(; op = "refine", points = map(Tuple, a.points))
+    a.quality || return op
+    op=merge(op, (; quality = true))
+    return isempty(a.path) ? op : merge(op, (; path = map(Tuple, a.path), a.radius))
+end
 function record(p::Press)
+    p.quality &&
+        return (; op = "press", p.refine, adaptive = true, dense = true, quality = true)
     p.dense && return (; op = "press", p.refine, adaptive = true, dense = true)
     p.adaptive ? (; op = "press", p.refine, adaptive = true) : (; op = "press", p.refine)
 end
@@ -151,6 +182,7 @@ function record(a::Anchor)
 end
 function record(p::Pull)
     grip=(; op = "pull", at = Tuple(p.at), path = map(Tuple, p.path), p.refine)
+    p.quality && (grip=merge(grip, (; quality = true)))
     return isempty(p.others) ? grip : merge(grip, (; others = map(Tuple, p.others)))
 end
 function record(s::Mark)
@@ -163,16 +195,18 @@ function record(s::Score)
         kind = s.kind==VALLEY ? "valley" : "mountain")
 end
 function bench_info(b::BenchState)
+    cells=isempty(b.bonds) ? bench_panels(b.scores, b.mesh) : _bond_cells(b)
     return (; paper = string(stock(b.mesh)), scores = map(record, b.scores),
-        lips = lip_sites(b), hand = isnothing(b.hand) ? nothing :
-                                    (;
+        grips = map(Tuple, b.grips), lips = isempty(b.grips) ? lip_sites(b) : LipSite[],
+        hand = isnothing(b.hand) ? nothing :
+               (;
             at = Tuple(b.hand.site.at), lift = b.hand.lift, spread = b.hand.spread),
         imprints = imprints(b.mesh), ridge = ridge(b), held = isnothing(b.held) ? nothing :
                                                               record(b.held),
         anchors = [anchor_info(b.mesh, a) for a in b.anchors], b.moved, b.back, b.spread, b.contacts,
         creases = [crease_info(b.mesh, es) for es in crease_runs(b.mesh)],
         bonds = [(; a = Tuple(t.a), b = Tuple(t.b)) for t in b.bonds],
-        panels = bench_panels(b.scores, b.mesh), fixed = map(Tuple, b.mesh.rest_uv[b.mesh.pinned]),
+        panels = cells, stacks = bond_groups(b, cells), fixed = map(Tuple, b.mesh.rest_uv[b.mesh.pinned]),
         var"local" = any(s->s.bounded, b.scores))
 end
 
@@ -181,6 +215,7 @@ function advance(_, op::Bench)
         Score[], Anchor[], scored_mesh(Score[], op.paper), false, 0, 0.0, nothing, false, true)
 end
 function free_sheet(b)
+    isempty(b.grips) || throw(ArgumentError("Release the hands before changing the sheet."))
     isnothing(b.hand) || throw(ArgumentError("Release the lifted fold first."))
     isnothing(b.held) || throw(ArgumentError("Release the grip first."))
     return b
@@ -195,20 +230,33 @@ function advance(b::BenchState, a::Unfold, motion = nothing)
 end
 function advance(b::BenchState, a::MergeFaces, motion = nothing)
     free_sheet(b)
-    m, bonds=apply_bonds(b, a.points, motion)
+    m, bonds=a.stack ? apply_bonds(b, a.points, motion; stack = true) :
+             apply_bonds(b, a.points, motion)
     return measure_sheet(b.scores, b.anchors, m, true,
         ShellWork(m, b; bonds, gap = min(b.gap, SEATED_GAP)); back = b.back, bonds)
 end
-advance(b::BenchState, op::RefineMesh) = refine_sheet(free_sheet(b), op.points)
+function advance(b::BenchState, op::SplitFaces)
+    free_sheet(b)
+    bonds=split_bonds(b, op.points; group = op.group)
+    return measure_sheet(b.scores, b.anchors, b.mesh, true,
+        ShellWork(b.mesh, b; bonds); back = b.back, bonds)
+end
+function advance(b::BenchState, op::RefineMesh)
+    return refine_sheet(
+        free_sheet(b), op.points; quality = op.quality, path = op.path, radius = op.radius)
+end
 advance(b::BenchState, op::LipGrip, motion = nothing) = move_lips(b, op, motion)
 function advance(b::BenchState, a::Lower, motion = nothing)
+    !isempty(b.grips) && a.dense && return press_hands(b, motion)
     if !isnothing(b.hand) && a.dense && length(a.points)==1 &&
        first(a.points)==b.hand.site.at
         return seat_hand(b, motion)
     end
-    lower_layers(free_sheet(b), a.points, motion; adaptive = a.adaptive, dense = a.dense)
+    lower_layers(free_sheet(b), a.points, motion; adaptive = a.adaptive,
+        dense = a.dense, quality = a.quality)
 end
 function advance(b::BenchState, op::SetAngle, motion = nothing)
+    op.stack ? turn_crease(free_sheet(b), op, motion; stack = true) :
     turn_crease(free_sheet(b), op, motion)
 end
 function advance(b::BenchState, op::FacePair, motion = nothing)
@@ -228,9 +276,10 @@ function advance(b::BenchState, op::FacePair, motion = nothing)
 end
 advance(b::BenchState, ::Flip, motion = nothing) = flip_sheet(free_sheet(b), motion)
 function advance(b::BenchState, a::Press, motion = nothing)
+    !isempty(b.grips) && a.dense && return press_hands(b, motion)
     !isnothing(b.hand) && a.dense && return seat_hand(b, motion)
     a.adaptive && return lower_layers(
-        free_sheet(b), PointUV[], motion; adaptive = true, dense = a.dense)
+        free_sheet(b), PointUV[], motion; adaptive = true, dense = a.dense, quality = a.quality)
     compress(free_sheet(b), true, motion, a.refine)
 end
 function advance(b::BenchState, op::Unpin)
@@ -240,12 +289,13 @@ function advance(b::BenchState, op::Unpin)
     return with_anchors(b, retained)
 end
 function advance(b::BenchState, ::Settle, motion = nothing)
+    isempty(b.grips) || return release_hand(b, motion)
     isnothing(b.hand) || return release_hand(b, motion)
     isnothing(b.held) ? compress(b, false) : unload_edge(b, b.held, motion)
 end
 advance(b::BenchState, a::EdgeGrip) = hold_edge(free_sheet(b), a)
 function advance(b::BenchState, a::Sweep, motion = nothing)
-    isnothing(b.hand) ||
+    isnothing(b.hand) && isempty(b.grips) ||
         throw(ArgumentError("Press down or release the lifted fold first."))
     state=sweep(b, a)
     if !isnothing(motion) && length(state.mesh.positions)!=length(b.mesh.positions)
@@ -260,10 +310,14 @@ end
 function pull_frame(h, draft, cmd, id)
     start=time_ns()
     b=active(h)
+    if draft isa HandDraft && !haskey(cmd, "at") || flag(cmd, "hold")
+        return hand_frame(h, draft, cmd, id, start)
+    end
     free_sheet(b)
     if haskey(cmd, "at")
         at=material_point(cmd["at"])
-        draft=begin_pull(b, at, flag(cmd, "refine"), other_hits(cmd, at))
+        draft=begin_pull(
+            b, at, flag(cmd, "refine"), other_hits(cmd, at); quality = flag(cmd, "quality"))
     elseif haskey(cmd, "others")
         throw(ArgumentError("Choose layers when starting a pull."))
     end

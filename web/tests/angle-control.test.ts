@@ -80,13 +80,13 @@ test('scrolling previews one signed target and commits once after the burst', ()
   expect(field('degrees').value).toBe('34');
   expect(send).toHaveBeenLastCalledWith({
     type: 'preview',
-    op: { op: 'angle', a: high.a, b: high.b, angle: (34 * Math.PI) / 180 },
+    op: { op: 'angle', stack: true, a: high.a, b: high.b, angle: (34 * Math.PI) / 180 },
   });
   vi.advanceTimersByTime(191);
   expect(send).toHaveBeenCalledTimes(3);
   expect(send).toHaveBeenLastCalledWith({
     type: 'commit',
-    op: { op: 'angle', a: high.a, b: high.b, angle: (34 * Math.PI) / 180 },
+    op: { op: 'angle', stack: true, a: high.a, b: high.b, angle: (34 * Math.PI) / 180 },
   });
   ctrl.flush();
   ctrl.dispose();
@@ -103,7 +103,7 @@ test('reverse, flat and numeric edits use the chosen layer and reset cancels a p
   click('zero');
   expect(send).toHaveBeenLastCalledWith({
     type: 'commit',
-    op: { op: 'angle', a: low.a, b: low.b, angle: 0 },
+    op: { op: 'angle', stack: true, a: low.a, b: low.b, angle: 0 },
   });
   field('degrees').valueAsNumber = -220;
   field('degrees').onchange?.({} as Event);

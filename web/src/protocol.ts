@@ -67,6 +67,9 @@ export interface Bench {
   scores: Score[];
   anchors: (Anchor & { region?: UV[]; height?: number })[];
   panels: UV[][];
+  /** Paused finger locations in material space. */
+  grips?: UV[];
+  stacks?: UV[][][];
   lips?: { at: UV; root: UV; side: UV; other: UV }[];
   hand?: { at: UV; lift: number; spread: number } | null;
   bonds?: { a: UV; b: UV }[];
@@ -79,19 +82,23 @@ export interface Bench {
 /** One atomic user edit. */
 export type Op =
   | { op: 'bench'; paper?: Stock }
-  | { op: 'press'; refine?: boolean; adaptive?: boolean; dense?: boolean }
+  | { op: 'press'; refine?: boolean; adaptive?: boolean; dense?: boolean; quality?: boolean }
   | { op: 'resume' | 'settle' | 'flip' }
   | { op: 'unfold'; quality?: boolean }
   | { op: 'unpin'; raised?: boolean }
-  | { op: 'lower'; points: UV[]; adaptive?: boolean; dense?: boolean }
+  | { op: 'lower'; points: UV[]; adaptive?: boolean; dense?: boolean; quality?: boolean }
   | { op: 'lift' | 'spread'; at: UV; progress: number }
-  | { op: 'merge' | 'refine'; points: UV[] }
+  | { op: 'hold'; at: UV; path: Delta[] }
+  | { op: 'letgo'; at?: UV }
+  | { op: 'merge'; points: UV[]; stack?: boolean }
+  | { op: 'split'; points: UV[]; group?: boolean }
+  | { op: 'refine'; points: UV[]; quality?: boolean; path?: UV[]; radius?: number }
   | { op: 'merge' | 'split'; a: UV; b: UV }
-  | { op: 'angle'; a: UV; b: UV; angle: number }
+  | { op: 'angle'; a: UV; b: UV; angle: number; stack?: boolean }
   | ({ op: 'mark'; inside: UV; guide: 'through' | 'align' } & Score)
   | ({ op: 'score' } & Score)
   | ({ op: 'anchor' } & Anchor)
-  | { op: 'pull'; at: UV; others?: UV[]; path: Delta[]; refine?: boolean }
+  | { op: 'pull'; at: UV; others?: UV[]; path: Delta[]; refine?: boolean; quality?: boolean }
   | PointGrip
   | EdgeGrip
   | Sweep;
@@ -104,7 +111,16 @@ export interface FoldDocument {
 }
 /** A request before its monotonically increasing transport id is assigned. */
 export type Command =
-  | { type: 'pull'; at?: UV; others?: UV[]; refine?: boolean; delta: Delta; finish: boolean }
+  | {
+      type: 'pull';
+      at?: UV;
+      others?: UV[];
+      refine?: boolean;
+      hold?: boolean;
+      quality?: boolean;
+      delta: Delta;
+      finish: boolean;
+    }
   | {
       type: 'preview';
       op: EdgeGrip | PointGrip | Sweep | Extract<Op, { op: 'angle' | 'lift' | 'spread' }>;
@@ -125,7 +141,7 @@ export interface FrameState {
   canResume?: boolean;
 }
 /** Current application protocol. Handshake mismatches require a refresh. */
-export const VERSION = '2.7.0';
+export const VERSION = '2.8.0';
 /** Parse a full little-endian mesh, validating sizes before creating views. */
 export function decodeMesh(buffer: ArrayBuffer): Mesh {
   if (buffer.byteLength < 16) throw new Error('Truncated header');

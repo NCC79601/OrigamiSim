@@ -47,7 +47,14 @@ it('coalesces movement and sends the final displacement even while waiting', () 
   controls.move([0, 0, -0.01]);
   tick();
   expect(sent).toEqual([
-    { type: 'pull', at: [0.1, 0.2], refine: true, delta: [0, 0, 0.02], finish: false },
+    {
+      type: 'pull',
+      at: [0.1, 0.2],
+      refine: true,
+      quality: true,
+      delta: [0, 0, 0.02],
+      finish: false,
+    },
   ]);
   controls.end();
   reply();
@@ -72,6 +79,20 @@ it('records the other UVs only on group pickup and forgets them after splitting'
   expect(
     stepName({ op: 'pull', at: [0.03, 0.04], others: [[0.17, 0.04]], path: [[0, 0, 0.01]] }),
   ).toBe('Pull 2 layers');
+});
+it('starts a persistent hand exactly once and resets the next free drag', () => {
+  const { controls, tick, sent } = fixture();
+  controls.start([0.02, 0.03], [], true);
+  controls.move([0.01, 0, 0.01]);
+  tick();
+  controls.end();
+  controls.start([0.03, 0.02]);
+  controls.move([0, 0, 0.02]);
+  controls.end();
+  expect(sent[0]).toMatchObject({ hold: true, at: [0.02, 0.03] });
+  expect(sent[1]).not.toHaveProperty('hold');
+  expect(sent[2]).toMatchObject({ quality: true, refine: true });
+  expect(sent[2]).not.toHaveProperty('hold');
 });
 it('discards pending animation callbacks on cancellation', () => {
   const { controls, tick, sent } = fixture();

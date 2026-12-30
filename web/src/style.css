@@ -133,7 +133,29 @@ body [hidden] {
   height: clamp(44px, 8.6dvh, 56px);
   gap: 4px;
 }
-.toolbar .nav-link:where(:enabled:hover) {
+@media (min-width: 681px) and (min-height: 481px) {
+  .toolbar :is(#hold, #angle) {
+    margin-top: clamp(7px, 1.9dvh, 15px);
+    position: relative;
+  }
+  .toolbar :is(#hold, #angle)::before {
+    content: "";
+    position: absolute;
+    inset: calc(-1 * clamp(5px, 1dvh, 10px)) 10px auto;
+    border-top: 1px solid var(--bs-border-color);
+  }
+}
+#radiusRow {
+  font-size: 13px;
+  min-height: 34px;
+}
+#brushRadius {
+  width: min(34vw, 150px);
+}
+#radiusLabel {
+  width: 48px;
+}
+.toolbar .nav-link:where(:enabled:hover:not(.active)) {
   background: var(--bs-tertiary-bg);
 }
 .toolbar svg {
@@ -250,7 +272,8 @@ canvas {
   white-space: pre-line;
   line-height: 1.2;
 }
-:where(#bonds) .btn {
+#split,
+#splitStack {
   --bs-btn-color: #00695d;
 }
 #clearPins {
@@ -402,13 +425,10 @@ canvas {
 #selectionMenu {
   top: 70px;
 }
-#bondMenu,
 #fixedMenu {
   top: 68px;
 }
-#stage:has(#bonds:not([hidden])) #fixedMenu {
-  top: 104px;
-}
+
 #memory:empty {
   display: none;
 }
@@ -490,7 +510,7 @@ canvas {
     --bs-nav-link-font-size: 10.5px;
   }
   .toolbar .nav-link {
-    width: min(13.5vw, 60px);
+    width: min(12.25vw, 60px);
     height: 50px;
   }
   .context .btn {
@@ -523,9 +543,7 @@ canvas {
   #selectionMenu {
     top: 100px;
   }
-  #fixedMenu,
-  #bondMenu,
-  #stage:has(#bonds:not([hidden])) #fixedMenu {
+  #fixedMenu {
     top: var(--inset);
   }
 }
@@ -568,7 +586,7 @@ canvas {
   #stage:has(.constraints > div:not([hidden])) .context {
     left: var(--inset);
     translate: none;
-    max-width: calc(100% - 149px);
+    max-width: calc(100% - 184px);
   }
   .context .btn {
     padding-inline: 4px;
@@ -584,13 +602,10 @@ canvas {
   #layer {
     font-size: 11px;
   }
-  #stage:has(#refine:not([hidden])) #hint {
-    left: 62%;
-    max-width: calc(100% - 394px);
-  }
 }
 @media (max-width: 740px), (max-height: 480px) {
-  #selectionCount .detail {
+  #selectionCount .detail,
+  #layer.single {
     display: none;
   }
   .context .btn-close {
@@ -604,5 +619,38 @@ canvas {
   #stage:has(#lock:not([hidden])) .constraints,
   #stage:has(#turn:not([hidden])) .constraints {
     top: 98px;
+  }
+}
+
+@media (min-width: 681px) {
+  #stage:has(#refine:not([hidden])) #hint {
+    left: calc(50% + 136px);
+    max-width: calc(100% - 494px);
+  }
+}
+@media (max-width: 1150px) and (min-width: 681px) {
+  #stage:has(#refine:not([hidden])) #hint {
+    left: calc(50% + 103px);
+    max-width: calc(100% - 414px);
+  }
+}
+@media (max-width: 400px) {
+  #stage:has(#refine:not([hidden])) .utility .btn {
+    padding-inline: 5px;
+  }
+}
+@media (max-width: 350px) {
+  #stage:has(#refine:not([hidden])) #view-navigation #refine {
+    padding-inline: 3px;
+    font-size: 12px;
+  }
+}
+
+@media (max-width: 519px) and (max-height: 480px) {
+  #stage:has(.constraints > div:not([hidden])) .context {
+    max-width: calc(100% - 108px);
+  }
+  #pinCount {
+    display: none;
   }
 }

@@ -135,7 +135,7 @@ function refine_score(m::SheetMesh, s::Score)::SheetMesh
     for tri in m.triangles
         _score_triangle!(triangles, uv, chains, tri)
     end
-    _min_altitude((; rest_uv = uv, triangles)) >= 0.001-eps(1.0) ||
+    _children_safe(uv, triangles, length(m.rest_uv)) ||
         throw(ArgumentError("Score too close to a mesh edge or vertex. Move it or align it exactly."))
     hinges = _extract_hinge_edges(triangles)
     rest, kinds = _score_hinges(m, s, uv, chains, hinges)

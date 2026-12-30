@@ -5,9 +5,18 @@ const DENSE_LIMIT = 640
 _auto_limit(m) = length(m.rest_uv)>ADAPT_LIMIT ? DENSE_LIMIT : ADAPT_LIMIT
 const ADAPT_ALTITUDE = 0.001
 
+# A fine local cut must not prevent refinement on another panel.
+# Old faces stay exactly as they were; every new child meets its own bound.
+function _children_safe(uv, triangles, old_count; min_altitude = ADAPT_ALTITUDE)
+    return all(triangles) do tri
+        maximum(tri)<=old_count ||
+            _min_altitude((; rest_uv = uv, triangles = (tri,)))>=min_altitude-eps(1.0)
+    end
+end
+
 # Each shared edge has one interpolation point, reused on both sides. The
 # caller submits either straight cuts or isolated midpoint splits.
-function _adapt_edges(m, edges, splits; limit = ADAPT_LIMIT)
+function _adapt_edges(m, edges, splits; limit = ADAPT_LIMIT, min_altitude = ADAPT_ALTITUDE)
     isempty(splits) && return deepcopy(m)
     length(m.rest_uv)+length(splits)<=min(limit, DENSE_LIMIT) ||
         throw(ArgumentError("This alignment would exceed the mesh budget."))
@@ -30,13 +39,18 @@ function _adapt_edges(m, edges, splits; limit = ADAPT_LIMIT)
     for tri in m.triangles
         _score_triangle!(triangles, uv, chains, tri)
     end
-    _min_altitude((; rest_uv = uv, triangles)) >= ADAPT_ALTITUDE-eps(1.0) || return nothing
+    _children_safe(uv, triangles, length(m.rest_uv); min_altitude) || return nothing
     hinges = _extract_hinge_edges(triangles)
     rest, kinds = _inherit_memory(m, chains, hinges)
     return SheetMesh(uv, x, v, triangles, hinges, rest, kinds, pins)
 end
 
-function _split_long_hinges(m, metric, threshold, cap = ADAPT_LIMIT; limit = _auto_limit(m))
+# Bounded variation in material edge samples avoids repeating a single
+# subdivision pattern. The same edge key recovers the parent at unload.
+_split_fraction(i, j, quality) = quality ? 0.4+0.2*_radical_inverse(i+3j, 2) : 0.5
+
+function _split_long_hinges(
+        m, metric, threshold, cap = ADAPT_LIMIT; limit = _auto_limit(m), quality = false)
     count = min(cap, min(limit, DENSE_LIMIT)-length(m.rest_uv))
     count <= 0 && return m
     uv = m.rest_uv
@@ -58,7 +72,7 @@ function _split_long_hinges(m, metric, threshold, cap = ADAPT_LIMIT; limit = _au
         i, j, k, l = m.hinge_edges[e]
         sides=(minmax(i, k), minmax(j, k), minmax(i, l), minmax(j, l))
         any(edge->haskey(splits, edge), sides) && continue
-        splits[(i, j)] = 0.5
+        splits[(i, j)] = _split_fraction(i, j, quality)
         length(splits) >= count && break
     end
     return something(_adapt_edges(m, ContactData(m).edges, splits; limit), m)

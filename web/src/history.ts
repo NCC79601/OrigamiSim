@@ -10,6 +10,10 @@ export function stepName(op: Op): string {
       return op.raised ? 'Release raised pins' : 'Release all pins';
     case 'anchor':
       return op.panel ? 'Toggle clamp' : 'Toggle pin';
+    case 'hold':
+      return 'Hold paper';
+    case 'letgo':
+      return op.at ? 'Release hand' : 'Release hands';
     case 'pull':
       return op.others?.length ? `Pull ${op.others.length + 1} layers` : 'Lift paper';
     case 'lift':
@@ -17,11 +21,11 @@ export function stepName(op: Op): string {
     case 'spread':
       return 'Open layers';
     case 'refine':
-      return 'Refine mesh';
+      return op.path ? 'Refine with brush' : 'Refine mesh';
     case 'merge':
       return 'points' in op ? `Merge ${op.points.length} faces` : 'Merge two faces';
     case 'split':
-      return 'Split faces';
+      return 'points' in op ? (op.group ? 'Split stack' : 'Detach face') : 'Split faces';
     case 'angle':
       return `Crease angle · ${Math.round((180 * op.angle) / Math.PI)}°`;
     case 'lower':

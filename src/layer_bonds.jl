@@ -334,11 +334,12 @@ function _close_bonds!(m, w, motion, stages)
     return nothing
 end
 
+function _bonds_closed(m, work)
+    return all(s->_normsq(_bond_delta(m.positions, s))<0.001^2, work.samples)
+end
 function _check_bonds(m, work)
-    for sample in work.samples
-        _normsq(_bond_delta(m.positions, sample))<0.001^2 ||
-            throw(ArgumentError("The faces cannot close. Release conflicting pins or press them closer."))
-    end
+    _bonds_closed(m, work) ||
+        throw(ArgumentError("The faces cannot close. Release conflicting pins or press them closer."))
     return nothing
 end
 

@@ -183,7 +183,7 @@ export class AngleControl {
     this.timer = undefined;
     if (!this.selected) return;
     const { a, b } = this.selected;
-    const op = { op: 'angle' as const, a, b, angle: (this.goal * Math.PI) / 180 };
+    const op = { op: 'angle' as const, stack: true, a, b, angle: (this.goal * Math.PI) / 180 };
     this.send(preview ? { type: 'preview', op } : { type: 'commit', op });
     if (preview) this.timer = window.setTimeout(() => this.flush(), 190);
   }

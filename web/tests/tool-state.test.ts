@@ -1,17 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import type { Bench, UV } from '../src/protocol';
-import { type ToolSelection, toolState } from '../src/tool-state';
+import { type ToolSelection, toolAllowed, toolState } from '../src/tool-state';
 
 const open = { spread: true, held: null };
 const folded = { spread: false, held: null };
 const at: UV = [0.02, 0.05];
 const selection = (count: number, focused = true): ToolSelection => ({
+  merged: undefined,
   selection: { count: 4, index: focused ? 0 : 1 },
   selected: Array.from({ length: count }, (_, i): UV => [at[0] + i * 0.01, at[1]]),
   active: at,
   isSelected: focused,
 });
 const clear: ToolSelection = {
+  merged: undefined,
   selection: { count: 0, index: 0 },
   active: undefined,
   isSelected: false,
@@ -114,6 +116,58 @@ it('gives a hand on the flap priority over the older paper selection', () => {
     spread: false,
     canSpread: false,
     lower: true,
+    flatten: false,
+  });
+});
+
+it('offers a focused split only when a merged layer was selected', () => {
+  const selected = { ...selection(1), merged: { at, count: 3 } };
+  expect(toolState('pick', folded, selected)).toMatchObject({
+    split: selected.merged,
+    merge: false,
+    flatten: false,
+  });
+  expect(toolState('grab', folded, selected).split).toBeUndefined();
+  expect(toolState('pick', folded, { ...selected, ...selection(1, false) }).split).toBeUndefined();
+  expect(toolState('pick', folded, { ...selection(2), merged: selected.merged }).merge).toBe(true);
+});
+
+it('holds one hand while selecting the second layer and presses with both hands', () => {
+  const one = { ...folded, grips: [at] };
+  const selected = { ...selection(1), merged: { at, count: 3 } };
+  expect(toolState('pick', one, selected)).toMatchObject({
+    locked: true,
+    merge: false,
+    lower: false,
+    split: undefined,
+  });
+  for (const tool of ['hold', 'pick', 'brush'] as const) expect(toolAllowed(tool, one)).toBe(true);
+  for (const tool of [
+    'grab',
+    'pull',
+    'refine',
+    'angle',
+    'pin',
+    'through',
+    'align',
+    'clamp',
+  ] as const)
+    expect(toolAllowed(tool, one)).toBe(false);
+  expect(toolState('hold', { ...one, grips: [at, [0.15, 0.1]] }, clear)).toMatchObject({
+    grips: 2,
+    held: true,
+    lower: true,
+    flatten: false,
+  });
+  expect(toolAllowed('hold', { ...folded, hand: { at, lift: 1, spread: 0 } })).toBe(true);
+});
+
+it('keeps the brush radius independent of the whole-sheet refinement control', () => {
+  expect(toolState('refine', folded, selection(1))).toMatchObject({
+    locked: false,
+    context: true,
+    painting: true,
+    lower: false,
     flatten: false,
   });
 });

@@ -7,7 +7,7 @@ struct GripPreview
     op::ReusableGrip
 end
 
-function respond(h::History, draft::Union{Nothing, PullDraft, GripPreview}, cmd, id::UInt32)
+function respond(h::History, draft::Union{Nothing, PullDraft, HandDraft, GripPreview}, cmd, id::UInt32)
     kind=field(cmd, "type")
     kind=="pull" && return pull_frame(h, draft, cmd, id)
     start=time_ns()

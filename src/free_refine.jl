@@ -50,28 +50,43 @@ function _private_patch(b, m)
     return m
 end
 
-function refined_pull_mesh(b, at, others = PointUV[])
+function refined_pull_mesh(b, at, others = PointUV[]; quality = false)
     points=PointUV[at]
     append!(points, others)
     m=b.mesh
     for point in points
         m=_sample_pickup(m, point, bench_node(m, point))
     end
-    return _refine_grip(b, m, points)
+    # A grip on an existing fold must preserve the edge registration
+    # of its two sides. Use staggered samples only away from that fold.
+    if quality
+        for (e, (i, j, _, _)) in pairs(m.hinge_edges)
+            m.crease_kinds[e]==FLAT && iszero(m.rest_angles[e]) && continue
+            edge=(m.rest_uv[i], m.rest_uv[j])
+            if any(p->_mesh_distance2(p, edge)<=(FREE_EDGE/2)^2, points)
+                return _refine_grip(b, m, points)
+            end
+        end
+    end
+    return _refine_grip(b, m, points; quality)
 end
 
-function _refine_grip(b, m, points)
+function _refine_grip(b, m, points; quality = false)
     cap = FREE_SPLITS-(length(m.rest_uv)-length(b.mesh.rest_uv))
     function weight(i, j, k, l)
         mid = (m.rest_uv[i]+m.rest_uv[j])/2
         r2 = minimum(at->sum(abs2, mid-at), points)
         r2<0.04^2 || return 0.0
+        quality && !_pressure_shape(m.rest_uv, i, j, k, l, _split_fraction(i, j, true)) &&
+            return 0.0
         x = m.positions
         angle = abs(dihedral_angle(x[i], x[j], x[k], x[l]))
         # Include flat paper near the finger. A bent hinge has priority
         # over a flat one of equal length at the same material distance.
         return (1+angle)/(1+r2/0.015^2)
     end
+    quality && return _private_patch(b, _split_long_hinges(
+        m, weight, 0.020, cap; quality, limit = DENSE_LIMIT))
     return _private_patch(b, _split_long_hinges(m, weight, FREE_EDGE, cap))
 end
 

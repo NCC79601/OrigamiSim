@@ -25,13 +25,13 @@ struct PullDraft
     springs::Vector{GrabState}
 end
 
-function begin_pull(b, at, refine = false, others = PointUV[])
+function begin_pull(b, at, refine = false, others = PointUV[]; quality = false)
     grouped=!isempty(others)
     (refine || grouped) && _check_pull_hit(b, at)
     for point in others
         _check_pull_hit(b, point)
     end
-    m=refine ? refined_pull_mesh(b, at, others) : deepcopy(b.mesh)
+    m=refine ? refined_pull_mesh(b, at, others; quality) : deepcopy(b.mesh)
     v=refine || grouped ? _pull_vertex(m, at) : bench_node(m, at)
     m.pinned[v] &&
         throw(ArgumentError("That point is fixed. Pull a free part of the paper."))
@@ -39,7 +39,7 @@ function begin_pull(b, at, refine = false, others = PointUV[])
     (v in peers || !allunique(peers)) &&
         throw(ArgumentError("Pick farther inside each layer, away from the shared hinge."))
     return PullDraft(
-        m, ShellWork(m, b), Pull(at, Offset3[], refine, others), v, m.positions[v],
+        m, ShellWork(m, b), Pull(at, Offset3[], refine, others, quality), v, m.positions[v],
         peers, m.positions[peers], Vector{GrabState}(undef, length(peers)))
 end
 
@@ -81,7 +81,7 @@ function measure_sheet(
 end
 
 function replay_pull(b, op)
-    d=begin_pull(b, op.at, op.refine, op.others)
+    d=begin_pull(b, op.at, op.refine, op.others; quality = op.quality)
     for delta in op.path
         pull_sample!(d, delta)
     end

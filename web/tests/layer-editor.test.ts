@@ -157,7 +157,8 @@ it('collects two depths by UV, without staging operations or sharing buffers', (
   expect(editor.active).toEqual(top);
   editor.toggle();
   expect(editor.selected).toEqual([bottom]);
-  expect(editor.isSelected).toBe(false);
+  expect(editor.active).toEqual(bottom);
+  expect(editor.isSelected).toBe(true);
   editor.clear();
   editor.render(1500, 0.005);
   expect(editor.selected).toEqual([]);
@@ -219,7 +220,7 @@ it('keeps multiple pressure hits when inspecting another depth', () => {
   editor.configure('pick', false);
   const other = ray.clone();
   other.origin.y = 0.138;
-  expect(editor.down(other, 0.005)).toBe(true);
+  expect(editor.down(other, 0.005, true)).toBe(true);
   const c = editor.active;
   expect(c?.[0]).toBeCloseTo(0.075, 7);
   expect(c?.[1]).toBeCloseTo(0.138, 7);
@@ -246,11 +247,22 @@ it('respects the depth explicitly inspected with Next on a second click', () => 
   editor.dispose();
 });
 
-it('cycles deeper on repeated clicks and caps a selection at eight', () => {
+it('deselects a repeated click even with unselected faces underneath', () => {
+  const { editor, ray } = ribbon(4);
+  editor.configure('pick', false);
+  editor.down(ray, 0.004);
+  expect(editor.selected).toEqual([]);
+  expect(editor.active).toBeUndefined();
+  expect(editor.points()).toEqual([]);
+  expect(editor.selection.count).toBe(0);
+  editor.dispose();
+});
+
+it('cycles deeper on Shift-click and caps a selection at eight', () => {
   const { editor, ray, world } = ribbon(10);
   editor.configure('pick', false);
   for (let i = 1; i < 8; i++) {
-    editor.down(ray, 0.004);
+    editor.down(ray, 0.004, true);
     expect(editor.selection.index).toBe(i);
     expect(editor.selected).toHaveLength(i + 1);
     expect(editor.isSelected).toBe(true);
@@ -265,7 +277,7 @@ it('cycles deeper on repeated clicks and caps a selection at eight', () => {
   );
   expect(primary).toHaveLength(1);
   const previous = editor.selected;
-  editor.down(ray, 0.004);
+  editor.down(ray, 0.004, true);
   expect(editor.isSelected).toBe(false);
   editor.toggle();
   editor.remove(-1);
@@ -294,36 +306,55 @@ it('removes an exposed member and uses Shift to add a deeper hit anywhere on the
   editor.dispose();
 });
 
-it('draws saved pairs across selection changes and material reordering until Split', () => {
-  const { editor, mesh, positions, panels, world } = ribbon(4);
-  const a = editor.active;
+it('shades connected stacks by material face and splits only a selected member', () => {
+  const { editor, mesh, panels, positions, world } = ribbon(4);
+  const at = (x: number, y = 0.1): UV => [x, y];
+  const bonds = [
+    { a: at(0.17), b: at(0.13) },
+    { a: at(0.08), b: at(0.02) },
+  ];
+  const stacks = () =>
+    world.children.filter(
+      (o): o is Surface => o instanceof Surface && o.visible && o.name === 'Merged stack',
+    );
+  editor.configurePanels({ panels, bonds });
+  editor.render(1800, 0.004);
+  expect(stacks()).toHaveLength(2);
+  expect(editor.merged).toEqual({ at: at(0.17), count: 2 });
+  const bridge = { a: at(0.12, 0.02), b: at(0.06) };
+  editor.configurePanels({ panels: [...panels].reverse(), bonds: [...bonds, bridge] });
+  editor.render(1800, 0.004);
+  expect(stacks()).toHaveLength(1);
+  expect(editor.merged).toEqual({ at: at(0.17), count: 4 });
   editor.next();
-  const b = editor.active;
-  if (!a || !b) throw Error('Missing pair');
+  expect(editor.merged).toBeUndefined();
   editor.toggle();
-  const pair = { a, b };
-  const before = editor.points();
-  editor.configurePanels({ panels: [...panels].reverse(), bonds: [pair] });
-  expect(editor.isSelected).toBe(true);
-  expect(editor.points()).toEqual(before);
+  expect(editor.merged).toEqual({ at: bridge.a, count: 4 });
   editor.clear();
-  editor.configure('through', false);
-  editor.update(mesh);
-  const dots = () => world.children.filter((o): o is Sprite => o instanceof Sprite && o.visible);
-  editor.render(2000, 0.005);
-  expect(dots()).toHaveLength(2);
-  const z = dots()[1]?.position.z;
-  editor.highlightBond(0);
-  editor.render(2000, 0.005);
-  expect(world.children.filter((o) => o instanceof Line && o.visible)).toHaveLength(4);
+  editor.render(1800, 0.004);
+  expect(editor.merged).toBeUndefined();
+  expect(stacks()).toHaveLength(1);
+  const tint = stacks()[0];
+  expect(tint?.material).toMatchObject({ depthFunc: EqualDepth, depthWrite: false });
+  const buffer = tint?.geometry.getAttribute('position');
+  expect(buffer?.count).toBe(mesh.indices.length);
+  expect(world.children.filter((o) => o instanceof Sprite && o.visible)).toHaveLength(0);
+  const before = buffer?.array.slice();
   editor.update({ ...mesh, positions: positions([0, 1, 4, 0, 6]) });
-  editor.render(2000, 0.005);
-  expect(dots()[1]?.position.z).not.toEqual(z);
-  editor.highlightBond();
+  editor.render(1800, 0.004);
+  expect(tint?.geometry.getAttribute('position')).toBe(buffer);
+  expect(buffer?.array).not.toEqual(before);
   editor.configurePanels({ panels, bonds: [] });
-  editor.render(2000, 0.005);
-  expect(dots()).toHaveLength(0);
-  expect(world.children.filter((o) => o instanceof Line && o.visible)).toHaveLength(0);
+  editor.render(1800, 0.004);
+  expect(stacks()).toHaveLength(0);
+  editor.dispose();
+  expect(world.children).toHaveLength(0);
+});
+
+it('does not infer a stack from a coincident shared boundary', () => {
+  const { editor, panels } = ribbon(4);
+  editor.configurePanels({ panels, bonds: [{ a: [0.17, 0.05], b: [0.1, 0.05] }] });
+  expect(editor.merged).toBeUndefined();
   editor.dispose();
 });
 
@@ -355,5 +386,24 @@ it('counts adjacent panels sharing one material edge just once', () => {
   expect(editor.active).toEqual(editor.selected[0]);
   expect(editor.down(seam, 0.005)).toBe(true);
   expect(editor.selected).toHaveLength(0);
+  editor.dispose();
+});
+
+it('uses current member polygons after an old bonded face has split', () => {
+  const { editor, panels, world } = ribbon(4);
+  const bonds = [{ a: [0.15, 0.07] as UV, b: [0.06, 0.15] as UV }];
+  editor.configurePanels({ panels, bonds, stacks: [panels.slice(1)] });
+  expect(editor.merged?.count).toBe(3);
+  expect(editor.merged?.at[0]).toBeCloseTo(0.175, 7);
+  expect(editor.merged?.at[1]).toBeCloseTo(0.1, 7);
+  editor.clear();
+  editor.render(1800, 0.004);
+  const tint = world.children.find(
+    (o): o is Surface => o instanceof Surface && o.name === 'Merged stack',
+  );
+  expect(tint?.geometry.getAttribute('position').count).toBe(18);
+  editor.configurePanels({ panels, bonds, stacks: [] });
+  editor.render(1800, 0.004);
+  expect(tint?.visible).toBe(false);
   editor.dispose();
 });
