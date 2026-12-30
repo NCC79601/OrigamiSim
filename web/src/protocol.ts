@@ -16,8 +16,22 @@ export interface Mesh {
 }
 /** Absolute grip displacement from the unloaded position, in metres. */
 export type Delta = [number, number, number];
+/** A4 precreases. A null horizontal height links C to the intersection of A and B. */
+export interface Waterbomb {
+  op: 'waterbomb';
+  right: number;
+  horizontal: number | null;
+  line: 'A' | 'B' | 'C';
+  angle: number;
+}
+/** Layout with a resolved intersection and crossbar height in metres. */
+export interface Layout extends Waterbomb {
+  height: number;
+  intersection: UV;
+}
 /** One atomic user edit. */
 export type Op =
+  | Waterbomb
   | { op: 'crease'; a: UV; b: UV; angle: number }
   | { op: 'fold'; angle: number }
   | { op: 'clear' }
@@ -32,6 +46,7 @@ export interface FoldDocument {
 }
 /** A request before its monotonically increasing transport id is assigned. */
 export type Command =
+  | { type: 'layout'; op: Waterbomb }
   | { type: 'bend'; at?: UV; delta: Delta; hold?: boolean }
   | { type: 'relax' }
   | { type: 'preview'; angle: number }
@@ -44,12 +59,14 @@ export interface FrameState {
   id: number;
   preview: boolean;
   crease: Crease | null;
+  waterbomb: Layout | null;
+  bendIssue: string | null;
   solveMs: number;
   residual: number;
   document?: FoldDocument;
 }
 /** Current application protocol. Handshake mismatches require a refresh. */
-export const VERSION = '1.1.0';
+export const VERSION = '1.2.1';
 /** Parse a full little-endian mesh, validating sizes before creating views. */
 export function decodeMesh(buffer: ArrayBuffer): Mesh {
   if (buffer.byteLength < 16) throw new Error('Truncated header');

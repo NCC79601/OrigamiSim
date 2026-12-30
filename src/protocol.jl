@@ -1,4 +1,4 @@
-const PROTOCOL_VERSION = "1.1.0"
+const PROTOCOL_VERSION = "1.2.1"
 const MAGIC = UInt32(0x314d534f)
 const MAX_MESSAGE_BYTES = 2^21
 
@@ -37,10 +37,12 @@ end
 function render_pair(
         h::History, c::Pattern, preview::Bool, id::UInt32, mesh, residual, start)
     solveMs = (time_ns()-start)/1e6
-    crease = c === nothing ? nothing :
-             (;
-        a = Tuple(c.a), b = Tuple(c.b), angle = c.angle, side = moving_side(c.a, c.b))
-    state = (; type = "state", id, preview, crease, residual, solveMs)
+    line = active_crease(c)
+    crease = line === nothing ? nothing :
+             (; a = Tuple(line.a), b = Tuple(line.b),
+        angle = line.angle, side = moving_side(line.a, line.b))
+    state = (; type = "state", id, preview, crease,
+        waterbomb = layout_state(c), bendIssue = bend_issue(c, mesh), residual, solveMs)
     event = preview ? state : merge(state, (; document = document(h)))
     text = JSON.json(event)
     ncodeunits(text) <= 2_000_000 || throw(ArgumentError("Document too large"))

@@ -16,12 +16,18 @@ export const example: FoldDocument = {
 };
 
 /** History entries are indexed by the number of operations already applied. */
-export function stepName(op?: Op): string {
+export function stepName(op?: Op, previous?: Op): string {
   if (!op) return 'A4 sheet';
   if (op.op === 'bend') return 'Hold bend';
   if (op.op === 'release') return 'Release';
   if (op.op === 'clear') return 'Clear crease';
   if (op.op === 'crease') return 'Draw crease';
+  if (op.op === 'waterbomb') {
+    if (previous?.op !== 'waterbomb') return `Waterbomb · ${op.line}`;
+    if (op.horizontal !== previous.horizontal) return op.horizontal === null ? 'Link C' : 'Fix C';
+    if (op.right !== previous.right) return 'Move A';
+    return `Pre-fold ${op.line}`;
+  }
   return op.angle > 0 ? 'Valley fold' : op.angle < 0 ? 'Mountain fold' : 'Unfold';
 }
 
@@ -30,10 +36,20 @@ export function renderHistory(container: HTMLElement, doc: FoldDocument) {
   const { cursor, ops } = doc;
   const rows = container.children;
   while (rows.length > ops.length + 1) container.lastElementChild?.remove();
+  let previous: Op | undefined;
   for (let i = 0; i <= ops.length; i++) {
     const op = ops[i - 1];
     let row = rows.item(i);
-    const key = op && 'angle' in op ? op.op + op.angle : (op?.op ?? 'sheet');
+    const label = stepName(op, previous);
+    let display = op && 'angle' in op ? `${degrees(op.angle)}°` : '';
+    if (op?.op === 'waterbomb') {
+      if (previous?.op !== 'waterbomb' || previous.right !== op.right)
+        display = `${Math.round(op.right * 1e6) / 1000} mm`;
+      else if (previous.horizontal !== op.horizontal)
+        display = op.horizontal === null ? 'A × B' : `${Math.round(op.horizontal * 1e6) / 1000} mm`;
+    }
+    const key = label + display;
+    if (op && (op.op === 'waterbomb' || op.op === 'crease' || op.op === 'clear')) previous = op;
     if (!row || row.getAttribute('data-key') !== key) {
       const button = document.createElement('button');
       button.dataset.index = String(i);
@@ -49,10 +65,10 @@ export function renderHistory(container: HTMLElement, doc: FoldDocument) {
               : op.op === 'clear'
                 ? Eraser
                 : FlipVertical2;
-      button.append(createElement(icon), stepName(op));
+      button.append(createElement(icon), label);
       if (op && 'angle' in op) {
         const value = document.createElement('span');
-        value.textContent = `${degrees(op.angle)}°`;
+        value.textContent = display;
         button.append(value);
       }
       if (row) row.replaceWith(button);

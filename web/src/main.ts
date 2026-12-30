@@ -1,4 +1,5 @@
 import './style.css';
+import './layout.css';
 import {
   Activity,
   ChevronUp,
@@ -10,6 +11,7 @@ import {
   FolderOpen,
   Grid2x2,
   Hand,
+  Link2,
   MoveVertical,
   Origami,
   PenLine,
@@ -24,6 +26,7 @@ import { Bending } from './bending';
 import { StudioClient } from './client';
 import { Diagnostics } from './diagnostics';
 import { degrees, diagonal, example, radians, renderHistory } from './history';
+import { editLayout, layoutPanel, waterbomb } from './layout';
 import type { Command, FoldDocument, FrameState, Mesh } from './protocol';
 import { PaperScene } from './scene';
 
@@ -37,6 +40,7 @@ createIcons({
     File,
     FolderOpen,
     Hand,
+    Link2,
     Waves,
     Pin,
     PinOff,
@@ -111,7 +115,7 @@ function updateTools() {
   button('bend').disabled = !online;
   button('bend').setAttribute('aria-pressed', String(bendMode && !drawing));
   button('hold').hidden = !bendMode || drawing || held;
-  button('hold').disabled = !online;
+  button('hold').disabled = !online || !!current?.bendIssue;
   button('hold').setAttribute('aria-pressed', String(keep));
   button('release').hidden = !held;
   button('release').disabled = !online || bending.releasing;
@@ -121,7 +125,9 @@ function updateTools() {
   button('redo').disabled = !online || doc.cursor >= doc.ops.length;
   button('draw').disabled = !online || !blank || held;
   button('fold').disabled = !online || held;
-  button('open').disabled = button('example').disabled = !online;
+  button('open').disabled = !online;
+  button('example').disabled = button('waterbomb').disabled = !online || held;
+  panel(drawing ? null : (current?.waterbomb ?? null), available);
   button('save').disabled = !current || (held && bending.releasing);
   button('fold').setAttribute('aria-pressed', String(!drawing && !bendMode));
   button('draw').setAttribute('aria-pressed', String(drawing));
@@ -134,16 +140,18 @@ function updateTools() {
           ? 'Releasing…'
           : 'Bend held · drag to orbit'
         : bendMode
-          ? keep
-            ? 'Drag to bend and hold'
-            : 'Drag the paper up or down to bend'
+          ? (current?.bendIssue ??
+            (keep ? 'Drag to bend and hold' : 'Drag the paper up or down to bend'))
           : !current?.crease
             ? 'Choose Crease to draw a fold'
-            : 'Drag the blue handle up or down to fold';
+            : current.waterbomb && current.crease.angle === 0
+              ? 'Drag the square to move A · circle to fold'
+              : 'Drag the round handle up or down to fold';
 }
 function restore() {
   if (committed && current) {
-    scene.show(committed, current.crease);
+    scene.show(committed, current.crease, current.waterbomb, !current.bendIssue);
+    if (!drawing) panel(current.waterbomb, online && !heldPoint());
     showAngle(current.crease?.angle ?? 0);
   }
 }
@@ -192,6 +200,14 @@ function cancel() {
 }
 const scene = new PaperScene(canvas, {
   preview,
+  layoutPreview(right) {
+    const p = current?.waterbomb;
+    if (p) send({ type: 'layout', op: editLayout(p, { right }) });
+  },
+  layoutCommit(right) {
+    const p = current?.waterbomb;
+    if (p) send({ type: 'commit', op: editLayout(p, { right }) });
+  },
   bendStart(at) {
     if (online) bending.start(at);
   },
@@ -253,7 +269,8 @@ const client = new StudioClient({
     }
     if (!drawing) {
       stats.accept(state, start);
-      scene.show(mesh, state.crease);
+      scene.show(mesh, state.crease, state.waterbomb, !state.bendIssue);
+      if (state.preview && state.waterbomb) panel(state.waterbomb, online && !heldPoint());
       if (!state.preview) showAngle(state.crease?.angle ?? 0);
     }
   },
@@ -269,6 +286,18 @@ const client = new StudioClient({
 const bending = new Bending(client, () => {
   bending.end(keep);
   hint('Reached 600 steps. Start a new drag to continue.');
+});
+
+const panel = layoutPanel(get('layout'), (change) => {
+  client.afterEdits(() => {
+    const p = current?.waterbomb;
+    if (!p || heldPoint() || !online || drawing) return;
+    if ('line' in change) {
+      mode(false);
+      if (change.line === p.line) return;
+    }
+    send({ type: 'commit', op: editLayout(p, change) });
+  });
 });
 
 function navigate(type: 'undo' | 'redo') {
@@ -304,6 +333,11 @@ button('release').onclick = () => {
 };
 button('draw').onclick = () => drawMode(true);
 button('clear').onclick = () => send({ type: 'commit', op: { op: 'clear' } });
+button('waterbomb').onclick = () => {
+  mode(false);
+  scene.resetCamera();
+  send({ type: 'commit', op: waterbomb });
+};
 button('example').onclick = () => {
   drawMode(false);
   scene.resetCamera();
@@ -389,7 +423,7 @@ file.onchange = async () => {
   }
 };
 window.addEventListener('keydown', (e) => {
-  if (e.target === numeric || !online) return;
+  if ((e.target instanceof HTMLInputElement && e.target.type === 'number') || !online) return;
   const key = e.key.toLowerCase();
   if (key === 'escape') {
     get('instructions').hidden = get('stats').hidden = true;

@@ -91,6 +91,15 @@ struct BendState
     origin::SVector{3, Float64}
 end
 
+# Both interaction hints and the solver guard use the same material-space test.
+function bend_issue(c::Pattern, mesh)
+    _min_altitude(mesh) >= BEND_MIN_ALTITUDE - eps(paper_spec(:a4).height) && return nothing
+    if c isa Waterbomb && c.horizontal !== nothing
+        return "Crossings too close for Bend. Relink C or move A farther."
+    end
+    return "Crease too close to a corner or edge for Bend."
+end
+
 """
     start_bend(c, at)
 
@@ -105,8 +114,8 @@ function start_bend(c::Pattern, at::PointUV)
     uv = mesh.rest_uv
     # Uniform subdivision preserves aspect ratios. Do not integrate a sliver
     # that needs a smaller time step or a different meshing strategy.
-    _min_altitude(mesh) >= BEND_MIN_ALTITUDE - eps(spec.height) ||
-        throw(ArgumentError("crease too close to a corner or edge for bending"))
+    issue = bend_issue(c, mesh)
+    issue === nothing || throw(ArgumentError(issue))
     vertex = argmin(i -> sum(abs2, uv[i] - at), eachindex(uv))
     far = argmax(p -> sum(abs2, p - at), uv)
     # A patch fixes rotation about the support edge as well as translation.

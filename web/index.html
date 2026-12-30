@@ -39,7 +39,8 @@
         <strong>Controls</strong>
         <p>Bend anywhere on the sheet by dragging up or down. The far corner stays fixed. Turn on Hold before dragging to keep a bend in History. Release lets the paper spring back.</p>
         <p>In Fold, drag the blue handle or moving panel up and down to fold. Drag anywhere else to orbit. Scroll to zoom.</p>
-        <p>In Crease mode, drag from one paper edge to another. A new line replaces the active one. Undo brings it back.</p>
+        <p>In Waterbomb, unfold to drag A’s square endpoint. Linked C follows the crossing. Select A, B or C to pre-fold one line at a time.</p>
+        <p>In Crease mode, drag from one paper edge to another. A new line replaces the active pattern. Undo brings it back.</p>
         <dl><dt>Bend / Fold / Crease</dt><dd>B / F / C</dd><dt>Show mesh</dt><dd>M</dd><dt>Reset view</dt><dd>R</dd><dt>Cancel gesture</dt><dd>Esc</dd><dt>Undo / Redo</dt><dd>⌘ Z / ⇧ ⌘ Z</dd></dl>
       </div>
     </section>
@@ -48,6 +49,18 @@
         <div class="paper-icon"><i data-lucide="file"></i></div>
         <div><h2>A4 paper</h2><span>210 × 297 mm</span></div>
         <button type="button" id="clear" aria-label="Clear crease" title="Clear crease"><i data-lucide="eraser"></i></button>
+      </section>
+      <section id="layout" aria-label="Waterbomb precreases" hidden>
+        <div class="row">
+          <button type="button" id="lineA" data-line="A" title="Pre-fold the adjustable diagonal">A</button>
+          <button type="button" id="lineB" data-line="B" title="Pre-fold the fixed diagonal">B</button>
+          <button type="button" id="lineC" data-line="C" title="Pre-fold the horizontal crease">C</button>
+          <button type="button" id="link" aria-pressed="true"><i data-lucide="link-2"></i><span id="linkLabel">Linked</span></button>
+        </div>
+        <div class="row">
+          <label>A end <input type="number" id="endpoint" min="45" max="145" step="any" aria-label="A endpoint height in millimetres"> mm</label>
+          <span class="readout">C <output id="cHeight"></output> mm</span>
+        </div>
       </section>
       <section class="adjust">
         <div class="row"><h2>Fold angle</h2><span id="kind">Flat</span></div>
@@ -64,7 +77,10 @@
         <div class="row"><h2>History</h2><span id="count"></span></div>
         <div id="history"></div>
       </section>
-      <div class="examples"><button type="button" id="example"><i data-lucide="origami"></i>Use A4 diagonal</button></div>
+      <div class="examples">
+        <button type="button" id="example" title="Use A4 diagonal"><i data-lucide="origami"></i>Diagonal</button>
+        <button type="button" id="waterbomb" title="Use A4 waterbomb precreases"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M4 4L20 20M4 20L20 4M3 12H21"/></svg>Waterbomb</button>
+      </div>
     </aside>
   </main>
   <footer>
