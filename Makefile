@@ -52,7 +52,7 @@ dev: ## Run Vite with live reload alongside a separate make serve process
 	cd web && npm run dev
 
 serve: ## Start the Julia server on http://127.0.0.1:8765
-	$(JULIA) --project=. -e 'using OrigamiSim; serve()'
+	OPENBLAS_NUM_THREADS=1 $(JULIA) --project=. -e 'using OrigamiSim; serve()'
 
 demo: build-web ## Build and serve the demo on http://127.0.0.1:8765
 	$(MAKE) serve

@@ -9,6 +9,8 @@ const TABLE_K = 16000.0
 struct ShellWork
     p::PhysicsData
     contact::ContactData
+    cache::ContactCache
+    free::Vector{Int}
     H::Matrix{Float64}
     rhs::Vector{Float64}
     step::Vector{Offset3}
@@ -18,7 +20,9 @@ end
 
 function ShellWork(m::SheetMesh)
     n=length(m.positions)
-    return ShellWork(build_physics_data(m, BENCH_MATERIAL), ContactData(m), zeros(3n, 3n),
+    data=ContactData(m)
+    return ShellWork(build_physics_data(m, BENCH_MATERIAL), data,
+        ContactCache(m.positions, data), zeros(Int, 3n), zeros(3n, 3n),
         zeros(3n), zeros(Offset3, n), zeros(Offset3, n), zeros(Offset3, n))
 end
 
@@ -73,16 +77,19 @@ function shell_metric!(H, x, p, grip)
 end
 
 # A unilateral table and an optional upper platen. Only the contact set
-# depends on height. No panel is identified as a top or bottom layer.
+# depends on height. During brush preload the ceiling can lie below
+# the table and both unilateral penalties can be active at the same node.
 function table!(g, H, x, ceiling)
     E=0.0
     @inbounds for i in eachindex(x)
         z=x[i][3]
-        depth=z-clamp(z, 0.0, ceiling isa Real ? ceiling : ceiling[i])
-        if !iszero(depth)
-            E+=0.5*TABLE_K*depth^2
-            g[i]+=Offset3(0, 0, TABLE_K*depth)
-            H===nothing || (H[3i, 3i]+=TABLE_K)
+        hi=ceiling isa Real ? ceiling : ceiling[i]
+        low=min(0.0, z)
+        high=max(z-hi, 0.0)
+        if low<0 || high>0
+            E+=0.5*TABLE_K*(low^2+high^2)
+            g===nothing || (g[i]+=Offset3(0, 0, TABLE_K*(low+high)))
+            H===nothing || (H[3i, 3i]+=TABLE_K*((low<0)+(high>0)))
         end
     end
     return E
@@ -96,7 +103,7 @@ function springs!(g, H, x, springs)
         i=s.vertex
         d=x[i]-s.target
         cost+=0.5*s.stiffness*_dot3(d, d)
-        g[i]+=s.stiffness*d
+        g===nothing || (g[i]+=s.stiffness*d)
         if H!==nothing
             for k in (3i - 2):(3i)
                 H[k, k]+=s.stiffness
@@ -106,16 +113,18 @@ function springs!(g, H, x, springs)
     return cost
 end
 
-function shell_terms!(g, H, x, w, grip, ceiling, springs = ())
+function shell_terms!(g, H, x, w, grip, ceiling, springs = (), cache = nothing)
     p=w.p
     H===nothing || shell_metric!(H, x, p, grip)
-    residual!(g, x, p; grab = grip)
+    g===nothing || residual!(g, x, p; grab = grip)
     E=energy(x, p; grab = grip)
     E+=springs!(g, H, x, springs)
     E+=table!(g, H, x, ceiling)
-    cost, count, gap=contact!(g, H, x, w.contact, CONTACT_GAP, CONTACT_K)
-    @inbounds for i in eachindex(x)
-        p.pinned[i] && (g[i]=zero(Offset3))
+    cost, count, gap=contact!(g, H, x, w.contact, CONTACT_GAP, CONTACT_K, cache)
+    if g!==nothing
+        @inbounds for i in eachindex(x)
+            p.pinned[i] && (g[i]=zero(Offset3))
+        end
     end
     return E+cost, count, gap
 end
@@ -124,22 +133,38 @@ function direction!(w, damping)
     H=w.H
     g=w.gradient
     rhs=w.rhs
-    @inbounds for i in eachindex(g), k in 1:3
-
-        row=3i-3+k
-        if w.p.pinned[i]
-            for j in axes(H, 1)
-                H[j, row]=0.0
-                H[row, j]=0.0
+    free=w.free
+    n=0
+    @inbounds for i in eachindex(g)
+        w.p.pinned[i] && continue
+        for k in 1:3
+            n+=1
+            free[n]=3i-3+k
+            rhs[n]=-g[i][k]
+        end
+    end
+    fill!(w.step, zero(Offset3))
+    iszero(n) && return nothing
+    # The fixed increments are zero. Pack the free principal submatrix
+    # into the lower triangle in place. Monotone indices ensure every
+    # write precedes its source in both row and column.
+    if n<length(rhs)
+        @inbounds for col in 1:n
+            j=free[col]
+            for row in col:n
+                H[row, col]=H[free[row], j]
             end
         end
-        H[row, row]+=damping
-        rhs[row]=-g[i][k]
     end
-    ldiv!(cholesky!(Symmetric(H, :L)), rhs)
-    @inbounds for i in eachindex(g)
-        w.step[i]=Offset3(rhs[3i - 2], rhs[3i - 1], rhs[3i])
+    @inbounds for i in 1:n
+        H[i, i]+=damping
     end
+    A=view(H, 1:n, 1:n)
+    ldiv!(cholesky!(Symmetric(A, :L)), view(rhs, 1:n))
+    @inbounds for col in 3:3:n
+        w.step[free[col] ÷ 3]=Offset3(rhs[col - 2], rhs[col - 1], rhs[col])
+    end
+
     # Limit linearization error before asking CCD about the swept surface.
     distance=maximum(sqrt∘_normsq, w.step)
     scale=min(1.0, 0.015/max(distance, 1e-15))
@@ -182,7 +207,7 @@ end
 function minimize!(
         x, w, grip, n; ceiling = Inf, damping = 0.12, springs = (), motion = nothing)
     for _ in 1:n
-        E, _, _=shell_terms!(w.gradient, w.H, x, w, grip, ceiling, springs)
+        E, _, _=shell_terms!(w.gradient, w.H, x, w, grip, ceiling, springs, w.cache)
         isfinite(E) ||
             throw(ArgumentError("The sheet became unstable. Try a shorter pull."))
         maximum(_normsq, w.gradient)<1e-14 && break
@@ -191,15 +216,16 @@ function minimize!(
         @inbounds for i in eachindex(x)
             slope+=_dot3(w.gradient[i], w.step[i])
         end
-        alpha=contact_limit(x, w.step, w.contact, CONTACT_GAP)
+        alpha=contact_limit(x, w.step, w.contact, CONTACT_GAP, w.cache)
         accepted=false
         while alpha>=1e-6
             @inbounds for i in eachindex(x)
                 w.trial[i]=x[i]+alpha*w.step[i]
             end
             if hinge_safe(x, w.trial, w.p.hinge_edges)
+                # Armijo backtracking needs only the scalar energy.
                 trial, _, _=shell_terms!(
-                    w.gradient, nothing, w.trial, w, grip, ceiling, springs)
+                    nothing, nothing, w.trial, w, grip, ceiling, springs, w.cache)
                 if trial<=E+1e-4*alpha*slope
                     copyto!(x, w.trial)
                     isnothing(motion) || sample_motion!(motion, x)

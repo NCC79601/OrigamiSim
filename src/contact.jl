@@ -12,6 +12,8 @@ function ContactData(mesh::SheetMesh)
     return ContactData(copy(mesh.triangles), unique!(sort!(edges)))
 end
 
+include("contact_cache.jl")
+
 @inline function _segment_weight(r, u)
     q = _dot3(u, u)
     return q > 0 ? clamp(_dot3(r, u)/q, 0.0, 1.0) : 0.0
@@ -73,9 +75,11 @@ function _add_contact!(g, H, ids, r, w, d, gap, k)
     # Distance has no unique gradient at zero. CCD keeps admissible paths separated.
     d > 0 || return
     n = r/d
-    force = (k*(d-gap))*n
-    @inbounds for i in 1:4
-        g[ids[i]] += w[i]*force
+    if g!==nothing
+        force = (k*(d-gap))*n
+        @inbounds for i in 1:4
+            g[ids[i]] += w[i]*force
+        end
     end
     if H !== nothing
         @inbounds for j in 1:4, b in 1:3
@@ -97,7 +101,7 @@ end
     d = sqrt(_dot3(r, r))
     e, count, closest = state
     if d < gap
-        _add_contact!(g, H, ids, r, w, d, gap, k)
+        (g===nothing && H===nothing) || _add_contact!(g, H, ids, r, w, d, gap, k)
         e += 0.5*k*(gap-d)^2
         count += 1
     end
@@ -105,21 +109,27 @@ end
 end
 
 """
-Accumulate the gradient and optional xyz-interleaved Gauss-Newton matrix of
+Accumulate the requested gradient and xyz-interleaved Gauss-Newton matrix of
 the quadratic distance penalty. Return joules, active primitive pairs, and
 the nearest disjoint-feature distance in meters (Inf for no eligible pairs).
 At a tie, use the first minimizing witness in a fixed traversal.
+The optional solver cache restricts traversal to a conservative neighborhood.
+With that cache the distance is capped at the penalty gap.
 """
-function contact!(gradient::Vector{Offset3}, H::Union{Nothing, Matrix{Float64}},
-        x::Vector{Offset3}, data::ContactData, gap::Float64, stiffness::Float64)
-    state = (0.0, 0, Inf)
-    @inbounds for (a, b, c) in data.faces
+function contact!(
+        gradient::Union{Nothing, Vector{Offset3}}, H::Union{Nothing, Matrix{Float64}},
+        x::Vector{Offset3}, data::ContactData, gap::Float64, stiffness::Float64,
+        cache::Union{Nothing, ContactCache} = nothing)
+    state = (0.0, 0, cache===nothing ? Inf : gap)
+    cache===nothing || _contact_candidates!(cache, x, nothing, data, gap)
+    @inbounds for (row, (a, b, c)) in pairs(data.faces)
         lo = min.(x[a], x[b], x[c])
         hi = max.(x[a], x[b], x[c])
-        for i in eachindex(x)
+        for idx in _candidates(cache, row, length(x))
+            i=Int(idx)
             p = x[i]
             maximum(max.(lo-p, p-hi)) >= max(gap, state[3]) && continue
-            (i==a || i==b || i==c) && continue
+            cache===nothing && (i==a || i==b || i==c) && continue
             state = _pair_energy!(
                 gradient, H, x, (i, a, b, c), Val(:vf), gap, stiffness, state)
         end
@@ -127,11 +137,12 @@ function contact!(gradient::Vector{Offset3}, H::Union{Nothing, Matrix{Float64}},
     @inbounds for i in eachindex(data.edges)
         a, b = data.edges[i]
         lo, hi = min.(x[a], x[b]), max.(x[a], x[b])
-        for j in 1:(i - 1)
+        for idx in _candidates(cache, length(data.faces)+i, i-1)
+            j=Int(idx)
             c, d = data.edges[j]
             lower = max.(lo-max.(x[c], x[d]), min.(x[c], x[d])-hi)
             maximum(lower) >= max(gap, state[3]) && continue
-            (a==c || a==d || b==c || b==d) && continue
+            cache===nothing && (a==c || a==d || b==c || b==d) && continue
             state = _pair_energy!(
                 gradient, H, x, (a, b, c, d), Val(:ee), gap, stiffness, state)
         end
@@ -190,16 +201,19 @@ Bound the fraction of a linear trial step from a separated configuration.
 Use swept boxes and conservative advancement for disjoint vertex-face and
 edge-edge pairs. The penalty gap is soft. Only crossing is forbidden.
 """
-function contact_limit(x::Vector{Offset3}, dx::Vector{Offset3}, data::ContactData, gap::Float64)
+function contact_limit(x::Vector{Offset3}, dx::Vector{Offset3}, data::ContactData,
+        gap::Float64, cache::Union{Nothing, ContactCache} = nothing)
+    cache===nothing || _contact_candidates!(cache, x, dx, data, gap)
     cap = 1.0
-    @inbounds for (a, b, c) in data.faces
+    @inbounds for (row, (a, b, c)) in pairs(data.faces)
         p, q, r = x[a]+dx[a], x[b]+dx[b], x[c]+dx[c]
         lo = min.(x[a], x[b], x[c], p, q, r)
         hi = max.(x[a], x[b], x[c], p, q, r)
-        for i in eachindex(x)
+        for idx in _candidates(cache, row, length(x))
+            i=Int(idx)
             u, v = x[i], x[i]+dx[i]
             maximum(max.(lo-max.(u, v), min.(u, v)-hi)) > _CCD_EPS && continue
-            (i==a || i==b || i==c) && continue
+            cache===nothing && (i==a || i==b || i==c) && continue
             cap = _pair_limit(Val(:vf), x, dx, (i, a, b, c), cap, gap)
         end
     end
@@ -208,12 +222,13 @@ function contact_limit(x::Vector{Offset3}, dx::Vector{Offset3}, data::ContactDat
         p, q = x[a]+dx[a], x[b]+dx[b]
         lo = min.(x[a], x[b], p, q)
         hi = max.(x[a], x[b], p, q)
-        for j in 1:(i - 1)
+        for idx in _candidates(cache, length(data.faces)+i, i-1)
+            j=Int(idx)
             c, d = data.edges[j]
             r, s = x[c]+dx[c], x[d]+dx[d]
             lower = max.(lo-max.(x[c], x[d], r, s), min.(x[c], x[d], r, s)-hi)
             maximum(lower) > _CCD_EPS && continue
-            (a==c || a==d || b==c || b==d) && continue
+            cache===nothing && (a==c || a==d || b==c || b==d) && continue
             cap = _pair_limit(Val(:ee), x, dx, (a, b, c, d), cap, gap)
         end
     end
