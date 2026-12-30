@@ -46,7 +46,8 @@ function _pressure_parents(original)
     return Dict(uv[i]+0.5*(uv[j]-uv[i])=>(i, j) for (i, j, _, _) in original.hinge_edges)
 end
 
-function pressure_pass(b, m, points::Vector{PointUV}; motion = nothing)::SheetMesh
+function pressure_pass(
+        b, m, points::Vector{PointUV}; motion = nothing, dense = false)::SheetMesh
     isnothing(b.held) || return m
     metric=_pressure_metric(b, m, points)
     n=length(b.mesh.positions)
@@ -60,7 +61,10 @@ function pressure_pass(b, m, points::Vector{PointUV}; motion = nothing)::SheetMe
         w=get(metric, (i, j), 0.0)
         w>0 && _pressure_shape(m.rest_uv, i, j, k, l) ? w : 0.0
     end
-    out=_split_long_hinges(m, weight, 0.018, 6)
+    # Subdivide in bounded batches. A second pass can use the curvature
+    # measured under load, without spending the full budget at pickup.
+    out=dense ? _split_long_hinges(m, weight, 0.012, 16; limit = DENSE_LIMIT) :
+        _split_long_hinges(m, weight, 0.018, 6)
     out===m && return m
     apply_anchors!(out, b.anchors)
     out.pinned[eachindex(m.pinned)].=m.pinned
@@ -79,8 +83,8 @@ function pressure_pass(b, m, points::Vector{PointUV}; motion = nothing)::SheetMe
 end
 
 """Create a private mesh before a free press. Empty points load the whole sheet."""
-function adaptive_pressure(b, points::Vector{PointUV})::SheetMesh
-    m=pressure_pass(b, b.mesh, points)
+function adaptive_pressure(b, points::Vector{PointUV}; dense = false, motion = nothing)::SheetMesh
+    m=pressure_pass(b, b.mesh, points; dense, motion)
     return m===b.mesh ? deepcopy(m) : m
 end
 
@@ -157,7 +161,7 @@ function compact_pressure(b, m, original::SheetMesh; motion = nothing)::SheetMes
         _relaxed_midpoint(b, m, edges, v, key...) || (keep[key]=0.5)
     end
     n+length(keep)==length(m.positions) && return m
-    out=_adapt_edges(original, ContactData(original).edges, keep)
+    out=_adapt_edges(original, ContactData(original).edges, keep; limit = DENSE_LIMIT)
     isnothing(out) && return m
     source=Dict(p=>i for (i, p) in pairs(m.rest_uv))
     ids=[source[p] for p in out.rest_uv]

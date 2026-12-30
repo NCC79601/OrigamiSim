@@ -8,119 +8,147 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Cpath fill='%232957e7' d='M1 5L35 1 19 34 14 18Z'/%3E%3Cpath fill='%2390baff' d='M1 5L35 1 14 18Z'/%3E%3C/svg%3E">
 </head>
 <body>
-  <header>
-    <div class="brand"><svg viewBox="0 0 36 36" width="34" height="34" aria-hidden="true"><path fill="#2358de" d="M1 6L35 2 19 34 14 18Z"/><path fill="#80aeff" d="M1 6L35 2 14 18Z"/><path fill="#16398a" d="M14 18L19 34 9 23Z"/></svg>OrigamiSim</div>
-    <button type="button" id="stock" aria-controls="paperMenu" aria-label="Paper size" title="Choose paper"><span id="stockName">Square</span><span id="size">200 × 200 mm</span><i data-lucide="chevron-down"></i></button>
-    <div class="actions">
-      <button type="button" id="undo" aria-label="Undo" title="Undo · ⌘ Z" disabled><i data-lucide="undo-2"></i></button>
-      <button type="button" id="redo" aria-label="Redo" title="Redo · ⇧ ⌘ Z" disabled><i data-lucide="redo-2"></i></button>
-      <button type="button" id="recent" aria-label="History" aria-controls="timeline" title="History"><i data-lucide="history"></i></button>
-      <span class="divider"></span>
-      <input id="file" type="file" hidden accept=".json,application/json">
-      <button type="button" id="new" title="New blank sheet" aria-label="New"><i data-lucide="file-plus"></i><span>New</span></button>
-      <button type="button" id="open" title="Open a saved sheet" aria-label="Open"><i data-lucide="folder-open"></i><span>Open</span></button>
-      <button type="button" id="save" class="primary" title="Save sheet" aria-label="Save" disabled><i data-lucide="download"></i><span>Save</span></button>
+  <header class="navbar bg-body border-bottom flex-nowrap">
+    <div class="hstack">
+      <div class="navbar-brand d-flex align-items-center gap-2 mb-0"><svg viewBox="0 0 36 36" width="34" height="34" aria-hidden="true"><path fill="#2358de" d="M1 6L35 2 19 34 14 18Z"/><path fill="#80aeff" d="M1 6L35 2 14 18Z"/><path fill="#16398a" d="M14 18L19 34 9 23Z"/></svg><span>OrigamiSim</span></div>
+      <button type="button" class="btn btn-light dropdown-toggle" id="stock" aria-controls="paperMenu" aria-label="Paper size" title="Choose paper">
+        <span id="stockName">Square</span><span class="text-body-secondary" id="size">200 × 200 mm</span>
+      </button>
+    </div>
+    <div class="btn-toolbar flex-nowrap align-items-center" role="toolbar" aria-label="Document">
+      <fieldset class="btn-group" aria-label="History">
+        <button type="button" class="btn btn-light" id="undo" aria-label="Undo" title="Undo · ⌘ Z" disabled><i data-lucide="undo-2"></i></button>
+        <button type="button" class="btn btn-light" id="redo" aria-label="Redo" title="Redo · ⇧ ⌘ Z" disabled><i data-lucide="redo-2"></i></button>
+        <button type="button" class="btn btn-light" id="recent" aria-label="History" aria-controls="timeline" title="History"><i data-lucide="history"></i></button>
+      </fieldset>
+      <div class="vr" aria-hidden="true"></div>
+      <div class="actions d-flex gap-1">
+        <input id="file" type="file" hidden accept=".json,application/json">
+        <button type="button" class="btn btn-light" id="new" title="New blank sheet" aria-label="New"><i data-lucide="file-plus"></i><span>New</span></button>
+        <button type="button" class="btn btn-light" id="open" title="Open a saved sheet" aria-label="Open"><i data-lucide="folder-open"></i><span>Open</span></button>
+        <button type="button" class="btn btn-primary" id="save" title="Save sheet" aria-label="Save" disabled><i data-lucide="download"></i><span>Save</span></button>
+      </div>
     </div>
   </header>
+  <nav class="toolbar nav nav-pills bg-body" aria-label="Paper tools">
+    <button type="button" class="nav-link" id="grab" data-tool="grab" title="Match corners or edges · G"><i data-lucide="hand"></i>Grab</button>
+    <button type="button" class="nav-link" id="pull" data-tool="pull" title="Move a single point freely · D"><i data-lucide="move"></i>Pull</button>
+    <button type="button" class="nav-link" id="brush" data-tool="brush" title="Press along a bend · B"><i data-lucide="fingerprint"></i>Press</button>
+    <button type="button" class="nav-link" id="pin" data-tool="pin" title="Add or remove fixed points · P"><i data-lucide="pin"></i>Pin</button>
+    <button type="button" class="nav-link" id="pick" data-tool="pick" title="Select one or more faces · L"><i data-lucide="layers"></i>Layer</button>
+    <button type="button" class="nav-link" id="angle" data-tool="angle" title="Select a crease and scroll · A"><i data-lucide="drafting-compass"></i>Angle</button>
+    <button type="button" class="nav-link" id="guide" data-tool="through" title="Construct a crease · C"><i data-lucide="pencil-line"></i>Guide</button>
+  </nav>
   <main id="stage">
     <canvas aria-label="Paper workspace"></canvas>
-    <nav class="toolbar float" aria-label="Paper tools">
-      <button type="button" id="grab" data-tool="grab" title="Match corners or edges · G"><i data-lucide="hand"></i>Grab</button>
-      <button type="button" id="pull" data-tool="pull" title="Move a single point freely · D"><i data-lucide="move"></i>Pull</button>
-      <button type="button" id="brush" data-tool="brush" title="Press along a bend · B"><i data-lucide="fingerprint"></i>Press</button>
-      <button type="button" id="pin" data-tool="pin" title="Add or remove fixed points · P"><i data-lucide="pin"></i>Pin</button>
-      <button type="button" id="pick" data-tool="pick" title="Choose one layer · L"><i data-lucide="layers"></i>Layer</button>
-      <button type="button" id="angle" data-tool="angle" title="Select a crease and scroll · A"><i data-lucide="drafting-compass"></i>Angle</button>
-      <button type="button" id="guide" data-tool="through" title="Construct a crease · C"><i data-lucide="pencil-line"></i>Guide</button>
+    <div class="context btn-toolbar bg-body rounded-3 border shadow-sm align-items-center p-1 gap-1" role="toolbar" aria-label="Tool options">
+      <div class="hstack gap-1" id="turn" hidden>
+        <span class="text-body-secondary px-2" id="actual" aria-live="polite"></span>
+        <div class="input-group input-group-sm">
+          <input class="form-control" type="number" min="-175" max="175" step="1" id="degrees" aria-label="Target angle">
+          <span class="input-group-text">°</span>
+        </div>
+        <button type="button" class="btn btn-light" id="cycle" title="Pick another crease here">Next</button>
+        <button type="button" class="btn btn-light" id="reverse" title="Reverse mountain and valley">Reverse</button>
+        <button type="button" class="btn btn-light" id="zero" title="Set zero degrees">Flat</button>
+        <button type="button" class="btn-close" id="endTurn" aria-label="Deselect crease"></button>
+      </div>
+      <div id="lock" class="hstack" hidden>
+        <span id="layer" class="text-body-secondary px-2" aria-live="polite"></span>
+        <button type="button" class="btn btn-light" id="next" title="Cycle through the layers at this point">Next</button>
+        <button type="button" class="btn btn-light" id="toggleFace" title="Add the focused face">Add</button>
+        <button type="button" class="btn btn-light dropdown-toggle" id="selectionCount" aria-controls="selectionMenu" title="Review selected faces"><span id="selectedNumber"></span> <span class="detail">selected</span></button>
+        <button type="button" class="btn btn-primary" id="merge" title="Merge selected faces until split">Merge</button>
+      </div>
+      <button type="button" class="btn btn-primary" id="liftFlap" title="Lift this folded corner" hidden>Lift</button>
+      <button type="button" class="btn btn-primary" id="spread" title="Open the lifted fold" hidden>Spread</button>
+      <button type="button" class="btn btn-light" id="lower" title="Press the selection toward the table" hidden>Press down</button>
+      <fieldset class="btn-group" id="pins" aria-label="Pin mode" hidden>
+        <button type="button" class="btn btn-light" id="pointMode" data-tool="pin">Point</button>
+        <button type="button" class="btn btn-light" id="clamp" data-tool="clamp"><i data-lucide="lock"></i>Clamp panel</button>
+        <button type="button" class="btn btn-light" id="done" title="Return to Grab · Esc">Done</button>
+      </fieldset>
+      <div class="hstack" id="guides" hidden>
+        <fieldset class="btn-group" aria-label="Guide type">
+          <button type="button" class="btn btn-light" data-tool="through" id="through">Through points</button>
+          <button type="button" class="btn btn-light" data-tool="align" id="align">Align edges</button>
+        </fieldset>
+        <label class="form-check"><input class="form-check-input" id="mountain" type="checkbox"> Mountain</label>
+      </div>
+      <button type="button" class="btn btn-primary" id="fullBend" title="Press the full length of this bend" hidden><i data-lucide="fingerprint"></i><span id="fullBendLabel">Press full bend</span></button>
+      <label class="form-check" id="keepRow" title="Keep the grip after pressing the whole bend" hidden><input type="checkbox" class="form-check-input" id="keep">Keep holding</label>
+      <label class="form-check" id="liftRow" hidden><input type="checkbox" class="form-check-input" id="lift" checked>Lift</label>
+      <button type="button" class="btn btn-light" id="release" hidden><i data-lucide="hand"></i><span>Let go</span></button>
+      <fieldset class="btn-group" id="handling" aria-label="Sheet actions">
+        <button type="button" class="btn btn-light" id="resume" title="Return to the last held bend" hidden><i data-lucide="fingerprint"></i>Continue pressing</button>
+        <button type="button" class="btn btn-light" id="unfold" title="Spread the sheet and keep its creases · U" hidden><i data-lucide="unfold-horizontal"></i>Unfold</button>
+        <button type="button" class="btn btn-light" id="flip" title="Turn the sheet over · F"><i data-lucide="flip-horizontal-2"></i>Turn over</button>
+      </fieldset>
+      <button type="button" class="btn btn-light" id="press" aria-label="Flatten all" title="Press down and release the entire stack" hidden><i data-lucide="fold-vertical"></i><span>Flatten</span></button>
+      <button type="button" class="btn-close" id="unlock" title="Clear selection · Esc" aria-label="Unlock" hidden></button>
+    </div>
+    <aside class="constraints card shadow-sm" aria-label="Fixed and merged faces">
+      <div hidden id="bonds">
+        <button type="button" class="btn btn-light" id="split" title="Split merged faces"><i data-lucide="layers"></i>Split</button>
+        <button type="button" class="btn btn-light dropdown-toggle" id="showBonds" title="Choose a pair to split" aria-controls="bondMenu" hidden>Split</button>
+      </div>
+      <div class="hstack" hidden id="restraints">
+        <button type="button" class="btn btn-light dropdown-toggle" id="showPins" title="Manage pins" aria-label="Manage pins" aria-controls="fixedMenu"><i data-lucide="pin"></i><span id="pinCount"></span></button>
+        <button type="button" class="btn btn-light" id="clearPins" title="Release all pins" aria-label="Release all pins"><i data-lucide="pin-off"></i></button>
+      </div>
+    </aside>
+    <div id="hint" aria-live="polite" class="text-body-secondary"></div>
+    <div id="toast" role="status" class="alert alert-dark" hidden></div>
+    <nav id="view-navigation" class="btn-toolbar bg-body rounded-3 border shadow-sm" aria-label="View navigation">
+      <button type="button" class="btn btn-light" id="reset" aria-label="Reset view" title="Reset view · R"><i data-lucide="scan"></i></button>
+      <button type="button" class="btn btn-light" id="wire" aria-label="Show mesh" title="Show mesh" aria-pressed="false"><i data-lucide="grid-2x2"></i></button>
+      <button type="button" class="btn btn-light" id="refine" title="Refine mesh" hidden>Refine</button>
     </nav>
-    <div class="context float">
-      <div class="group" id="turn" hidden>
-        <span id="actual" aria-live="polite"></span>
-        <label title="Target angle in degrees"><input type="number" min="-175" max="175" step="1" id="degrees" aria-label="Target angle">°</label>
-        <button type="button" id="cycle" title="Pick another crease here">Next</button>
-        <button type="button" id="reverse" title="Reverse mountain and valley">Reverse</button>
-        <button type="button" id="zero" title="Set zero degrees">Flat</button>
-        <button type="button" id="endTurn" aria-label="Deselect crease"><i data-lucide="x"></i></button>
-      </div>
-      <div class="group" id="lock" hidden>
-        <span id="layer" aria-live="polite"></span>
-        <button type="button" id="next" title="Cycle through the layers at this point">Next</button>
-        <button type="button" id="merge" title="Choose a second face to merge">Merge</button>
-        <button type="button" id="unlock" title="Release selection" aria-label="Unlock"><i data-lucide="x"></i></button>
-      </div>
-      <button type="button" id="lower" title="Push the selection toward the table, then release" hidden>Press down</button>
-      <div class="group" id="pins" hidden>
-        <button type="button" id="pointMode" data-tool="pin">Point</button>
-        <button type="button" id="clamp" data-tool="clamp"><i data-lucide="lock"></i>Clamp panel</button>
-        <button type="button" id="done" title="Return to Grab · Esc">Done</button>
-      </div>
-      <div class="group" id="guides" hidden>
-        <button type="button" data-tool="through" id="through">Through points</button><button type="button" data-tool="align" id="align">Align edges</button>
-        <label><input id="mountain" type="checkbox"> Mountain</label>
-      </div>
-      <button type="button" id="fullBend" title="Press the full length of this bend" hidden><i data-lucide="fingerprint"></i><span id="fullBendLabel">Press full bend</span></button>
-      <label id="keepRow" title="Keep the grip even after pressing the whole bend" hidden><input type="checkbox" id="keep"> Keep holding</label>
-      <label id="liftRow" hidden><input type="checkbox" id="lift" checked> Lift</label>
-      <button type="button" id="release" hidden><i data-lucide="hand"></i><span>Let go</span></button>
-      <div class="group" id="handling">
-        <button type="button" id="resume" title="Return to the last held bend" hidden><i data-lucide="fingerprint"></i>Continue pressing</button>
-        <button type="button" id="unfold" title="Spread the sheet and keep its creases · U" hidden><i data-lucide="unfold-horizontal"></i>Unfold</button>
-        <button type="button" id="flip" title="Turn the sheet over · F"><i data-lucide="flip-horizontal-2"></i>Turn over</button>
-      </div>
-      <button type="button" id="press" title="Press down and release the entire stack" hidden><i data-lucide="fold-vertical"></i><span>Flatten</span></button>
-    </div>
-    <div class="view float">
-      <button type="button" id="reset" aria-label="Reset view" title="Reset view · R"><i data-lucide="scan"></i></button>
-      <button type="button" id="wire" aria-label="Show mesh" title="Show mesh"><i data-lucide="grid-2x2"></i></button>
-    </div>
-    <div class="constraints">
-      <div class="float" hidden id="bonds">
-        <button type="button" id="split" title="Split merged faces"><i data-lucide="layers"></i>Split</button>
-        <button type="button" id="showBonds" title="Choose a pair to split" aria-controls="bondMenu" hidden>Split</button>
-      </div>
-      <div class="restraints float" hidden id="restraints">
-        <button type="button" id="showPins" title="Manage pins" aria-label="Manage pins" aria-controls="fixedMenu"><i data-lucide="pin"></i><span id="pinCount"></span></button>
-        <button type="button" id="clearPins" title="Release all pins" aria-label="Release all pins"><i data-lucide="pin-off"></i><span>Release all</span></button>
-      </div>
-    </div>
-    <div id="hint"></div><div id="toast" role="status" hidden></div>
-    <div class="utility float">
-      <button type="button" id="metrics" aria-controls="diagnostics" title="Diagnostics" aria-label="Diagnostics"><i data-lucide="activity"></i></button>
-      <button type="button" id="help" aria-controls="instructions" title="Shortcuts" aria-label="Shortcuts"><i data-lucide="circle-help"></i></button>
-    </div>
-    <div class="popup" id="paperMenu" hidden>
+    <fieldset class="utility btn-group" aria-label="Studio help">
+      <button type="button" class="btn btn-light" id="metrics" aria-controls="diagnostics" title="Diagnostics" aria-label="Diagnostics"><i data-lucide="activity"></i></button>
+      <button type="button" class="btn btn-light" id="help" aria-controls="instructions" title="Shortcuts" aria-label="Shortcuts"><i data-lucide="circle-help"></i></button>
+    </fieldset>
+    <section class="popup card shadow" id="paperMenu" hidden>
       <h2>Start a new sheet</h2>
-      <button type="button" id="square"><i data-lucide="square"></i>Square<span>200 × 200 mm</span></button>
-      <button type="button" id="a4"><i data-lucide="file"></i>A4<span>210 × 297 mm</span></button>
-    </div>
-    <section class="popup" id="bondMenu" hidden>
+      <div class="list-group list-group-flush">
+        <button type="button" class="list-group-item list-group-item-action" id="square"><i data-lucide="square"></i>Square<span>200 × 200 mm</span></button>
+        <button type="button" class="list-group-item list-group-item-action" id="a4"><i data-lucide="file"></i>A4<span>210 × 297 mm</span></button>
+      </div>
+    </section>
+    <section class="popup card shadow" id="selectionMenu" hidden>
+      <h2>Selected faces</h2>
+      <p>Click a face to remove it from the selection.</p>
+      <div class="list-group list-group-flush" id="selectionList"></div>
+    </section>
+    <section class="popup card shadow" id="bondMenu" hidden>
       <h2>Split a pair</h2>
       <p>Hover to locate both faces. Click to split.</p>
-      <div id="bondList"></div>
+      <div class="list-group list-group-flush" id="bondList"></div>
     </section>
-    <section class="popup" id="fixedMenu" hidden>
-      <div class="row"><h2>Fixed points</h2><span id="fixed"></span></div>
-      <div id="anchors"></div><p id="support"></p>
-      <button type="button" id="clearRaised" hidden>Release raised pins</button>
+    <section class="popup card shadow" id="fixedMenu" hidden>
+      <div class="d-flex justify-content-between align-items-center"><h2>Fixed points</h2><span class="badge text-bg-light" id="fixed"></span></div>
+      <div class="list-group list-group-flush" id="anchors"></div><p id="support"></p>
+      <button type="button" class="btn btn-light" id="clearRaised" hidden>Release raised pins</button>
     </section>
-    <section class="popup" id="timeline" hidden>
-      <div class="row"><h2>History</h2><span id="count"></span></div>
-      <ol id="history"></ol>
+    <section class="popup card shadow" id="timeline" hidden>
+      <div class="d-flex justify-content-between align-items-center"><h2>History</h2><span class="badge text-bg-light" id="count"></span></div>
+      <ol class="list-group list-group-flush" id="history"></ol>
     </section>
-    <div id="diagnostics" class="popup bottom" hidden>
-      <div class="row"><h2>Diagnostics</h2><span id="connection">Connecting…</span></div>
+    <section id="diagnostics" class="popup bottom card shadow" hidden>
+      <div class="d-flex justify-content-between align-items-center"><h2>Diagnostics</h2><span class="badge text-bg-light" id="connection">Connecting…</span></div>
       <p id="mesh"></p><p id="memory"></p><div id="readout"></div>
-    </div>
-    <section id="instructions" class="popup bottom" hidden>
-      <h2>Move the view</h2>
-      <p>Drag the background to orbit. Shift-drag or right-drag to pan. Scroll to zoom. Use the cube to choose a view.</p>
+    </section>
+    <section id="instructions" class="popup bottom card shadow" hidden>
       <h2>Fold by hand</h2>
-      <p>Match corners or edges. Brush near the bend in several passes or choose Press full bend. The hand stays until the crease is complete. Let go releases it early. Continue pressing restores the grip.</p>
-      <p>Use Pull or hold Alt to lift a point. Scroll during the drag to change depth. Pin several points or clamp a panel.</p>
-      <p>In Press, click a free flap to push it down or drag to crease. For a hidden flap, choose Layer, then Press down. Flatten presses the whole sheet. Open the pins menu to release raised supports.</p>
-      <p>Press A, click a crease and scroll to change its target angle. Hold Shift for finer steps. Reverse switches mountain and valley.</p>
-      <p>Choose a Layer and click Merge. Click a second face or use Next to pick underneath, then click Merge pair. The faces stay together until you click Split.</p>
-      <p>G Grab · D Pull · B Press · P Pin · L Layer · C Guide<br>U Unfold · F Turn over · R Reset · Esc Cancel</p>
+      <p><kbd>G</kbd> Grab a corner or edge. Brush along the bend in one or more passes or press the full bend. Let go to stop early.</p>
+      <p><kbd>D</kbd> Pull a point, or hold Alt while dragging. Scroll to adjust depth. <kbd>P</kbd> Pin a point or clamp a panel.</p>
+      <p><kbd>B</kbd> Press a flap down or drag to crease. Flatten applies pressure to the whole sheet.</p>
+      <p><kbd>L</kbd> Layer selects faces. Use Next and Add to include a hidden face. Merge keeps the selection together until Split.</p>
+      <p><kbd>A</kbd> Select a crease and scroll to adjust its angle. Hold Shift for finer control. <kbd>C</kbd> Draw a guide.</p>
+      <p>Choose a free folded corner with Layer. Lift raises it. Spread opens the fold before pressing down. Show mesh to refine selected faces or the sheet.</p>
+      <h2>Navigate</h2>
+      <p>Drag the background to orbit, Shift-drag to pan and scroll to zoom. Click the cube for standard views.</p>
+      <p><kbd>U</kbd> Unfold · <kbd>F</kbd> Turn over · <kbd>R</kbd> Reset · <kbd>Esc</kbd> Cancel</p>
     </section>
   </main>
   <script type="module" src="/src/main.ts"></script>

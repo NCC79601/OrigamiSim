@@ -77,6 +77,11 @@ end
     @test extra.pinned==O.anchor_mask(extra, only(clamped.anchors))
     dense=create_rect_mesh(paper_spec(:square); nx = 11, ny = 14)
     full=O.BenchState(O.Score[], O.Anchor[], dense, false, 0, 0.0, nothing, false, true)
-    @test_throws ArgumentError O.pin_mesh(full, at)
+    test_at=sum(i->dense.rest_uv[i], first(dense.triangles))/3
+    @test length(O.pin_mesh(full, test_at).positions)==181
+    large=create_rect_mesh(paper_spec(:square); nx = 19, ny = 31)
+    cap=O.BenchState(O.Score[], O.Anchor[], large, false, 0, 0.0, nothing, false, true)
+    @test length(large.positions)==O.DENSE_LIMIT
+    @test_throws ArgumentError O.pin_mesh(cap, at)
     @test O.pin_mesh(full, V(0, 0)).positions==dense.positions
 end

@@ -1,12 +1,16 @@
+# Keep the original automatic split budget on replay. Dense loads and
+# explicit material constraints can use the larger absolute budget.
 const ADAPT_LIMIT = 180
+const DENSE_LIMIT = 640
+_auto_limit(m) = length(m.rest_uv)>ADAPT_LIMIT ? DENSE_LIMIT : ADAPT_LIMIT
 const ADAPT_ALTITUDE = 0.001
 
 # Each shared edge has one interpolation point, reused on both sides. The
 # caller submits either straight cuts or isolated midpoint splits.
-function _adapt_edges(m, edges, splits)
+function _adapt_edges(m, edges, splits; limit = ADAPT_LIMIT)
     isempty(splits) && return deepcopy(m)
-    length(m.rest_uv)+length(splits)<=ADAPT_LIMIT ||
-        throw(ArgumentError("This alignment would exceed the 180-node limit."))
+    length(m.rest_uv)+length(splits)<=min(limit, DENSE_LIMIT) ||
+        throw(ArgumentError("This alignment would exceed the mesh budget."))
     uv, x, v, pins = copy(m.rest_uv), copy(m.positions), copy(m.velocities), copy(m.pinned)
     chains = Dict{NTuple{2, Int}, Vector{Int}}()
     for (i, j) in edges
@@ -32,8 +36,8 @@ function _adapt_edges(m, edges, splits)
     return SheetMesh(uv, x, v, triangles, hinges, rest, kinds, pins)
 end
 
-function _split_long_hinges(m, metric, threshold, cap = ADAPT_LIMIT)
-    count = min(cap, ADAPT_LIMIT-length(m.rest_uv))
+function _split_long_hinges(m, metric, threshold, cap = ADAPT_LIMIT; limit = _auto_limit(m))
+    count = min(cap, min(limit, DENSE_LIMIT)-length(m.rest_uv))
     count <= 0 && return m
     uv = m.rest_uv
     candidates = Tuple{Float64, Int}[]
@@ -57,7 +61,7 @@ function _split_long_hinges(m, metric, threshold, cap = ADAPT_LIMIT)
         splits[(i, j)] = 0.5
         length(splits) >= count && break
     end
-    return something(_adapt_edges(m, ContactData(m).edges, splits), m)
+    return something(_adapt_edges(m, ContactData(m).edges, splits; limit), m)
 end
 
 """
@@ -88,7 +92,7 @@ function adapt_grip(m::SheetMesh, at::PointUV, target::PointUV)::SheetMesh
                 splits[(i, j)] = d[i]/(d[i]-d[j])
             end
         end
-        cut = _adapt_edges(m, edges, splits)
+        cut = _adapt_edges(m, edges, splits; limit = DENSE_LIMIT)
         isnothing(cut) && continue
         on_line(i) = abs(distance(cut.rest_uv[i])) <= tolerance
         # Existing long edges deserve the same resolution as transverse cuts.

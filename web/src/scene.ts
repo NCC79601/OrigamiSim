@@ -26,6 +26,15 @@ export interface SceneCallbacks {
 type Gesture = { id: number; x: number; y: number } & (
   | { type: 'orbit'; pan: boolean }
   | { type: 'guide' }
+  | {
+      type: 'lip';
+      at: UV;
+      action: 'lift' | 'spread';
+      initial: number;
+      progress: number;
+      travel: number;
+    }
+  | { type: 'select'; at: UV; ray: THREE.Ray }
   | { type: 'edge'; op: EdgeGrip; axis: UV }
   | { type: 'point'; at: UV; table: TableTargets; op: PointGrip | null }
   | { type: 'press'; stroke: BrushPath; rim: Rim; tap: UV | null }
@@ -143,7 +152,7 @@ export class PaperScene {
   private motion = 0;
   private finishMotion: (() => void) | undefined;
   /** Show accepted solver iterates on release. New input always picks the final state. */
-  show(mesh: Mesh, b: Bench, motion?: number[][], preview = false) {
+  show(mesh: Mesh, b: Bench, motion?: number[][], preview = false, seated = false) {
     this.preview = preview;
     cancelAnimationFrame(this.motion);
     this.finishMotion = undefined;
@@ -152,14 +161,14 @@ export class PaperScene {
       matchMedia('(prefers-reduced-motion: reduce)').matches ||
       motion.some((p) => p.length !== mesh.positions.length || !p.every(Number.isFinite))
     ) {
-      this.display(mesh, b);
+      this.display(mesh, b, seated);
       return;
     }
     const start = performance.now();
     const finish = () => {
       cancelAnimationFrame(this.motion);
       this.finishMotion = undefined;
-      this.display(mesh, b);
+      this.display(mesh, b, seated);
     };
     this.finishMotion = finish;
     const draw = (time: number) => {
@@ -175,11 +184,13 @@ export class PaperScene {
     draw(start);
   }
 
-  private display(mesh: Mesh, b: Bench) {
+  private display(mesh: Mesh, b: Bench, seated = false) {
     this.bench = b;
     this.size = b.paper === 'square' ? [0.2, 0.2] : [0.21, 0.297];
     this.table = new TableTargets(this.size, b.back);
     this.camera.setPaper(...this.size);
+    if (!this.preview && !b.hand && !b.held && !this.gesture && (seated || b.spread))
+      this.camera.protectEdges(mesh.positions);
     this.mesh = mesh;
     this.rim = new Rim(mesh, this.size);
     this.layers.configurePanels(b);
@@ -235,6 +246,7 @@ export class PaperScene {
   /** Reset the view without touching the material history. */
   resetCamera() {
     this.camera.reset();
+    if (this.mesh) this.camera.protectEdges(this.mesh.positions);
     this.navigation.setPan(false);
     this.invalidate();
   }
@@ -312,7 +324,9 @@ export class PaperScene {
           : undefined,
     );
     const held = g?.type === 'edge' ? g.op : (b.held ?? this.hoverEdge);
-    if (g?.type === 'point') {
+    if (b.hand) {
+      this.points.show(this.handles.point(m, b.hand.at));
+    } else if (g?.type === 'point') {
       this.points.show(
         this.handles.point(m, g.at),
         g.table,
@@ -327,7 +341,9 @@ export class PaperScene {
       this.handles.edge(m, 'grip', ...side(held.at, this.size));
       if (held.progress < 1) this.handles.edge(m, 'target', ...side(held.target, this.size));
     } else if (this.hoverCorner && !g) {
-      this.points.show(this.table.world(this.hoverCorner));
+      this.points.show(
+        b.spread ? this.table.world(this.hoverCorner) : this.handles.point(m, this.hoverCorner),
+      );
     } else if (
       (this.tool === 'grab' || this.tool === 'pull') &&
       !g &&
@@ -383,6 +399,38 @@ export class PaperScene {
     )
       return null;
     return edge;
+  }
+  private lipAt(ray: THREE.Ray) {
+    const b = this.bench,
+      m = this.mesh;
+    if (!b || !m || this.tool !== 'grab' || !b.lips?.length) return;
+    const face = b.panels[this.layers.locked ?? -1];
+    const choices = b.lips.filter((s) => !face || contains(face, s.at));
+    let best = Infinity,
+      result: UV | undefined;
+    for (const { at } of choices) {
+      const p = this.handles.point(m, at);
+      const pixels = ray.distanceToPoint(p) * this.camera.scaleAt(p);
+      if (
+        pixels < best &&
+        pixels < Math.max(18, Math.min(68, this.scale * 0.021)) &&
+        (face || this.visible(p) || pixels < 12)
+      ) {
+        result = at;
+        best = pixels;
+      }
+    }
+    return result;
+  }
+  /** Nearest folded end on the active material face. */
+  get flapTip(): UV | undefined {
+    const active = this.layers.active,
+      face = this.bench?.panels[this.layers.locked ?? -1];
+    if (!active || !face) return undefined;
+    const d = (p: UV) => Math.hypot(p[0] - active[0], p[1] - active[1]);
+    return this.bench?.lips
+      ?.filter(({ at }) => contains(face, at))
+      .sort((a, b) => d(a.at) - d(b.at))[0]?.at;
   }
   /** Use a single open, measured ridge after the two grips meet. */
   get fullBend() {
@@ -452,12 +500,49 @@ export class PaperScene {
     this.hoveredPin = null;
     this.hoveredPanel = undefined;
     this.callbacks.hint('');
-    if (!pan && this.tool === 'angle') {
+    const hand = this.bench.hand;
+    const lip = e.altKey ? undefined : this.lipAt(ray);
+    if (!pan && hand && this.tool === 'brush' && this.pick(ray)) {
+      this.callbacks.send({
+        type: 'commit',
+        op: { op: 'lower', points: [hand.at], adaptive: true, dense: true },
+      });
+      return;
+    }
+    if (!pan && lip && (!hand || hand.spread < 1)) {
+      const action = hand?.lift === 1 ? 'spread' : 'lift';
+      const initial = hand?.[action] ?? 0;
+      this.gesture = {
+        ...base,
+        type: 'lip',
+        at: lip,
+        action,
+        initial,
+        progress: initial,
+        travel: Math.max(36, Math.min(120, this.scale * 0.036)),
+      };
+    } else if (hand) {
+      this.gesture = { ...base, type: 'orbit', pan };
+    } else if (
+      this.tool === 'pick' &&
+      e.shiftKey &&
+      e.button === 0 &&
+      this.layers.down(ray, this.tolerance, true)
+    ) {
+      this.invalidate();
+      return;
+    } else if (!pan && this.tool === 'angle') {
       if (this.angles.pick(ray, 12 / this.scale, this.bench.panels[this.layers.locked ?? -1]))
         return;
     } else if (!pan && this.layers.editing) {
       const picking = this.tool === 'pick';
-      if (this.layers.down(ray, this.tolerance)) {
+      const locked =
+        picking && this.layers.locked !== undefined
+          ? this.layers.target(ray, this.tolerance, false)
+          : null;
+      if (locked) {
+        this.gesture = { ...base, type: 'select', at: this.clamp(locked), ray: ray.clone() };
+      } else if (this.layers.down(ray, this.tolerance)) {
         this.invalidate();
         if (picking) return;
         this.gesture = { ...base, type: 'guide' };
@@ -571,6 +656,35 @@ export class PaperScene {
       else this.camera.orbit(dx, dy);
       g.x = e.clientX;
       g.y = e.clientY;
+    } else if (g.type === 'select') {
+      if (Math.hypot(dx, dy) < 4) {
+        if (final) this.layers.down(g.ray, this.tolerance);
+        return;
+      }
+      if (!this.mesh) return;
+      const move: Gesture = {
+        type: 'bend',
+        id: g.id,
+        x: g.x,
+        y: g.y,
+        at: g.at,
+        active: false,
+        origin: this.handles.point(this.mesh, g.at),
+        depth: 0,
+      };
+      this.gesture = move;
+      this.bend(move, e, final);
+    } else if (g.type === 'lip') {
+      const amount = Math.max(0, Math.hypot(dx, dy) - 4) / g.travel;
+      const progress = Math.min(1, g.initial + Math.round(10 * amount) / 10);
+      if (progress > g.initial) {
+        if (final || progress !== g.progress)
+          this.callbacks.send({
+            type: final ? 'commit' : 'preview',
+            op: { op: g.action, at: g.at, progress },
+          });
+      } else if (g.progress > g.initial) this.callbacks.send({ type: 'cancel' });
+      g.progress = progress;
     } else if (g.type === 'guide') {
       if (final) this.layers.up(this.ray(e), this.tolerance, Math.hypot(dx, dy) > 4);
       else this.layers.hover(this.ray(e), this.tolerance);
@@ -600,7 +714,7 @@ export class PaperScene {
         if (final)
           this.callbacks.send({
             type: 'commit',
-            op: { op: 'lower', points: [this.clamp(g.tap)], adaptive: true },
+            op: { op: 'lower', points: [this.clamp(g.tap)], adaptive: true, dense: true },
           });
         return;
       }
@@ -641,7 +755,7 @@ export class PaperScene {
           : undefined;
     }
     const free = e.altKey || e.shiftKey || this.navigation.panning;
-    this.hoverCorner = free ? null : this.cornerAt(ray);
+    this.hoverCorner = free ? null : (this.lipAt(ray) ?? this.cornerAt(ray));
     this.hoverEdge = free || this.hoverCorner ? null : this.gripAt(ray);
     if (this.tool === 'angle')
       this.angles.hover(ray, 12 / this.scale, this.bench?.panels[this.layers.locked ?? -1]);
@@ -689,7 +803,14 @@ export class PaperScene {
       had = this.layers.reset();
     this.endGesture();
     this.callbacks.pull.stop();
-    if (g && (g.type === 'point' || g.type === 'edge' || g.type === 'bend' || g.type === 'press'))
+    if (
+      g &&
+      (g.type === 'lip' ||
+        g.type === 'point' ||
+        g.type === 'edge' ||
+        g.type === 'bend' ||
+        g.type === 'press')
+    )
       this.callbacks.send({ type: 'cancel' });
     return !!g || had;
   }

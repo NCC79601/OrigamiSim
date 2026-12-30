@@ -391,28 +391,29 @@ test('press a selected flap, merge two layers, reopen and split without moving t
   await click('pick');
   await page.mouse.click(...to(62, 22));
   await expect(page.locator('#layer')).toHaveText('Layer 1 / 4');
-  await click('merge');
   await expect(page.locator('#merge')).toBeDisabled();
-  await expect(page.locator('#layer')).toHaveText('A 1 / 4');
   await click('next');
+  await click('toggleFace');
   await expect(page.locator('#merge')).toBeEnabled();
   await page.keyboard.press('Escape');
   await expect(page.locator('#lock')).toBeHidden();
   await expect(page.locator('#split')).toBeHidden();
   await click('pick');
   await page.mouse.click(...to(62, 22));
-  await click('merge');
-  await page.mouse.click(...to(62, 22));
-  await expect(page.locator('#merge')).toBeDisabled();
   await click('next');
-  await expect(page.locator('#layer')).toHaveText('B 2 / 4');
+  await expect(page.locator('#layer')).toHaveText('Layer 2 / 4');
+  await click('toggleFace');
+  await expect(page.locator('#selectionCount')).toContainText('2 selected');
   await expect(page.locator('#count')).toHaveText('15 / 15');
   await click('merge');
   await step(16);
   const pairs = current().info.bonds;
   expect(pairs).toHaveLength(1);
   expect(pairs?.[0]?.a).not.toEqual(pairs?.[0]?.b);
-  expect(current().state.document?.ops.at(-1)).toEqual({ op: 'merge', ...pairs?.[0] });
+  expect(current().state.document?.ops.at(-1)).toEqual({
+    op: 'merge',
+    points: expect.arrayContaining([pairs?.[0]?.a, pairs?.[0]?.b]),
+  });
   await expect(page.locator('#lock')).toBeHidden();
   await expect(page.locator('#unfold')).toBeDisabled();
   await click('pin');
@@ -471,6 +472,35 @@ test('press a selected flap, merge two layers, reopen and split without moving t
   await step(18);
   expect(current().state.document?.ops.at(-1)).toMatchObject({ op: 'lower', adaptive: true });
   expect(current().mesh.positions).toEqual(stack.mesh.positions);
+  // A single operation can bind the entire stack. Split names an actual
+  // contact pair and leaves the rest of the assembly intact.
+  await click('pick');
+  await page.mouse.click(...to(62, 22));
+  for (let depth = 2; depth <= 4; depth++) {
+    await click('next');
+    await click('toggleFace');
+    await expect(page.locator('#selectionCount')).toContainText(`${depth} selected`);
+  }
+  await click('merge');
+  await step(19);
+  const tree = current().info.bonds;
+  expect(tree).toHaveLength(3);
+  await click('showBonds');
+  const rows = page.locator('#bondList button');
+  await expect(rows).toHaveCount(3);
+  await rows.nth(1).click();
+  await step(20);
+  expect(current().info.bonds).toHaveLength(2);
+  expect(current().info.bonds).not.toContainEqual(tree?.[1]);
+  const n = current().mesh.positions.length;
+  await click('wire');
+  await click('refine');
+  await step(21);
+  expect(current().mesh.positions.length).toBeGreaterThan(n);
+  expect(current().info.bonds).toHaveLength(2);
+  await click('undo');
+  await expect(page.locator('#count')).toHaveText('20 / 21');
+  expect(current().mesh.positions).toHaveLength(n);
 });
 
 test('fold a blank sheet into four layers using only mouse gestures', async ({ page }) => {
@@ -652,6 +682,51 @@ test('pin multiple points without silently releasing a nearby lock', async ({ pa
   await expect(count).toHaveText('3 / 4');
   expect(current().info.fixed).toHaveLength(1);
 });
+test('lift, spread and press a free corner on a hand-folded stack without scoring', async ({
+  page,
+}) => {
+  test.slow();
+  await page.setViewportSize({ width: 1200, height: 820 });
+  const { current, step, click, drag, actual, xy } = await tuckSides(page);
+  const tip = () => actual(0, 200);
+  await click('pick');
+  await page.mouse.click(...xy(actual(100, 167)));
+  await click('lower');
+  await step(15);
+  const base = current().info;
+  expect(base.lips?.length).toBeGreaterThanOrEqual(2);
+  const a = xy(tip());
+  await drag(a, [a[0] + 86, a[1] - 105]);
+  await step(16);
+  expect(current().info.hand?.lift).toBe(1);
+  expect(tip().z).toBeGreaterThan(0.083);
+  expect(current().info.imprints).toEqual(base.imprints);
+  const raised = xy(tip());
+  await drag(raised, [raised[0] + 111, raised[1] + 64]);
+  await step(17);
+  expect(current().info.hand?.spread).toBe(1);
+  expect(actual(59, 200).distanceTo(actual(0, 141))).toBeGreaterThan(0.045);
+  expect(current().info.imprints).toEqual(base.imprints);
+  await click('lower');
+  await step(18);
+  const final = current();
+  expect(final.info.hand).toBeNull();
+  expect(final.info.imprints.length).toBeGreaterThan(base.imprints.length);
+  expect(final.info.scores).toEqual([]);
+  expect(final.info.panels.length).toBeGreaterThan(base.panels.length);
+  expect(final.state.document?.ops.some((o) => ['angle', 'mark', 'score'].includes(o.op))).toBe(
+    false,
+  );
+  expect(actual(59, 200).x - actual(0, 141).x).toBeGreaterThan(0.07);
+  expect(tip().y).toBeLessThan(-0.03);
+  expect(Math.max(...final.mesh.positions.filter((_, i) => i % 3 === 2))).toBeLessThan(0.016);
+  await click('undo');
+  await expect(page.locator('#count')).toHaveText('17 / 18');
+  await click('redo');
+  await step(18);
+  expect(current().mesh.positions).toEqual(final.mesh.positions);
+});
+
 test('lift a pocket on the hand-folded base, align both sides and squash it', async ({ page }) => {
   test.slow();
   await page.setViewportSize({ width: 1200, height: 820 });

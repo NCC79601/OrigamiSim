@@ -17,6 +17,7 @@ function button(id: string, label: string) {
   const b = document.createElement('button');
   b.type = 'button';
   b.id = id;
+  b.className = 'btn btn-light';
   b.setAttribute('aria-label', label);
   b.title = label;
   return b;
@@ -69,7 +70,7 @@ function cubeFace(axis: number, sign: number, text: string) {
 
 /** A compact world-axis compass and camera controls local to the paper stage. */
 export class ViewNavigation {
-  private readonly root = document.createElement('nav');
+  private readonly root: HTMLElement;
   private readonly compass = button('view-orientation', 'Choose view');
   private readonly faces = views.map(([, label, axis, sign]) => cubeFace(axis, sign, label));
   private readonly last = new Quaternion(0, 0, 0, 0);
@@ -85,8 +86,9 @@ export class ViewNavigation {
     private readonly camera: PaperCamera,
     private readonly changed: () => void,
   ) {
-    this.root.id = 'view-navigation';
-    this.root.setAttribute('aria-label', 'View navigation');
+    const nav = stage.querySelector<HTMLElement>('#view-navigation');
+    if (!nav) throw Error('Missing view navigation');
+    this.root = nav;
     const cube = document.createElementNS(svgNS, 'svg');
     cube.setAttribute('viewBox', '-26 -26 52 52');
     cube.setAttribute('aria-hidden', 'true');
@@ -95,6 +97,7 @@ export class ViewNavigation {
     this.compass.setAttribute('aria-controls', 'view-presets');
     this.compass.onclick = () => this.open(this.panel.hidden);
     this.panel.id = 'view-presets';
+    this.panel.className = 'card shadow p-1';
     this.panel.setAttribute('role', 'group');
     this.panel.setAttribute('aria-label', 'World views');
     this.open(false);
@@ -103,7 +106,7 @@ export class ViewNavigation {
       const b = button(`view-${view}`, `${name} view`);
       b.dataset.view = view;
       const badge = document.createElement('span');
-      badge.className = `axis-${axis}`;
+      badge.className = `badge axis-${axis}`;
       badge.textContent = label;
       b.append(badge, name);
       b.onclick = () => {
@@ -128,8 +131,7 @@ export class ViewNavigation {
       this.open(false);
       this.changed();
     };
-    this.root.append(this.compass, this.panel, this.projection, this.pan);
-    stage.append(this.root);
+    this.root.prepend(this.compass, this.panel, this.projection, this.pan);
     const options = { signal: this.events.signal };
     const dismiss = (e: Event) => {
       if (e.target instanceof Node && !this.root.contains(e.target)) this.open(false);
@@ -187,6 +189,6 @@ export class ViewNavigation {
   /** Detach the controls and document-level dismissal listeners. */
   dispose() {
     this.events.abort();
-    this.root.remove();
+    for (const node of [this.compass, this.panel, this.projection, this.pan]) node.remove();
   }
 }

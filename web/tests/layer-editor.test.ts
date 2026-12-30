@@ -102,25 +102,28 @@ it.each([
   expect(world.children).toHaveLength(0);
 });
 
-it('captures two depths by UV in either order, without staging operations or sharing buffers', () => {
+it('collects two depths by UV, without staging operations or sharing buffers', () => {
   const { editor, world, mesh, ray, commit } = fold(0.2, 0.2);
-  expect(editor.beginPair()).toBe(false);
+  editor.toggle();
   expect(editor.points()).toEqual([]);
   editor.configure('pick', false);
   expect(editor.down(ray(0.125, 0.2), 0.005)).toBe(true);
+  const top = editor.active;
+  expect(editor.selected).toEqual([top]);
+  expect(editor.isSelected).toBe(true);
   editor.next();
-  expect(editor.beginPair()).toBe(true);
-  expect(editor.pair).toBeNull();
-  expect(editor.beginPair()).toBe(false);
-  editor.next();
-  const pair = editor.pair;
-  if (!pair) throw Error('Missing second face');
-  expect(pair.a[0]).toBeCloseTo(0.025, 7);
-  expect(pair.b[0]).toBeCloseTo(0.175, 7);
-  const copy = editor.pair;
-  if (copy) copy.a[0] = 1;
-  expect(editor.pair).toEqual(pair);
-  expect(editor.points()).toEqual([pair.b]);
+  const bottom = editor.active;
+  if (!top || !bottom) throw Error('Missing material hits');
+  expect(editor.selected).toEqual([top]);
+  expect(editor.points()).toEqual([bottom]);
+  expect(editor.isSelected).toBe(false);
+  editor.toggle();
+  expect(editor.isSelected).toBe(true);
+  expect(top[0]).toBeCloseTo(0.175, 7);
+  expect(bottom[0]).toBeCloseTo(0.025, 7);
+  const [copy] = editor.selected;
+  if (copy) copy[0] = 1;
+  expect(editor.points()).toEqual([top, bottom]);
   editor.render(1500, 0.005);
   const visible = (depth: number) =>
     world.children.filter(
@@ -148,13 +151,17 @@ it('captures two depths by UV in either order, without staging operations or sha
   expect(updated).toHaveLength(2);
   for (const [i, layer] of updated.entries())
     expect(layer.geometry.getAttribute('position')).toBe(buffers[i]);
-  expect(editor.position(pair.b)?.x).toBeCloseTo(0.175, 7);
-  expect(editor.pair).toEqual(pair);
+  expect(editor.position(top)?.x).toBeCloseTo(0.175, 7);
+  expect(editor.selected).toEqual([top, bottom]);
   editor.next();
-  expect(editor.pair).toBeNull();
+  expect(editor.active).toEqual(top);
+  editor.toggle();
+  expect(editor.selected).toEqual([bottom]);
+  expect(editor.isSelected).toBe(false);
   editor.clear();
   editor.render(1500, 0.005);
-  expect(editor.pairing).toBe(false);
+  expect(editor.selected).toEqual([]);
+  expect(editor.active).toBeUndefined();
   expect(visible(EqualDepth)).toHaveLength(0);
   expect(commit).not.toHaveBeenCalled();
   editor.dispose();
@@ -201,36 +208,103 @@ function ribbon(count: number) {
   return { editor, ray, mesh, positions, panels, world, width };
 }
 
-it('can click a separate point for B and use Next there, retaining the original face A', () => {
+it('keeps multiple pressure hits when inspecting another depth', () => {
   const { editor, ray } = ribbon(4);
   expect(editor.selection.count).toBe(4);
+  const a = editor.active;
   editor.next();
-  const [a] = editor.points();
-  editor.beginPair();
+  const b = editor.active;
+  expect(editor.points()).toEqual([b]);
+  editor.toggle();
   editor.configure('pick', false);
   const other = ray.clone();
   other.origin.y = 0.138;
   expect(editor.down(other, 0.005)).toBe(true);
-  expect(editor.pair?.a).toEqual(a);
-  expect(editor.pair?.b[0]).toBeCloseTo(0.175, 7);
-  expect(editor.pair?.b[1]).toBeCloseTo(0.138, 7);
+  const c = editor.active;
+  expect(c?.[0]).toBeCloseTo(0.075, 7);
+  expect(c?.[1]).toBeCloseTo(0.138, 7);
+  expect(editor.selected).toEqual([a, b, c]);
   editor.next();
-  editor.next();
-  expect(editor.pair?.a).toEqual(a);
-  expect(editor.pair?.b[0]).toBeCloseTo(0.075, 7);
+  expect(editor.active?.[0]).toBeCloseTo(0.025, 7);
+  expect(editor.points()).toEqual([a, b, c]);
   expect(editor.target(other, 0.005, false)?.[1]).toBeCloseTo(0.138, 7);
+  editor.remove(1);
+  expect(editor.selected).toEqual([a, c]);
+  editor.dispose();
+});
+
+it('respects the depth explicitly inspected with Next on a second click', () => {
+  const { editor, ray } = ribbon(4);
+  editor.configure('pick', false);
+  const top = editor.active;
+  editor.next();
+  editor.next();
+  const focus = editor.active;
+  editor.down(ray, 0.005);
+  expect(editor.selection.index).toBe(2);
+  expect(editor.selected).toEqual([top, focus]);
+  editor.dispose();
+});
+
+it('cycles deeper on repeated clicks and caps a selection at eight', () => {
+  const { editor, ray, world } = ribbon(10);
+  editor.configure('pick', false);
+  for (let i = 1; i < 8; i++) {
+    editor.down(ray, 0.004);
+    expect(editor.selection.index).toBe(i);
+    expect(editor.selected).toHaveLength(i + 1);
+    expect(editor.isSelected).toBe(true);
+  }
+  editor.render(2000, 0.004);
+  const layers = world.children.filter(
+    (o): o is Surface => o instanceof Surface && o.visible && o.material.depthFunc === EqualDepth,
+  );
+  expect(layers).toHaveLength(8);
+  const primary = layers.filter(
+    (o) => o.material instanceof ShaderMaterial && !o.material.uniforms.secondary?.value,
+  );
+  expect(primary).toHaveLength(1);
+  const previous = editor.selected;
+  editor.down(ray, 0.004);
+  expect(editor.isSelected).toBe(false);
+  editor.toggle();
+  editor.remove(-1);
+  editor.remove(8);
+  expect(editor.selected).toEqual(previous);
+  editor.remove(3);
+  editor.toggle();
+  expect(editor.selected).toHaveLength(8);
+  expect(editor.selected[7]).toEqual(editor.active);
+  editor.dispose();
+  expect(world.children).toHaveLength(0);
+});
+
+it('removes an exposed member and uses Shift to add a deeper hit anywhere on the stack', () => {
+  const { editor, ray } = ribbon(3);
+  editor.configure('pick', true);
+  const other = ray.clone();
+  other.origin.y = 0.15;
+  editor.down(other, 0.005);
+  expect(editor.selected).toHaveLength(0);
+  editor.down(other, 0.005);
+  expect(editor.selected).toHaveLength(1);
+  editor.down(ray, 0.005, true);
+  expect(editor.selection.index).toBe(1);
+  expect(editor.selected).toHaveLength(2);
   editor.dispose();
 });
 
 it('draws saved pairs across selection changes and material reordering until Split', () => {
   const { editor, mesh, positions, panels, world } = ribbon(4);
-  editor.beginPair();
+  const a = editor.active;
   editor.next();
-  const pair = editor.pair;
-  if (!pair) throw Error('Missing pair');
+  const b = editor.active;
+  if (!a || !b) throw Error('Missing pair');
+  editor.toggle();
+  const pair = { a, b };
   const before = editor.points();
   editor.configurePanels({ panels: [...panels].reverse(), bonds: [pair] });
-  expect(editor.pairing).toBe(false);
+  expect(editor.isSelected).toBe(true);
   expect(editor.points()).toEqual(before);
   editor.clear();
   editor.configure('through', false);
@@ -272,13 +346,14 @@ it('shows the precise pin location on the selected face between coarse nodes', (
 it('counts adjacent panels sharing one material edge just once', () => {
   const { editor, width } = ribbon(2);
   editor.configure('pick', false);
+  editor.clear();
   const seam = new Ray(new Vector3(width, 0.06, 1), new Vector3(0, 0, -1));
   expect(editor.down(seam, 0.005)).toBe(true);
   expect(editor.selection).toEqual({ index: 0, count: 1 });
-  expect(editor.beginPair()).toBe(true);
+  expect(editor.selected).toHaveLength(1);
   editor.next();
-  expect(editor.pair).toBeNull();
+  expect(editor.active).toEqual(editor.selected[0]);
   expect(editor.down(seam, 0.005)).toBe(true);
-  expect(editor.pair).toBeNull();
+  expect(editor.selected).toHaveLength(0);
   editor.dispose();
 });

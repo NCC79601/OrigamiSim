@@ -55,8 +55,28 @@ function read_hand(raw, kind)
     end
     kind=="flip" && return Flip()
     kind=="unfold" && return Unfold(flag(raw, "quality"))
-    kind=="lower" && return Lower(layer_hits(raw, "points", 8), flag(raw, "adaptive"))
-    kind=="press" && return Press(flag(raw, "refine"), flag(raw, "adaptive"))
+    if kind in ("lower", "press")
+        adaptive=flag(raw, "adaptive")
+        dense=flag(raw, "dense")
+        dense && !adaptive &&
+            throw(ArgumentError("Dense pressure requires adaptive contact."))
+        return kind=="lower" ? Lower(layer_hits(raw, "points", 8), adaptive, dense) :
+               Press(flag(raw, "refine"), adaptive, dense)
+    elseif kind=="merge" && haskey(raw, "points")
+        (haskey(raw, "a") || haskey(raw, "b")) &&
+            throw(ArgumentError("Use a single face selection."))
+        points=layer_hits(raw, "points", 8)
+        length(points)>=2 || throw(ArgumentError("Select at least two faces."))
+        return MergeFaces(points)
+    elseif kind=="refine"
+        values=field(raw, "points")
+        return RefineMesh(values isa AbstractVector && isempty(values) ? PointUV[] :
+                          layer_hits(raw, "points", 8))
+    elseif kind in ("lift", "spread")
+        progress=number(field(raw, "progress"))
+        0<progress<=1 || throw(ArgumentError("Invalid grip travel."))
+        return LipGrip(material_point(field(raw, "at")), progress, kind=="spread")
+    end
     if kind in ("merge", "split", "angle")
         a, b=material_point(field(raw, "a")), material_point(field(raw, "b"))
         sum(abs2, a-b)>5e-8^2 ||
@@ -106,6 +126,7 @@ record(::Flip) = (; op = "flip")
 record(a::Unfold) = a.quality ? (; op = "unfold", quality = true) : (; op = "unfold")
 function record(a::Lower)
     op=(; op = "lower", points = map(Tuple, a.points))
+    a.dense && return merge(op, (; adaptive = true, dense = true))
     return a.adaptive ? merge(op, (; adaptive = true)) : op
 end
 record(a::SetAngle) = (; op = "angle", a = Tuple(a.a), b = Tuple(a.b), a.angle)
@@ -115,7 +136,11 @@ function record(s::Sweep)
     s.auto_release && (item=merge(item, (; autoRelease = true)))
     return isempty(s.breaks) ? item : merge(item, (; s.breaks))
 end
+record(a::LipGrip) = (; op = a.spread ? "spread" : "lift", at = Tuple(a.at), a.progress)
+record(a::MergeFaces) = (; op = "merge", points = map(Tuple, a.points))
+record(a::RefineMesh) = (; op = "refine", points = map(Tuple, a.points))
 function record(p::Press)
+    p.dense && return (; op = "press", p.refine, adaptive = true, dense = true)
     p.adaptive ? (; op = "press", p.refine, adaptive = true) : (; op = "press", p.refine)
 end
 record(a::Unpin) = a.raised ? (; op = "unpin", raised = true) : (; op = "unpin")
@@ -139,6 +164,9 @@ function record(s::Score)
 end
 function bench_info(b::BenchState)
     return (; paper = string(stock(b.mesh)), scores = map(record, b.scores),
+        lips = lip_sites(b), hand = isnothing(b.hand) ? nothing :
+                                    (;
+            at = Tuple(b.hand.site.at), lift = b.hand.lift, spread = b.hand.spread),
         imprints = imprints(b.mesh), ridge = ridge(b), held = isnothing(b.held) ? nothing :
                                                               record(b.held),
         anchors = [anchor_info(b.mesh, a) for a in b.anchors], b.moved, b.back, b.spread, b.contacts,
@@ -153,6 +181,7 @@ function advance(_, op::Bench)
         Score[], Anchor[], scored_mesh(Score[], op.paper), false, 0, 0.0, nothing, false, true)
 end
 function free_sheet(b)
+    isnothing(b.hand) || throw(ArgumentError("Release the lifted fold first."))
     isnothing(b.held) || throw(ArgumentError("Release the grip first."))
     return b
 end
@@ -164,8 +193,20 @@ advance(b::BenchState, a::PointGrip) = hold_point(free_sheet(b), a)
 function advance(b::BenchState, a::Unfold, motion = nothing)
     unfold(free_sheet(b), motion, a.quality)
 end
+function advance(b::BenchState, a::MergeFaces, motion = nothing)
+    free_sheet(b)
+    m, bonds=apply_bonds(b, a.points, motion)
+    return measure_sheet(b.scores, b.anchors, m, true,
+        ShellWork(m, b; bonds, gap = min(b.gap, SEATED_GAP)); back = b.back, bonds)
+end
+advance(b::BenchState, op::RefineMesh) = refine_sheet(free_sheet(b), op.points)
+advance(b::BenchState, op::LipGrip, motion = nothing) = move_lips(b, op, motion)
 function advance(b::BenchState, a::Lower, motion = nothing)
-    lower_layers(free_sheet(b), a.points, motion; adaptive = a.adaptive)
+    if !isnothing(b.hand) && a.dense && length(a.points)==1 &&
+       first(a.points)==b.hand.site.at
+        return seat_hand(b, motion)
+    end
+    lower_layers(free_sheet(b), a.points, motion; adaptive = a.adaptive, dense = a.dense)
 end
 function advance(b::BenchState, op::SetAngle, motion = nothing)
     turn_crease(free_sheet(b), op, motion)
@@ -187,7 +228,9 @@ function advance(b::BenchState, op::FacePair, motion = nothing)
 end
 advance(b::BenchState, ::Flip, motion = nothing) = flip_sheet(free_sheet(b), motion)
 function advance(b::BenchState, a::Press, motion = nothing)
-    a.adaptive && return lower_layers(free_sheet(b), PointUV[], motion; adaptive = true)
+    !isnothing(b.hand) && a.dense && return seat_hand(b, motion)
+    a.adaptive && return lower_layers(
+        free_sheet(b), PointUV[], motion; adaptive = true, dense = a.dense)
     compress(free_sheet(b), true, motion, a.refine)
 end
 function advance(b::BenchState, op::Unpin)
@@ -197,10 +240,13 @@ function advance(b::BenchState, op::Unpin)
     return with_anchors(b, retained)
 end
 function advance(b::BenchState, ::Settle, motion = nothing)
+    isnothing(b.hand) || return release_hand(b, motion)
     isnothing(b.held) ? compress(b, false) : unload_edge(b, b.held, motion)
 end
 advance(b::BenchState, a::EdgeGrip) = hold_edge(free_sheet(b), a)
 function advance(b::BenchState, a::Sweep, motion = nothing)
+    isnothing(b.hand) ||
+        throw(ArgumentError("Press down or release the lifted fold first."))
     state=sweep(b, a)
     if !isnothing(motion) && length(state.mesh.positions)!=length(b.mesh.positions)
         for frame in motion.frames

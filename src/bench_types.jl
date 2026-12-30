@@ -62,16 +62,44 @@ struct Pull
     others::Vector{PointUV}
 end
 Pull(at, path, refine = false) = Pull(at, path, refine, PointUV[])
+struct MergeFaces
+    points::Vector{PointUV}
+end
+struct RefineMesh
+    points::Vector{PointUV}
+end
+struct LipGrip
+    at::PointUV
+    progress::Float64
+    spread::Bool
+end
+struct LipSite
+    at::PointUV
+    root::PointUV
+    side::PointUV
+    other::PointUV
+end
+struct LipHand
+    site::LipSite
+    lift::Float64
+    spread::Float64
+    origin::Offset3
+    forward::Offset3
+    across::Offset3
+    radius::Float64
+end
 struct Lower
     points::Vector{PointUV}
     adaptive::Bool
+    dense::Bool
 end
-Lower(points) = Lower(points, false)
+Lower(points, adaptive = false) = Lower(points, adaptive, false)
 struct Press
     refine::Bool
     adaptive::Bool
+    dense::Bool
 end
-Press(refine) = Press(refine, false)
+Press(refine, adaptive = false) = Press(refine, adaptive, false)
 Press() = Press(false)
 struct Unpin
     raised::Bool
@@ -99,6 +127,10 @@ struct SetAngle
     b::PointUV
     angle::Float64
 end
+struct Sampling
+    mesh::SheetMesh
+    levels::Vector{Vector{Vector{PointUV}}}
+end
 struct BenchState
     scores::Vector{Score}
     anchors::Vector{Anchor}
@@ -111,10 +143,16 @@ struct BenchState
     spread::Bool
     bonds::Vector{FaceBond}
     gap::Float64
+    hand::Union{Nothing, LipHand}
+    sampling::Union{Nothing, Sampling}
+end
+function BenchState(s, a, m, moved, count, r, held, back, spread, bonds, gap)
+    BenchState(s, a, m, moved, count, r, held, back, spread, bonds, gap, nothing, nothing)
 end
 function BenchState(s, a, m, moved, count, r, held, back, spread)
     BenchState(s, a, m, moved, count, r, held, back, spread, FaceBond[], CONTACT_GAP)
 end
 const HandAction = Union{
-    Score, Mark, Anchor, FacePair, SetAngle, Unpin, Pull, Lower, Press, Settle,
+    Score, Mark, Anchor, MergeFaces, RefineMesh, LipGrip,
+    FacePair, SetAngle, Unpin, Pull, Lower, Press, Settle,
     EdgeGrip, PointGrip, Sweep, Unfold, Flip}

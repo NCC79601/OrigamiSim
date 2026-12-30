@@ -67,6 +67,8 @@ export interface Bench {
   scores: Score[];
   anchors: (Anchor & { region?: UV[]; height?: number })[];
   panels: UV[][];
+  lips?: { at: UV; root: UV; side: UV; other: UV }[];
+  hand?: { at: UV; lift: number; spread: number } | null;
   bonds?: { a: UV; b: UV }[];
   creases?: CreaseRun[];
   fixed: UV[];
@@ -77,11 +79,13 @@ export interface Bench {
 /** One atomic user edit. */
 export type Op =
   | { op: 'bench'; paper?: Stock }
-  | { op: 'press'; refine?: boolean; adaptive?: boolean }
+  | { op: 'press'; refine?: boolean; adaptive?: boolean; dense?: boolean }
   | { op: 'resume' | 'settle' | 'flip' }
   | { op: 'unfold'; quality?: boolean }
   | { op: 'unpin'; raised?: boolean }
-  | { op: 'lower'; points: UV[]; adaptive?: boolean }
+  | { op: 'lower'; points: UV[]; adaptive?: boolean; dense?: boolean }
+  | { op: 'lift' | 'spread'; at: UV; progress: number }
+  | { op: 'merge' | 'refine'; points: UV[] }
   | { op: 'merge' | 'split'; a: UV; b: UV }
   | { op: 'angle'; a: UV; b: UV; angle: number }
   | ({ op: 'mark'; inside: UV; guide: 'through' | 'align' } & Score)
@@ -101,7 +105,10 @@ export interface FoldDocument {
 /** A request before its monotonically increasing transport id is assigned. */
 export type Command =
   | { type: 'pull'; at?: UV; others?: UV[]; refine?: boolean; delta: Delta; finish: boolean }
-  | { type: 'preview'; op: EdgeGrip | PointGrip | Sweep | Extract<Op, { op: 'angle' }> }
+  | {
+      type: 'preview';
+      op: EdgeGrip | PointGrip | Sweep | Extract<Op, { op: 'angle' | 'lift' | 'spread' }>;
+    }
   | { type: 'commit'; op: Op }
   | { type: 'undo' | 'redo' | 'cancel' }
   | { type: 'load'; document: FoldDocument };
@@ -118,7 +125,7 @@ export interface FrameState {
   canResume?: boolean;
 }
 /** Current application protocol. Handshake mismatches require a refresh. */
-export const VERSION = '2.6.0';
+export const VERSION = '2.7.0';
 /** Parse a full little-endian mesh, validating sizes before creating views. */
 export function decodeMesh(buffer: ArrayBuffer): Mesh {
   if (buffer.byteLength < 16) throw new Error('Truncated header');
