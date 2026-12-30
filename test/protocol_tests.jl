@@ -1,6 +1,6 @@
 @testitem "Mesh binary round trip and malformed packets" tags=[:unit] begin
     const O=OrigamiSim
-    mesh=O.single_fold().mesh
+    mesh=create_rect_mesh(paper_spec(:a4); nx = 1, ny = 1)
     pkt=O.mesh_bytes(mesh, UInt32(17))
     @test pkt[1:8]==UInt8[0x4f, 0x53, 0x4d, 0x31, 17, 0, 0, 0]
     m=O.decode_mesh(pkt)

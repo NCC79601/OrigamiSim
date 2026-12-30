@@ -1,7 +1,7 @@
 # Julia API
 
 The Julia package owns the sheet geometry and the mechanical state. See
-[Single folds](index.md) for the conventions used in the browser.
+[Free folding](index.md) for the conventions used in the browser.
 
 ```@autodocs
 Modules = [OrigamiSim]

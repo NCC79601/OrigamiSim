@@ -5,7 +5,7 @@
         next, draft, (reply, bytes)=O.respond(h, d, O.parse_command(s), UInt32(123))
         @test O.decode_mesh(bytes).id==123
         event=JSON.parse(reply)
-        @test event["waterbomb"]===nothing
+        @test haskey(event, "bench")
         return next, draft, event, bytes
     end
     h=O.History()
@@ -30,7 +30,7 @@
     load=JSON.json((; type = "load", document = final["document"]))
     @test request(h, nothing, load)[4]==last_frame
     @test_throws ArgumentError request(h, nothing, """{"type":"pull","delta":[0,0,0.03]}""")
-    @test_throws ArgumentError request(next, nothing, """{"type":"collapse","progress":0.2}""")
+    @test_throws ArgumentError request(next, nothing, """{"type":"invalid","progress":0.2}""")
     bad=JSON.parse(load; dicttype = Dict{String, Any})
     bad["document"]["cursor"]=0
     bad["document"]["ops"][end]["path"]=[[0, 0, 1]]

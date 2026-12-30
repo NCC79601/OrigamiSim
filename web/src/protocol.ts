@@ -2,13 +2,6 @@ import type { Score } from './scoring';
 
 /** Material point in metres from the front face's lower left corner. */
 export type UV = [number, number];
-/** Directed crease with a signed rest angle in radians and a moving side. */
-export interface Crease {
-  a: UV;
-  b: UV;
-  angle: number;
-  side: 1 | -1;
-}
 /** Display-only snapshot. The material document retains full precision. */
 export interface Mesh {
   id: number;
@@ -18,20 +11,20 @@ export interface Mesh {
 }
 /** Absolute grip displacement from the unloaded position, in metres. */
 export type Delta = [number, number, number];
-/** A4 precreases. A null horizontal height links C to the intersection of A and B. */
-export interface Waterbomb {
-  op: 'waterbomb';
-  right: number;
-  horizontal: number | null;
-  line: 'A' | 'B' | 'C';
-  angle: number;
+/** Starting stock for a blank page. */
+export type Stock = 'square' | 'a4';
+/** Distributed hand constraint. No fold axis is supplied. */
+export interface EdgeGrip {
+  op: 'edge';
+  at: UV;
+  target: UV;
+  progress: number;
 }
-/** Layout with a resolved intersection and crossbar height in metres. */
-export interface Layout extends Waterbomb {
-  height: number;
-  intersection: UV;
-  mask?: number;
-  closure?: number;
+/** A material-space stroke on a curved surface. */
+export interface Sweep {
+  op: 'sweep';
+  path: UV[];
+  release?: boolean;
 }
 /** A point or a whole material cell fixed to its current position. */
 export interface Anchor {
@@ -40,6 +33,9 @@ export interface Anchor {
 }
 /** Derived information for free folding on a table. */
 export interface Bench {
+  paper: Stock;
+  held: EdgeGrip | null;
+  imprints: Score[];
   scores: Score[];
   anchors: Anchor[];
   panels: UV[][];
@@ -50,55 +46,41 @@ export interface Bench {
 }
 /** One atomic user edit. */
 export type Op =
-  | { op: 'bench' | 'press' | 'settle' }
+  | { op: 'bench'; paper?: Stock }
+  | { op: 'press' | 'settle' }
   | ({ op: 'mark'; inside: UV; guide: 'through' | 'align' } & Score)
   | ({ op: 'score' } & Score)
   | ({ op: 'anchor' } & Anchor)
   | { op: 'pull'; at: UV; path: Delta[] }
-  | Waterbomb
-  | { op: 'pins'; points: UV[] }
-  | { op: 'trace'; a: UV; b: UV }
-  | { op: 'select'; line: Waterbomb['line'] }
-  | { op: 'collapse'; progress: number }
-  | { op: 'crease'; a: UV; b: UV; angle: number }
-  | { op: 'fold'; angle: number }
-  | { op: 'clear' }
-  | { op: 'bend'; at: UV; path: Delta[] }
-  | { op: 'release' };
+  | EdgeGrip
+  | Sweep;
 /** The unapplied suffix is preserved when saving and loading. */
 export interface FoldDocument {
-  version: 1;
-  paper: 'a4';
+  version: 2;
+  paper: Stock;
   ops: Op[];
   cursor: number;
 }
 /** A request before its monotonically increasing transport id is assigned. */
 export type Command =
   | { type: 'pull'; at?: UV; delta: Delta; finish: boolean }
-  | { type: 'layout'; op: Waterbomb }
-  | { type: 'collapse'; progress: number }
-  | { type: 'bend'; at?: UV; delta: Delta; hold?: boolean }
-  | { type: 'relax' }
-  | { type: 'preview'; angle: number }
+  | { type: 'preview'; op: EdgeGrip | Sweep }
   | { type: 'commit'; op: Op }
   | { type: 'undo' | 'redo' | 'cancel' }
   | { type: 'load'; document: FoldDocument };
 /** Metadata paired with one binary frame of the same request id. */
 export interface FrameState {
-  bench?: Bench | null;
+  bench: Bench;
   type: 'state';
   id: number;
   preview: boolean;
-  crease: Crease | null;
-  waterbomb: Layout | null;
-  pins: UV[];
-  bendIssue: string | null;
   solveMs: number;
   residual: number;
+  motion?: number[][];
   document?: FoldDocument;
 }
 /** Current application protocol. Handshake mismatches require a refresh. */
-export const VERSION = '1.5.0';
+export const VERSION = '2.0.0';
 /** Parse a full little-endian mesh, validating sizes before creating views. */
 export function decodeMesh(buffer: ArrayBuffer): Mesh {
   if (buffer.byteLength < 16) throw new Error('Truncated header');

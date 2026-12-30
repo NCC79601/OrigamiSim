@@ -1,8 +1,11 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { StudioClient } from '../src/client';
-import { example } from '../src/history';
-import { waterbomb } from '../src/layout';
+import type { EdgeGrip, FoldDocument } from '../src/protocol';
 
+const example: FoldDocument = { version: 2, paper: 'square', ops: [], cursor: 0 };
+function edge(progress: number): EdgeGrip {
+  return { op: 'edge', at: [0, 0.1], target: [0.2, 0.1], progress };
+}
 class TestSocket {
   static OPEN = 1;
   static latest: TestSocket;
@@ -30,7 +33,7 @@ class TestSocket {
     this.onmessage?.({ data: mesh });
   }
   handshake() {
-    this.event({ type: 'hello', version: '1.5.0' });
+    this.event({ type: 'hello', version: '2.0.0' });
     this.pair(0);
   }
 }
@@ -53,12 +56,12 @@ afterEach(() => {
 
 it('coalesces previews only and discards stale responses after commit', () => {
   const { client, socket, hooks } = fixture();
-  for (const angle of [0.1, 0.2, 0.3]) client.send({ type: 'preview', angle });
+  for (const angle of [0.1, 0.2, 0.3]) client.send({ type: 'preview', op: edge(angle) });
   expect(socket.sent).toHaveLength(1);
   socket.pair(1, true);
-  expect(JSON.parse(socket.sent[1] ?? '')).toEqual({ type: 'preview', angle: 0.3, id: 2 });
-  client.send({ type: 'preview', angle: 0.4 });
-  client.send({ type: 'commit', op: { op: 'fold', angle: 0.5 } });
+  expect(JSON.parse(socket.sent[1] ?? '')).toEqual({ type: 'preview', op: edge(0.3), id: 2 });
+  client.send({ type: 'preview', op: edge(0.4) });
+  client.send({ type: 'commit', op: edge(0.5) });
   client.send({ type: 'undo' });
   socket.pair(2, true);
   socket.pair(3);
@@ -70,14 +73,13 @@ it('coalesces previews only and discards stale responses after commit', () => {
 
 it('coalesces endpoint edits and never shows a draft after cancel', () => {
   const { client, socket, hooks } = fixture();
-  for (const right of [0.091, 0.095, 0.108])
-    client.send({ type: 'layout', op: { ...waterbomb, right } });
+  for (const right of [0.091, 0.095, 0.108]) client.send({ type: 'preview', op: edge(right) });
   expect(socket.sent).toHaveLength(1);
   socket.pair(1, true);
   expect(JSON.parse(socket.sent[1] ?? '')).toEqual({
     id: 2,
-    type: 'layout',
-    op: { ...waterbomb, right: 0.108 },
+    type: 'preview',
+    op: edge(0.108),
   });
   client.send({ type: 'cancel' });
   socket.pair(2, true);
@@ -86,11 +88,11 @@ it('coalesces endpoint edits and never shows a draft after cancel', () => {
   client.dispose();
 });
 
-it('skips a degenerate layout draft but reports a rejected final edit', () => {
+it('skips an invalid grip draft but reports a rejected final edit', () => {
   const { client, socket, hooks } = fixture();
-  const op = { ...waterbomb, horizontal: 0.192, right: 0.0871 };
-  client.send({ type: 'layout', op });
-  client.send({ type: 'layout', op: { ...op, right: 0.109 } });
+  const op = edge(0.3);
+  client.send({ type: 'preview', op });
+  client.send({ type: 'preview', op: edge(0.4) });
   socket.event({ type: 'error', id: 1, message: 'too close' });
   expect(hooks.error).not.toHaveBeenCalled();
   expect(socket.sent).toHaveLength(2);
@@ -103,7 +105,7 @@ it('skips a degenerate layout draft but reports a rejected final edit', () => {
 
 it('restores the last acknowledged document after a disconnect', () => {
   const { client, socket, hooks } = fixture();
-  client.send({ type: 'preview', angle: 1 });
+  client.send({ type: 'preview', op: edge(1) });
   socket.pair(1, true);
   socket.close();
   expect(hooks.ready).toHaveBeenLastCalledWith(false);
@@ -128,7 +130,7 @@ it('reports a rejected operation and refuses an unmatched response', () => {
 it('does not save or seek stale history while a numeric edit is pending', () => {
   const { socket, hooks, client } = fixture();
   const read = vi.fn();
-  client.send({ type: 'commit', op: { op: 'fold', angle: 1 } });
+  client.send({ type: 'commit', op: edge(1) });
   client.afterEdits(read);
   expect(read).not.toHaveBeenCalled();
   socket.pair(1);

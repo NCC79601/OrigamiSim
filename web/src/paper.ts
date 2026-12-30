@@ -1,35 +1,17 @@
 import * as THREE from 'three';
-import { creaseVertices, HEIGHT, WIDTH } from './geometry';
-import type { Crease, Layout, Mesh } from './protocol';
+import type { Mesh } from './protocol';
 import { splitPanels } from './score-render';
 import type { Score } from './scoring';
 import { fragmentShader, gridFragment, gridVertex, vertexShader } from './shaders';
 
-// Only active hinges are sharp. During a simultaneous collapse all three
-// lines carry angles even though the selected line's single-fold angle is zero.
-function hinges(
-  crease: Crease | null,
-  layout: Layout | null,
-  mask: number,
-  closing: boolean,
-): Crease[] {
-  if (!layout) return crease ? [crease] : [];
-  const axes: Crease[] = [
-    { a: [0, HEIGHT], b: [WIDTH, layout.right], side: 1, angle: 0 },
-    { a: [WIDTH, HEIGHT], b: [0, 0.087], side: 1, angle: 0 },
-    { a: [0, layout.height], b: [WIDTH, layout.height], side: 1, angle: 0 },
-  ];
-  const selected = { A: 1, B: 2, C: 4 }[layout.line];
-  return axes.filter((_, i) => mask & (1 << i) && (closing || selected === 1 << i));
-}
-
 function sameScores(previous: readonly Score[], current: readonly Score[]) {
   return (
     previous.length === current.length &&
-    current.every(({ a, b, kind }, i) => {
+    current.every(({ a, b, kind, pressed }, i) => {
       const old = previous[i];
       return (
         old?.kind === kind &&
+        old.pressed === pressed &&
         old.a[0] === a[0] &&
         old.a[1] === a[1] &&
         old.b[0] === b[0] &&
@@ -41,12 +23,7 @@ function sameScores(previous: readonly Score[], current: readonly Score[]) {
 
 /** Two-sided sheet with smooth panel shading and an optional simulation grid. */
 export class Sheet extends THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> {
-  private readonly axis = new THREE.Vector3();
-  private readonly bend = { value: 0 };
-  private readonly pattern = new THREE.Vector3();
-  private readonly traceMask = { value: 0 };
-  private readonly closure = { value: 0 };
-  private readonly hasCrease = { value: false };
+  private readonly extent = new THREE.Vector2();
   private readonly showGrid = { value: false };
   private marks: Int8Array | null = null;
   private readonly grid: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
@@ -55,16 +32,9 @@ export class Sheet extends THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial
   private topology: {
     uvs: Float32Array;
     indices: Uint32Array;
-    crease: Crease | null;
-    layout: Layout | null;
-    mask: number;
-    closing: boolean;
     scores: readonly Score[];
   } | null = null;
-  private seam: number[] = [];
   private copies: number[] = [];
-  /** Deformed positions ordered from the first crease endpoint to the last. */
-  readonly path: THREE.Vector3[] = [];
 
   /** Create an empty sheet until the first server response. */
   constructor() {
@@ -79,12 +49,7 @@ export class Sheet extends THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial
       }),
     );
     this.material.uniforms = {
-      axis: { value: this.axis },
-      pattern: { value: this.pattern },
-      traceMask: this.traceMask,
-      closure: this.closure,
-      bend: this.bend,
-      hasCrease: this.hasCrease,
+      sheetSize: { value: this.extent },
       surfaceDepth: this.surfaceDepth,
       screenScale: this.screenScale,
     };
@@ -145,27 +110,11 @@ export class Sheet extends THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial
     corners.needsUpdate = true;
   }
 
-  private matches(
-    mesh: Mesh,
-    crease: Crease | null,
-    layout: Layout | null,
-    mask: number,
-    closing: boolean,
-    scores: readonly Score[],
-  ) {
+  private matches(mesh: Mesh, scores: readonly Score[]) {
     const old = this.topology;
     return (
       old &&
       sameScores(old.scores, scores) &&
-      old.mask === mask &&
-      old.closing === closing &&
-      old.layout?.line === layout?.line &&
-      old.layout?.height === layout?.height &&
-      old.layout?.right === layout?.right &&
-      old.crease?.a[0] === crease?.a[0] &&
-      old.crease?.a[1] === crease?.a[1] &&
-      old.crease?.b[0] === crease?.b[0] &&
-      old.crease?.b[1] === crease?.b[1] &&
       old.uvs.length === mesh.uvs.length &&
       old.indices.length === mesh.indices.length &&
       mesh.indices.every((v, i) => old.indices[i] === v) &&
@@ -173,52 +122,35 @@ export class Sheet extends THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial
     );
   }
 
-  /** Update positions while reusing unchanged topology. Free scores provide
-   * the full crease pattern and supersede single-line and layout colouring.
-   */
-  update(
-    mesh: Mesh,
-    crease: Crease | null,
-    layout: Layout | null = null,
-    scores: readonly Score[] = [],
-  ) {
-    if (scores.length) layout = null;
-    // Resolved coordinates come from Julia, including an unlinked C coincident with P.
-    if (layout) this.pattern.set(layout.right, layout.height, { A: 1, B: 2, C: 3 }[layout.line]);
-    else this.pattern.set(0, 0, 0);
-    const mask = layout ? (layout.mask ?? 7) : 0;
-    this.traceMask.value = mask;
-    this.closure.value = layout?.closure ?? 0;
-    const closing = this.closure.value > 0;
-    if (!this.matches(mesh, crease, layout, mask, closing, scores)) {
-      this.seam = crease ? creaseVertices(mesh.uvs, crease) : [];
-      this.path.length = 0;
-      for (const _ of this.seam) this.path.push(new THREE.Vector3());
-      this.geometry.dispose();
-      const split = splitPanels(mesh, hinges(crease, layout, mask, closing), scores);
-      this.grid.geometry.dispose();
-      this.grid.geometry = new THREE.BufferGeometry();
-      this.marks = split.marks;
-      this.grid.visible = this.showGrid.value || !!this.marks;
-      this.geometry = split.geometry;
-      this.copies = split.copies;
-      this.topology = {
-        uvs: mesh.uvs,
-        indices: mesh.indices,
-        crease,
-        layout,
-        mask,
-        closing,
-        scores: scores.map(({ a, b, kind }) => ({ a: [...a], b: [...b], kind })),
-      };
+  private rebuild(mesh: Mesh, scores: readonly Score[]) {
+    const split = splitPanels(mesh, scores);
+    this.geometry.dispose();
+    this.grid.geometry.dispose();
+    this.grid.geometry = new THREE.BufferGeometry();
+    this.marks = split.marks;
+    this.grid.visible = this.showGrid.value || !!this.marks;
+    this.geometry = split.geometry;
+    this.copies = split.copies;
+    // The front and back share the same material boundary, even after folding.
+    this.extent.set(0, 0);
+    for (let i = 0; i < mesh.uvs.length; i += 2) {
+      this.extent.x = Math.max(this.extent.x, mesh.uvs[i] ?? 0);
+      this.extent.y = Math.max(this.extent.y, mesh.uvs[i + 1] ?? 0);
     }
+    this.topology = {
+      uvs: mesh.uvs.slice(),
+      indices: mesh.indices.slice(),
+      scores: scores.map((s) => ({ ...s, a: [...s.a], b: [...s.b] })),
+    };
+  }
+
+  /** Draw the current sheet with finite scores and pressure imprints.
+   * Position-only updates reuse the normal splits and overlay buffers.
+   */
+  update(mesh: Mesh, scores: readonly Score[] = []) {
+    if (!this.matches(mesh, scores)) this.rebuild(mesh, scores);
     const pos = this.geometry.getAttribute('position');
     pos.array.set(mesh.positions);
-    this.seam.forEach((v, i) => {
-      const p = this.path[i];
-      if (!p) return;
-      p.fromArray(mesh.positions, 3 * v);
-    });
     this.copies.forEach((v, i) => {
       pos.setXYZ(mesh.positions.length / 3 + i, pos.getX(v), pos.getY(v), pos.getZ(v));
     });
@@ -227,16 +159,6 @@ export class Sheet extends THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial
     this.geometry.computeBoundingSphere();
     if (this.grid.visible) this.updateGrid();
     this.visible = true;
-    this.hasCrease.value = !!crease && !this.marks;
-    this.bend.value = crease?.angle ?? 0;
-    if (crease) {
-      const { a, b } = crease;
-      const dx = b[0] - a[0],
-        dy = b[1] - a[1];
-      this.axis
-        .set(-dy, dx, dy * a[0] - dx * a[1])
-        .multiplyScalar(crease.side / Math.hypot(dx, dy));
-    }
   }
 
   /** Release the surface and optional grid buffers and materials. */
@@ -249,18 +171,14 @@ export class Sheet extends THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial
 }
 
 /** Build a transparent, pixel-sized marker with either a snap dot or a drag affordance. */
-export function markerMaterial(
-  grip: boolean | 'endpoint',
-  color = '#255de5',
-): THREE.SpriteMaterial {
+export function markerMaterial(grip: boolean, color = '#255de5'): THREE.SpriteMaterial {
   const icon = document.createElement('canvas');
   icon.width = icon.height = 96;
   const ctx = icon.getContext('2d');
   if (!ctx) throw new Error('Missing 2D canvas support');
   ctx.translate(48, 48);
   ctx.beginPath();
-  if (grip === 'endpoint') ctx.roundRect(-33, -40, 66, 80, 16);
-  else ctx.arc(0, 0, 40, 0, Math.PI * 2);
+  ctx.arc(0, 0, 40, 0, Math.PI * 2);
   ctx.fillStyle = color;
   ctx.fill();
   ctx.strokeStyle = '#fff';

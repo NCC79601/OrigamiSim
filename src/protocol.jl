@@ -1,4 +1,4 @@
-const PROTOCOL_VERSION = "1.5.0"
+const PROTOCOL_VERSION = "2.0.0"
 const MAGIC = UInt32(0x314d534f)
 const MAX_MESSAGE_BYTES = 2^21
 
@@ -35,33 +35,23 @@ function decode_mesh(bytes::Vector{UInt8})
 end
 
 function render_pair(
-        h::History, c::Pattern, preview::Bool, id::UInt32, mesh, residual, start)
+        h::History, c::BenchState, preview::Bool, id::UInt32, mesh, residual, start, motion = nothing)
     solveMs = (time_ns()-start)/1e6
-    line = active_crease(c)
-    crease = line === nothing ? nothing :
-             (; a = Tuple(line.a), b = Tuple(line.b),
-        angle = line.angle, side = moving_side(line.a, line.b))
-    state = (; type = "state", id, preview, crease, pins = map(Tuple, pinned_points(h)),
-        bench = bench_info(c), waterbomb = layout_state(c), bendIssue = bend_issue(c, mesh), residual, solveMs)
+    state=(; type = "state", id, preview, bench = bench_info(c), residual, solveMs)
     event = preview ? state : merge(state, (; document = document(h)))
     text = JSON.json(event)
+    if !isnothing(motion) && motion.used>1
+        frames=[Float32[v for p in motion.frames[i] for v in p] for i in 1:motion.used]
+        animated=JSON.json(merge(event, (; motion = frames)))
+        ncodeunits(animated)<=2_000_000 && (text=animated)
+    end
     ncodeunits(text) <= 2_000_000 || throw(ArgumentError("Document too large"))
     return text, mesh_bytes(mesh, id)
 end
 
-function snapshot(h::History, c::Pattern, preview::Bool, id::UInt32)
+function snapshot(h::History, c::BenchState, preview::Bool, id::UInt32)
     start = time_ns()
-    if !preview && held(h)
-        draft = replay_bend(c, h.ops[h.cursor]::Bend, pinned_points(h))
-        return render_pair(h, c, false, id, draft.state.mesh, draft.residual, start)
-    end
-    if c isa BenchState
-        return render_pair(h, c, preview, id, c.mesh, c.residual, start)
-    end
-    mesh = flex_sheet(c)
-    residual = max_residual_norm(mesh.positions, build_physics_data(mesh, BEND_MATERIAL))
-    isfinite(residual) || throw(ArgumentError("Invalid shell residual"))
-    return render_pair(h, c, preview, id, mesh, residual, start)
+    return render_pair(h, c, preview, id, c.mesh, c.residual, start)
 end
 
 function parse_command(raw::AbstractString)

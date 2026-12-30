@@ -36,7 +36,7 @@ function folded(): Mesh {
   };
 }
 
-it('orders two-sided hits by depth and returns one hit per material cell', () => {
+it('orders two-sided hits by depth and keeps distinct folds of an unscored cell', () => {
   const mesh = folded();
   const pick = new LayerPick(mesh, [left, right]);
   const ray = down(0.05, 0.05);
@@ -50,8 +50,13 @@ it('orders two-sided hits by depth and returns one hit per material cell', () =>
   expect(pick.hits(below).map((h) => h.panel)).toEqual([0, 1]);
   expect(pick.hits(new Ray(ray.origin, below.direction))).toEqual([]);
   const same = new LayerPick(mesh, [whole]).hits(ray);
-  expect(same).toHaveLength(1);
+  expect(same).toHaveLength(2);
   expect(same[0]?.at[0]).toBeCloseTo(0.15, 7);
+  expect(same[1]?.at[0]).toBeCloseTo(0.05, 7);
+  const blank = new LayerPick(mesh, [whole]);
+  expect(blank.trace(0, below, same[0]?.at)[0]).toBeCloseTo(0.15, 7);
+  expect(blank.trace(0, ray, same[1]?.at)[0]).toBeCloseTo(0.05, 7);
+  expect(blank.hits(down(mesh.positions[3] ?? 0, 0.05))).toHaveLength(1);
 });
 
 it('keeps tracing the selected hidden face and uses its own perimeter on a miss', () => {
@@ -171,17 +176,31 @@ it('round-trips each hit in a four-layer accordion to a point on the correct fac
       [u - 0.05, 0.12],
     ]);
   }
-  const layers = new LayerPick(
-    {
-      id: 1,
-      uvs: new Float32Array(uvs),
-      positions: new Float32Array(positions),
-      indices: new Uint32Array(indices),
-    },
-    panels,
-  );
+  const mesh = {
+    id: 1,
+    uvs: new Float32Array(uvs),
+    positions: new Float32Array(positions),
+    indices: new Uint32Array(indices),
+  };
+  const layers = new LayerPick(mesh, panels);
   const ray = down(0.025, 0.06);
   const hits = layers.hits(ray);
+  const unscored = new LayerPick(mesh, [
+    [
+      [0, 0],
+      [0.2, 0],
+      [0.2, 0.12],
+      [0, 0.12],
+    ],
+  ]);
+  const stack = unscored.hits(ray);
+  expect(stack).toHaveLength(4);
+  expect(stack.map((h) => h.panel)).toEqual([0, 0, 0, 0]);
+  for (const sample of stack) {
+    const uv = unscored.trace(0, down(0.023, 0.061), sample.at);
+    expect(Math.abs(uv[0] - sample.at[0])).toBeCloseTo(0.002, 7);
+    expect(uv[1]).toBeCloseTo(0.061, 7);
+  }
   expect(hits.map((h) => h.panel)).toEqual([3, 2, 1, 0]);
   for (const h of hits) {
     expect(h.at[0]).toBeCloseTo((h.panel + 0.5) * 0.05, 7);

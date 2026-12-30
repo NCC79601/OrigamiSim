@@ -30,14 +30,27 @@ function path(line: THREE.Line, points: THREE.Vector3[]) {
   line.visible = points.length > 1;
 }
 
+// On unscored overlaps one cell can span both the front and the back.
+// Localize the wash in material space to distinguish the chosen layer.
+const coverage = `
+  varying vec2 materialUV;
+  uniform vec3 focus;
+  float coverage() {
+    if (focus.z <= 0.) return 1.;
+    return 1.-smoothstep(.6,1.,distance(materialUV,focus.xy)/focus.z);
+  }
+`;
+
 /** Material selection overlay. Only the explicit construction guides can
  * show through an occluder. The hidden perimeter is drawn dashed. */
 export class LayerView {
+  private readonly focus = { value: new THREE.Vector3() };
   private readonly wash = new THREE.Mesh(
     new THREE.BufferGeometry(),
     new THREE.ShaderMaterial({
       vertexShader,
-      fragmentShader: `void main(){gl_FragColor=vec4(.0,.75,.68,.23);}`,
+      uniforms: { focus: this.focus },
+      fragmentShader: `${coverage} void main(){gl_FragColor=vec4(.0,.75,.68,.28*coverage());}`,
       transparent: true,
       depthWrite: false,
       depthFunc: THREE.EqualDepth,
@@ -51,9 +64,10 @@ export class LayerView {
     this.wash.geometry,
     new THREE.ShaderMaterial({
       vertexShader,
-      fragmentShader: `void main(){
+      uniforms: { focus: this.focus },
+      fragmentShader: `${coverage} void main(){
       if (mod(gl_FragCoord.x + gl_FragCoord.y, 11.)>1.7) discard;
-      gl_FragColor=vec4(.0,.43,.39,.47);
+      gl_FragColor=vec4(.0,.43,.39,.55*coverage());
     }`,
       transparent: true,
       depthWrite: false,
@@ -90,13 +104,15 @@ export class LayerView {
     for (const object of [...this.dots, ...this.lines]) object.visible = false;
   }
   /** Follow all intermediate vertices of the creased perimeter. */
-  panel(pick: LayerPick, i: number, poly: UV[]) {
+  panel(pick: LayerPick, i: number, poly: UV[], focus?: UV, radius = 0) {
+    this.focus.value.set(focus?.[0] ?? 0, focus?.[1] ?? 0, focus ? radius : 0);
     if (this.pick !== pick || this.visiblePanel !== i) {
       this.pick = pick;
       this.visiblePanel = i;
       this.wash.geometry.dispose();
       this.hidden.geometry = this.wash.geometry = new THREE.BufferGeometry();
       this.wash.geometry.setAttribute('position', new THREE.BufferAttribute(pick.faces(i), 3));
+      this.wash.geometry.setAttribute('uv', new THREE.BufferAttribute(pick.materialUVs(i), 2));
       const points = poly.flatMap((p, j) => pick.path(i, p, poly[(j + 1) % poly.length] ?? p));
       path(this.border, points);
       path(this.occluded, points);
@@ -125,6 +141,7 @@ export class LayerView {
   }
   /** Release GPU resources. */
   dispose() {
+    this.world.remove(this.hidden, this.wash, ...this.lines, ...this.dots);
     this.hidden.material.dispose();
     for (const m of [this.material, this.active]) {
       m.map?.dispose();

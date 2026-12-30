@@ -103,21 +103,23 @@ function closestEdge(cell: Cell, ray: Ray) {
   return at ? { at: exactUV(cell.polygon, at), point, distanceSq: best } : null;
 }
 
-function hit(cell: Cell, ray: Ray) {
+function intersections(cell: Cell, ray: Ray) {
   const point = new Vector3(),
     weights = new Vector3();
-  let nearest = Infinity;
-  let result: { point: Vector3; at: UV } | null = null;
+  const hits: { point: Vector3; at: UV }[] = [];
   for (const face of cell.triangles) {
     const [a, b, c] = face;
     if (!ray.intersectTriangle(a.point, b.point, c.point, false, point)) continue;
-    const distance = ray.origin.distanceToSquared(point);
-    if (distance >= nearest || !Triangle.getBarycoord(point, a.point, b.point, c.point, weights))
-      continue;
-    nearest = distance;
-    result = { point: point.clone(), at: exactUV(cell.polygon, materialPoint(face, weights)) };
+    if (!Triangle.getBarycoord(point, a.point, b.point, c.point, weights)) continue;
+    const at = exactUV(cell.polygon, materialPoint(face, weights));
+    // A shared mesh edge belongs to several triangles but represents one
+    // material location. Coincident folds with different UVs remain distinct.
+    if (hits.some((h) => Math.hypot(at[0] - h.at[0], at[1] - h.at[1]) <= epsilon)) continue;
+    hits.push({ point: point.clone(), at });
   }
-  return result;
+  return hits.sort(
+    (a, b) => a.point.distanceToSquared(ray.origin) - b.point.distanceToSquared(ray.origin),
+  );
 }
 
 function barycentric([a, b, c]: Face, p: UV) {
@@ -201,13 +203,14 @@ export class LayerPick {
     return cell;
   }
 
-  /** Nearest intersection of each panel, ordered from the viewer into the stack. */
+  /** Distinct material hits from the viewer into the stack. A bent panel
+   * can appear several times before any permanent crease is made. */
   hits(ray: Ray): LayerHit[] {
     const hits: LayerHit[] = [];
     this.cells.forEach((cell, panel) => {
-      const h = hit(cell, ray);
-      if (h) hits.push({ panel, ...h });
-      else {
+      const samples = intersections(cell, ray);
+      for (const h of samples) hits.push({ panel, ...h });
+      if (!samples.length) {
         const edge = closestEdge(cell, ray);
         if (edge && edge.distanceSq <= epsilon * epsilon)
           hits.push({ panel, at: edge.at, point: edge.point });
@@ -220,10 +223,16 @@ export class LayerPick {
 
   /** Follow a locked panel through occluders. Beyond its silhouette, use
    * the material boundary point closest to the forward ray in world space.
+   * A material reference disambiguates overlapping parts of the same panel.
    */
-  trace(panel: number, ray: Ray): UV {
+  trace(panel: number, ray: Ray, near?: UV): UV {
     const cell = this.cell(panel);
-    const sample = hit(cell, ray) ?? closestEdge(cell, ray);
+    const samples = intersections(cell, ray);
+    if (near && samples.length > 1) {
+      const distance = (p: UV) => (p[0] - near[0]) ** 2 + (p[1] - near[1]) ** 2;
+      samples.sort((a, b) => distance(a.at) - distance(b.at));
+    }
+    const sample = samples[0] ?? closestEdge(cell, ray);
     if (!sample) throw new RangeError('Panel has no pickable triangles');
     return sample.at;
   }
@@ -271,6 +280,20 @@ export class LayerPick {
       last = t;
     }
     return points;
+  }
+
+  /** Packed material coordinates matching the triangles returned by faces(). */
+  materialUVs(panel: number): Float32Array {
+    const faces = this.cell(panel).triangles;
+    const uvs = new Float32Array(6 * faces.length);
+    let offset = 0;
+    for (const face of faces) {
+      for (const vertex of face) {
+        uvs.set(vertex.uv, offset);
+        offset += 2;
+      }
+    }
+    return uvs;
   }
 
   /** Packed non-indexed world coordinates of the panel's actual triangles. */

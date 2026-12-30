@@ -45,11 +45,11 @@ function pull_sample!(d, delta)
 end
 
 bench_result(b, m, w) = measure_sheet(b.scores, b.anchors, m, true, w)
-function measure_sheet(scores, anchors, m, moved, w)
+function measure_sheet(scores, anchors, m, moved, w, held = nothing)
     _, count, _=shell_terms!(w.gradient, nothing, m.positions, w, GrabState(), Inf)
     r=sqrt(maximum(_normsq, w.gradient))
     isfinite(r) || throw(ArgumentError("Unstable sheet"))
-    return BenchState(scores, anchors, m, moved, count, r)
+    return BenchState(scores, anchors, m, moved, count, r, held)
 end
 
 function replay_pull(b, op)

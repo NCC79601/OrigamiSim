@@ -12,7 +12,7 @@ function connection(ws)
     draft = nothing
     last_id = UInt32(0)
     WS.send(ws, JSON.json((; type = "hello", version = PROTOCOL_VERSION)))
-    send_pair(ws, snapshot(history, nothing, false, last_id)...)
+    send_pair(ws, snapshot(history, active(history), false, last_id)...)
     for raw in ws
         id = UInt32(0)
         try

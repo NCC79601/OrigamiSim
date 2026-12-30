@@ -19,9 +19,9 @@ export class StudioClient {
   private socket: WebSocket | null = null;
   private next = 1;
   private previewId = 0;
-  private layoutDraft = false;
+
   private queued: {
-    command: Extract<Command, { type: 'preview' | 'layout' | 'collapse' }>;
+    command: Extract<Command, { type: 'preview' }>;
     start: number;
   } | null = null;
   private barrier = 0;
@@ -57,12 +57,8 @@ export class StudioClient {
           if (message.type === 'error') {
             this.times.delete(message.id);
             if (message.id === this.barrier) this.afterReply.length = 0;
-            // Keep pointer capture through a near-coincident crossing. The final
-            // commit still reports invalid geometry and restores the last edit.
-            const skipped =
-              this.previewId !== 0 &&
-              message.id === this.previewId &&
-              (this.layoutDraft || message.id < this.barrier);
+            // A stroke may cross flat patches. Report errors only when it ends.
+            const skipped = this.previewId !== 0 && message.id === this.previewId;
             this.finishPreview(message.id);
             if (!skipped) this.listeners.error(message.message);
             return;
@@ -117,8 +113,7 @@ export class StudioClient {
   /** Send a complete command. Return false if the connection has closed. */
   send(command: Command, start = performance.now()): boolean {
     if (!this.open || this.socket?.readyState !== WebSocket.OPEN) return false;
-    const preview =
-      command.type === 'preview' || command.type === 'layout' || command.type === 'collapse';
+    const preview = command.type === 'preview';
     if (preview && this.previewId) {
       this.queued = { command, start };
       return true;
@@ -126,7 +121,6 @@ export class StudioClient {
     const id = this.next++;
     if (preview) {
       this.previewId = id;
-      this.layoutDraft = command.type === 'layout';
     } else {
       this.queued = null;
       this.barrier = id;

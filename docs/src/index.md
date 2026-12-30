@@ -1,310 +1,262 @@
-# Flexible paper and linked precreases
+# Free folding
 
 Run `make setup` once at the repository root, then `make demo` and open
-[the local studio](http://127.0.0.1:8765). Draw a single straight crease,
-choose **Free fold** for a blank flexible sheet, or open the **Guided demo**.
+[the local studio](http://127.0.0.1:8765). The blank sheet starts with its
+white front face up. You can use a 200 × 200 mm square or 210 × 297 mm A4.
 
-## Inspect overlapping panels
+## Make and release a bend
 
-Drag the background to orbit and scroll to zoom. Each drag increment rotates
-around axes in the view plane. The camera can roll and cross a top or bottom
-view without a fixed world-up constraint. Press **R** to recover the original
-view. Hold Shift and drag or use the right mouse button to pan. The Pan
-button also supports primary-button drags. Select a face via the cube for
-a known world direction. Parallel and perspective views match scale at the
-orbit centre. A camera change leaves the material history untouched.
+1. Select **Grab** and drag the middle of the left edge towards the
+   right edge. The hand lifts the entire edge. As it approaches the
+   opposite edge, the hand also pushes the stack towards the table.
+2. Release the mouse. The edge stays in place and **Press** becomes
+   active. The bend is on the other side of the stack from the held
+   edges. Orbit slightly if it is hard to see.
+3. Drag along the bend from its lower end to about halfway up. On
+   release the hand withdraws and the sheet relaxes. The viewport shows
+   sampled solver iterates. Their display speed has no physical time scale. Inspect the fine
+   coloured marks and compare the two ends.
+4. Undo the pressure stroke and try **Let go** immediately. A blank
+   sheet can now spring back across its whole width. For several
+   pressure strokes on one bend, turn on **Keep holding** and use
+   **Let go** after the last stroke.
 
-White and pale blue identify the front and back of the sheet. When the sheet
-is nearly closed, both visible regions can show the same face colour.
-A depth pass darkens edges of the more distant surface. Mesh lines are drawn
-only at the visible triangle depth. Markers are hidden when a nearer layer
-covers their centre. These visual cues do not enforce physical self-contact.
+A stroke must compress material that bends enough to retain memory.
+If the stroke misses, move closer to the curved rim and try again.
+The studio keeps the previous committed shape when it rejects a stroke.
 
-## Free folding with self-contact
+### Point grips and supports
 
-Use [Free fold](http://127.0.0.1:8765/?free) to start with flat A4. Score
-up to six edge-to-edge straight lines, choosing valley or mountain for
-each stroke. The drawing tools snap to nearby corners, bisectors, edge
-marks, axis alignments and existing intersections. The solver receives
-only the final material endpoints and polarity.
+With **Grab**, drag a corner or a point inside the sheet to pull a single
+node. Scroll during a point pull to change depth along the viewing ray.
+Letting go pauses the shape at the last iteration so you can move your
+hand elsewhere. On an unsupported sheet a point pull can move the entire
+sheet. Use **Pin** to fix the nearest node at its current position.
 
-For example, draw the two valley diagonals of the upper square, then a
-horizontal mountain through their crossing. Clamp the lower panel. Pull
-one end of the mountain inward and diagonally down, release it and pull
-the other end. Drag the upper edge toward the lower panel. When the layers
-are tucked, press them against the table. Try swapping the first two pulls,
-or inspect the intermediate shape after one pull. The history contains
-the grip samples and clamp locations. There is no progress parameter,
-opposite-wing constraint, panel target pose or final triangle snap.
+**Clamp** holds a material panel. Its footprint survives a later split and
+includes any new nodes in that footprint. A point pin stays on its original
+node. Up to eight explicit restraints can coexist. The larger markers
+identify anchors. Smaller gold marks show the actual constrained nodes,
+including temporary supports. A hollow marker indicates a hidden location.
+Releasing the hand preserves explicit restraints. Remove any restraint
+on an edge before trying to lift that edge.
 
-### Continue a folded layer
+### Inspect the stack
 
-After making the waterbomb, keep the lower panel clamped. Press **L**
-or select **Pick layer**, then click inside one wing. The stack contains
-one entry per material panel intersected by this ray, nearest first.
-**Next** cycles through this original stack. The solid tint shows the
-visible selection and hatching marks its hidden parts. A lock follows the
-material when the view changes or the sheet moves. Click × to clear it.
-The button beside **Lift while pulling** releases the most recent restraint
-even if its marker is underneath another layer.
+Drag the background to orbit and scroll to zoom. The camera rotates
+about axes in the view plane and can cross either pole. Shift-drag,
+right-drag or use **Pan** to move the view. Select a face of the cube to
+align with a world axis. Parallel and perspective views match scale at
+the orbit centre. Press **R** to reset the view. Camera gestures do not
+change the material history.
 
-Hold the bottom edge of the triangular top flap and scroll up slightly.
-Release to pause. Select **Mountain** and **Align edges**, then click the
-left and right sloping edges. The crease crosses that flap alone. Pull its
-left tip toward the right tip. A sharp fold can spring back substantially
-after **Relax**. Shared edges transmit force to the neighbouring panels.
+White and pale blue distinguish the front and back. A depth pass darkens
+the more distant surface near overlaps. Mesh lines and pressure marks
+follow the visible triangle surfaces through deformation. The contact
+count measures active geometric feature pairs. Several pairs can describe
+the same contact patch.
 
-The two construction tools work in the flat material coordinates of one
-convex region. Use **Through points** to drag or click twice, snapping
-nearby corners and edge midpoints. The line extends to the boundary of
-that region. **Align edges** bisects the two inward signed distances, so
-that reflection about the score maps one supporting line to the other.
-Parallel sides give a midline. Reject pairs without positive reflected
-overlap. This locates a score for an ideal flat fold. Actual movement is
-still determined by grabs, contact and bending. Signs refer to the
-original front face, including when the blue back is visible.
+Use **Layer** to click a stack. The first hit is closest to the viewer.
+**Next** cycles through the hits sampled at that spot. Even a single
+unscored sheet can intersect the picking ray more than once. A tint
+identifies exposed material and hatching shows hidden parts. The lock
+uses material coordinates so you can orbit before pulling. If the sheet
+moves substantially, clear the selection and pick again.
 
-The preview follows the current triangle surfaces. The server recomputes
-the construction from the selected panel's interior sample and two
-material points or edge samples. Edits carry no transient picking order.
-A split clears the layer lock. To try a different construction, undo to
-the previous shape. A new mark can be made on either child panel.
-If a cut would leave a sliver, move the line or snap to a vertex.
+## Add a straight score
 
-### Material and hand model
+For a deliberate crease, select a valley or mountain and choose a guide.
+The sign refers to the original front face even when viewing the blue
+back. Valleys are positive and blue. Mountains are negative and red.
 
-Whole-sheet chords on unmanipulated paper use a coarse layout of up to
-128 triangles with a minimum material altitude of 3 mm. The three standard
-scores yield 81 vertices and 128 triangles. Local marks on a held or
-deformed surface refine only the crossed triangles and the opposite faces
-of split edges. New vertices interpolate positions and velocities on the
-old surface. A split hinge passes its sign and rest angle to both children.
-New scores soften only along the finite chord. No unloaded solve runs
-during insertion. Refinement preserves the current piecewise-linear
-shape but can change discrete bending stiffness and contact pair counts.
-Each numerical solve still operates on a fixed topology.
+- **Through** takes two clicks or a drag. Nearby corners and edge
+  midpoints snap to exact material positions. The line extends to the
+  boundary of the selected convex panel.
+- **Align** takes two different sides of that panel. Equal inward signed
+  distances give the internal angle bisector, or the midline for parallel
+  sides. Reflection across the line must produce a positive length of
+  overlap between the two finite edges.
 
-The local limit is 180 nodes, 16 total scores and a 1 mm minimum material
-triangle altitude. Extremely close cuts can be geometrically valid and
-still fail that numerical test. A panel clamp retains the original
-region, including boundary nodes and newly interpolated points. A point
-pin remains on its original material vertex.
+Both tools locate a score. Grips, contact and bending determine how far
+the panel moves. The preview follows the current triangles. Julia
+reconstructs the guide from a point inside the panel and two material
+samples. A split clears the layer lock. If a line would produce a very
+narrow triangle, try a different location or snap to a corner.
 
-The table solver uses the same constant-strain membrane and dihedral
-energy and exact gradient as Bend [Grinspun2003](@cite). For tractability
-on a coarse mesh the effective Young's modulus is 2 MPa and the effective
-bending thickness is 2 mm. These numerical parameters are independent of
-the contact gap. Scored hinges have one tenth of the original bending
-stiffness and an initial signed rest bias of 0.32 rad. The work surface
-holds the initial scoring diagram flat until manipulation starts. After
-each pull increment and each platen increment, update a scored rest angle
-only when its measured dihedral has advanced beyond its previous maximum
-in the scored direction. This simple rate-independent crease memory is
-uncalibrated. Ordinary panel hinges retain elastic bending.
+A pressure imprint changes individual hinge rest angles. It does not
+partition the sheet into new convex panels. A guide on an unscored,
+overlapping sheet can therefore extend across several visible regions
+of that same material panel.
 
-A grip is a 6 N/m spring attached to one node. A green marker shows the
-target and the blue marker follows the material. Optional automatic lift
-slides the target up its viewing ray, keeping it under the cursor. The
-clearance grows with pointer travel up to 40 mm where the ray has enough
-vertical component. The wheel adds a depth offset. Only the resulting
-3D target displacements enter replay. Motion is subdivided in nominal
-8 mm increments, capped at 24 per sample. Each increment has up to six
-damped Gauss–Newton iterations. Releasing the grip pauses at the last
-iterate. The reported residual is measured without the hand force.
+## Replay the experiment
 
-### Collision handling and pressing
+**Save** stores a JSON operation history. **Open** validates the operations,
+including the redo suffix, before replacing the current state. Version 2
+can read version 1 A4 free-fold histories. An unsupported operation rejects
+the document. The cursor counts applied operations. Committing after an
+undo replaces the redo suffix. The limits are 10,000 operations and
+2,000,000 bytes per file.
 
-The table at zero and the descending upper platen each penalize intrusion
-with a unilateral quadratic potential of stiffness 16,000 N/m per vertex.
-Press layers starts at the highest point and reaches 3 mm in 24 increments
-with up to five iterations per increment. It removes the platen and runs
-up to 40 relaxation iterations. Relax alone runs up to 20. With local
-marks, both operations allow up to 128 unloaded iterations to accommodate
-large rotations. A press updates existing scores only. Pressing before a flap is tucked can flatten
-it on the wrong side.
-
-For every vertex and nonincident triangle, and every two edges without a
-common endpoint, let d be their closest distance. The potential per pair
-is 0.5 k max(0, g − d)² with k = 12,000 N/m and g = 1 mm. Barycentric
-weights distribute the normal force. A swept bounding-box test and
-conservative advancement along separating planes limit the step before
-energy backtracking. Each plane is checked over the whole proposed linear
-motion using all endpoint pairs. A separate dihedral check rejects foldovers
-at shared edges. The positive semidefinite contact metric uses the current
-distance gradient. A damped dense Cholesky solve computes the search direction
-on the free coordinates. Contact changes and plastic updates are discrete.
-
-The displayed count measures active primitive pairs. Several pairs can
-describe one contact patch. The gap is a soft tolerance, especially near
-a common apex. This model omits friction, gravity, a solid thickness
-volume and continuous time dynamics. Near-parallel contacts may have
-multiple closest points. Short iteration budgets, the damping term and
-line search can leave a residual. A low residual alone does not prove
-that a fold has the intended layer order. The tests cast rays into each
-wing, check the material labels of the four hits and compare mirrored
-pulls. Tests also cover contact gradients, swept crossings, fixed anchors,
-a different pattern and exact replay of saved browser gestures.
-
-## Pull on the paper with Bend
-
-In **Bend** mode, drag a point on either panel. Press **M** to show
-the simulation mesh. The ray hit becomes a material point, and a spring pulls
-the nearest vertex towards the requested position. The target moves in the
-view plane. Use the wheel during a grip to change depth along the viewing ray.
-The green marker is the target and the blue one is the responding vertex.
-
-Use **Pin** to choose up to eight fixed spots. Each constrains the vertex
-closest in material coordinates at its unloaded position. Click the marker
-or **Unpin all** to remove supports. They persist through release and are
-cleared by edits to the folds. With no explicit pins, vertices within 75 mm
-of the most distant material corner are temporarily fixed to suppress drift.
-The other vertices respond through constant-strain triangles and bending
-hinges [Grinspun2003](@cite). The current interactive preset uses a 0.20 mm
-mechanical thickness, an 8 N/m grab spring and 10 s⁻¹ damping. These are
-provisional settings without a physical paper calibration.
-
-Each grab sample advances XPBD [Macklin2016](@cite) by 1/60 s. Blank A4 and
-the example use 24 substeps. The coarse panels are split into 5 to 12
-segments per edge, sharing the hinge chain. For smaller triangle counts
-the preset spends up to 96 substeps on strain resolution. Meshes with
-altitudes under 5 mm are excluded from dynamic interaction. The guard
-against severe edge distortion cannot enforce exact inextensibility.
-
-Let go to remove the grip. The studio runs 60 unloaded steps, two per
-display update, then restores the known zero-load solution. This temporary
-experiment leaves history unchanged. For a replayable grip, select **Hold**
-before dragging. The history stores the picked UV and ordered displacement
-targets in meters, one per solver frame. Undo or open the saved file to
-reconstruct the frozen motion state, including velocities. **Release** adds
-a history step after unloading. Holding does not create plastic curvature.
-
-## Guided geometric demo
-
-**Guided demo** starts with blank A4. Join the six marked endpoints in
-three pairs. Trace A, B and C in any order and either direction. The server
-checks each segment, adds only its edges and stores the two UV positions.
-After the last stroke, slide either wing inward, then bring down the upper
-edge. The **Press flat** and **Reopen** actions animate a scalar parameter.
-Each resulting pose is calculated in Julia. A gesture records one edit on
-release. Press Escape to cancel a preview.
-
-### Geometry of the symmetric branch
-
-The following construction applies to the standard concurrent pattern.
-Put the origin at the shared material point (105,192) mm and use 105 mm as
-the unit of length. The lower panel remains at rest. At a fraction p of the
-travel, let θ = 179° p, t = tan(θ / 2). The lower corners of the top square
-are R = (±1, −1, 0) and the corresponding top corners move to
-T = (±1, cos θ, sin θ). Each wing tip M must satisfy M⋅R = M⋅T = 1 and
-M⋅M = 1. Solving for the inward branch gives
-
-```math
-M = (\pm 1, -2t^2, 2t)/(1+2t^2).
-```
-
-Each of the six sectors is subdivided without stretching. The two diagonals
-are valleys with angle 2 atan(√2 t), and both horizontal rays have mountain
-angle −θ. These prescribed rest angles can be checked independently against
-the signed dihedrals and the elastic residual on the actual shared mesh.
-
-For 0 < θ ≤ 179°, each M is above the fixed lower panel. Its horizontal
-coordinate keeps the left and right halves separate. The top plane has normal
-(0, −sin θ, cos θ). Both R and M lie on the positive side. Within each half
-the plane through the horizontal fold with normal (0, −M_z, M_y) separates
-R and T. These tests apply to the full triangular panels by affinity.
-With the base nearly closed, vertical rays through the overlapping area
-cross the tail, lower wing, upper wing and top panel in order.
-
-The default stop keeps the upper edge about 1.83 mm off the lower panel.
-The tips are only about 8 μm apart. This branch treats the sheet as
-geometrically thin. It does not resolve thickness, arbitrary multi-crease
-motions or contact forces. Reopen the base for free bending or for
-editing individual lines.
-
-## Compare linked and fixed precreases
-
-Choose **Waterbomb** and move the square endpoint along the right edge.
-The round handle changes the angle of the selected line. Selecting a
-different line first unfolds the previous one. The three precreases are
-edges in one continuous mesh. Pre-folding changes only the selected rest
-angle. To bring all the lines together, return to the standard 87 mm
-endpoint with C at 192 mm, unfold the selected line, then choose
-**Close waterbomb**.
-
-Heights are measured from the bottom of the sheet. The intersection of A
-and B has coordinates (x, 87 + x) in millimetres, where x = 210² / (507 − h)
-and h is the height of the right endpoint of A.
-
-| A end (mm) | C setting | C height (mm) | Crossings |
-| --- | --- | --- | --- |
-| 87 | Linked | 192 | One shared point |
-| 108 | Linked | 197.526 | One shared point |
-| 108 | Fixed at the original height | 192 | Three distinct points |
-
-Click **Linked** to store the current height of C. Click **Fixed** to
-restore the link. Each action has its own history entry. A linked document
-stores a null horizontal height and computes the crossing again on replay.
-Julia cuts the material polygons in a fixed order, sharing each new vertex
-between incident panels. Mesh cuts below 0.1 mm in triangle altitude are
-rejected before refinement. A refined altitude below 5 mm prevents dynamic
-grabs. Relink C to try Bend on the shared crossing.
-
-## Try a diagonal fold
-
-Measure from the bottom-left corner with the front face toward you.
-Start at the top-left corner and end on the right edge 87 mm above the
-bottom. This divides the upper 210 mm square along its diagonal.
-The smaller panel moves. For two equal panels, the panel on the left
-as you follow the line from start to end moves.
-
-| Setting | Result |
-| --- | --- |
-| +90° | The moving panel rises toward the front face in a valley fold. |
-| 0° | The paper unfolds and the crease stays editable. |
-| −90° | The panel turns toward the back in a mountain fold. |
-
-The browser shows degrees. Julia and the saved document use radians.
-For example, the following document stores the line in meters and a
-90° valley fold as two operations.
+The lower left corner of the initial sheet is the material origin.
+Coordinates use metres. This document grips a square and presses half
+the bend. Save the block as `partial.origami.json` and open it in the studio.
 
 ```json
 {
-  "version": 1,
-  "paper": "a4",
+  "version": 2,
+  "paper": "square",
   "ops": [
-    {"op": "crease", "a": [0, 0.297], "b": [0.21, 0.087], "angle": 0},
-    {"op": "fold", "angle": 1.5707963267948966}
+    {"op": "edge", "at": [0, 0.1], "target": [0.2, 0.1], "progress": 1},
+    {"op": "sweep", "path": [[0.1, 0], [0.1, 0.1]], "release": true}
   ],
   "cursor": 2
 }
 ```
 
-Changing the cursor to 1 restores the unfolded crease and leaves the second
-operation available for redo. A preview leaves the cursor unchanged. Each
-completed angle edit records the final angle, so replay is independent of the
-number of pointer events. The mesh sent to the browser is display data.
-Keep the operation document to reproduce a fold.
+The second operation combines the stroke and release into one undoable
+edit. A client that sends `release: false` can follow with more strokes
+and a separate `settle`. Changing the cursor to 1 restores the held sheet.
 
-## Unloaded equilibrium
+For a comparison, keep the first operation fixed. Replace the second
+operation with `{"op":"settle"}` for an unpressed sheet, or extend the
+stroke to `[0.1, 0.2]` for a full pass. The table gives a sample replay
+on the initial 6 × 6 square grid. Angles are measured after unloading at
+the first and last hinges along the bend, rounded to the nearest degree.
 
-A straight crease splits the sheet into two planar panels. A rigid rotation
-around the crease preserves the metric of every triangle and changes
-only the dihedral angle along the crease. With no external forces or
-contact, rotating by the signed rest angle satisfies both the membrane
-and bending terms. The studio evaluates the discrete shell residual in
-newtons to check this equilibrium [Grinspun2003](@cite).
+| Pressure | Hinges with memory | Lower end | Upper end |
+| --- | ---: | ---: | ---: |
+| None | 0 | 0° | 0° |
+| Lower half | 4 | 150° | 62° |
+| Full length | 6 | 171° | 171° |
 
-The [Julia API](api.md) exposes the energy, residual and XPBD step.
-In the separate single-fold tool, the studio uses the direct rotation and
-limits a pre-fold to ±175°. This tool omits self-contact.
+The half stroke reaches one hinge midpoint beyond its endpoint because
+the brush has a finite radius. Elastic coupling keeps the unpressed end
+partly bent even though it acquired no new rest angle. Results depend on
+discretization, grip position and existing constraints.
 
-The following example checks the area of the initial sheet and evaluates
-its unloaded elastic energy in joules.
+## Mechanics
+
+### Elastic sheet
+
+The workbench uses constant-strain triangles with a St. Venant–Kirchhoff
+membrane energy and discrete shell bending [Grinspun2003](@cite). At a
+fixed topology the elastic energy is
+
+```math
+E_{\rm elastic} =
+  \tfrac12 \sum_T c_T^{\mathsf{T}} K_T c_T
+  + \tfrac12 \sum_e k_e (\theta_e-\theta_e^0)^2 .
+```
+
+Here the strain vector contains two normal Green strains and the engineering
+shear strain. The integrated stiffness matrix includes the rest area.
+Each interior edge contributes a signed dihedral deviation from its rest
+angle, evaluated on the local angular branch. With bending thickness
+``h_b``, Young's modulus ``Y``, Poisson ratio ``\nu``, edge length ``\ell_e``
+and incident rest areas ``A_1,A_2``, the bending stiffness is
+
+```math
+k_e = s_e \frac{Y h_b^3}{12(1-\nu^2)}
+             \frac{3\ell_e^2}{A_1+A_2}.
+```
+
+The workbench uses an effective modulus of 2 MPa and bending thickness
+of 2 mm. A deliberate score uses a stiffness multiplier of 0.1 and an
+initial signed bias of 0.32 rad. Ordinary hinges use a multiplier of 1,
+including hinges that acquire pressure memory. These settings are
+numerical approximations independent of the contact gap.
+
+### Gripping and pressure
+
+A point grip attaches a 6 N/m spring to the closest material node.
+The recorded path contains absolute target displacements from the initial
+grab position, each at most 400 mm. Each change is divided into nominal
+8 mm increments, capped at 24. Each increment allows up to six damped
+Gauss–Newton iterations. During point pulls an existing score remembers
+a stronger bend in its scored direction.
+
+An edge grip uses springs at the entire moving boundary and temporary
+supports in a strip along the opposite boundary. Each spring aims for the
+current opposing edge at the corresponding material coordinate, with
+clearance for contact. The first part of the gesture lifts and carries
+the hand targets. The last part lowers a platen. Progress describes this
+hand motion. The solver computes the interior deformation and the edge
+grip alone leaves rest angles unchanged. On release, the moving edge
+relaxes first, then the temporary supporting strip is removed.
+
+A pressure stroke sweeps a 21 mm radius in the original material chart.
+A local platen loads nodes inside that footprint. A hinge can retain
+memory only when its midpoint lies in the footprint, at least one free
+node of its incident triangles experienced compression and its measured
+bend reaches 18° in magnitude. For a qualifying signed dihedral ``\theta``, the update is
+
+```math
+\theta^0 \leftarrow \theta-\operatorname{sign}(\theta)\,4^\circ .
+```
+
+This leaves an elastic component. An unscored hinge can reverse under a
+later stroke. A deliberate score accepts pressure updates only in its
+chosen direction. A pull or stroke can contain up to 600 samples. Pressure
+marks are finite mesh edges. Their locations and directions depend on
+the available hinges.
+
+### Contact and relaxation
+
+The table at zero and the upper platen each penalize intrusion with a
+unilateral quadratic potential of stiffness 16,000 N/m per vertex.
+Candidate self-contact pairs are a vertex and a nonincident triangle,
+or two edges without a common endpoint. For closest distance ``d``,
+gap ``g=1\,\mathrm{mm}`` and stiffness ``k=12{,}000\,\mathrm{N/m}``, each
+pair contributes
+
+```math
+E_{\rm pair} = \tfrac12 k\max(0,g-d)^2 .
+```
+
+Barycentric weights distribute the normal force. A swept bounding-box
+test and conservative advancement along separating planes limit the step
+before energy backtracking. A dihedral check guards against foldovers
+at shared edges. The contact contribution to the positive semidefinite
+search metric uses the current distance gradient. A damped dense
+Cholesky solve computes a direction on the free coordinates.
+
+The protocol also provides a whole-sheet `press` operation for a free
+sheet. It lowers the platen towards 3 mm in 24 increments and updates
+existing scores. A local `sweep` can create memory on previously unscored
+hinges. For a sheet without a held edge, the unloaded iteration budget
+is 20 for `settle` and 40 after `press`, increasing to 128 when local
+scores are present.
+
+The gap is a soft tolerance. The model omits friction, gravity, solid
+thickness and continuous-time dynamics. Near-parallel contacts can have
+multiple closest points. A finite iteration budget can leave a residual.
+A small residual alone cannot establish the intended order of the layers.
+
+### Mesh and replay
+
+A blank square starts with 6 × 6 cells and A4 with 6 × 8. The protocol
+accepts up to six whole-sheet scores before manipulation on an unrestrained
+sheet. These cuts require a minimum material triangle altitude of 3 mm.
+A local score refines the crossed triangles and neighbours sharing a
+split edge. It preserves old node positions, interpolates new positions
+and velocities and passes existing hinge memory to the child edges.
+The piecewise-linear surface is preserved on insertion. Discrete bending
+stiffness and contact counts can change. Local refinement permits up to
+16 total scores, 180 nodes and a minimum triangle altitude of 1 mm.
+
+Julia stores material samples and replays the operation sequence.
+Float32 display meshes and transient layer indices are derived data.
+The [Julia API](api.md) exposes the elastic energy, its analytical gradient
+and a separate XPBD time step [Macklin2016](@cite). The workbench uses
+the quasi-static solver described above.
+
+The following example checks the initial area and evaluates the elastic
+energy of an unloaded square in joules.
 
 ```@example
 using OrigamiSim
-sheet = create_rect_mesh(paper_spec(:a4); nx = 2, ny = 2)
-@assert sheet_area(sheet) ≈ 0.210 * 0.297
+sheet = create_rect_mesh(paper_spec(:square); nx = 6, ny = 6)
+@assert sheet_area(sheet) ≈ 0.200 * 0.200
 energy(sheet.positions, build_physics_data(sheet))
 ```
 

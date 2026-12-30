@@ -1,8 +1,10 @@
-# Scores split the rest domain. Each boundary-to-boundary line partitions
-# every convex cell, independent of its polarity or its insertion order.
-function scored_mesh(lines)
-    isempty(lines) && return create_rect_mesh(paper_spec(:a4); nx = 6, ny = 8)
-    base=_panel_mesh(lines)
+stock(m) = maximum(last, m.rest_uv)==maximum(first, m.rest_uv) ? :square : :a4
+
+# Each boundary-to-boundary score partitions the convex cells it crosses.
+function scored_mesh(lines, paper = :a4)
+    spec=paper_spec(paper)
+    isempty(lines) && return create_rect_mesh(spec; nx = 6, ny = paper==:square ? 6 : 8)
+    base=_panel_mesh(lines, spec)
     for (e, (i, j, _, _)) in pairs(base.hinge_edges), line in lines
 
         if iszero(_pattern_distance(line, base.rest_uv[i])) &&
@@ -18,7 +20,8 @@ function scored_mesh(lines)
 end
 
 function bench_node(m, at)
-    0<=at[1]<=0.210 && 0<=at[2]<=0.297 || throw(ArgumentError("Point outside the paper"))
+    0<=at[1]<=maximum(first, m.rest_uv) && 0<=at[2]<=maximum(last, m.rest_uv) ||
+        throw(ArgumentError("Point outside the paper"))
     return argmin(i->sum(abs2, m.rest_uv[i]-at), eachindex(m.rest_uv))
 end
 
@@ -26,7 +29,7 @@ end
 # release one half nor extend the clamp along a score on a different layer.
 function bind_anchor(m, scores, a)
     v=bench_node(m, a.at)
-    return a.panel ? Anchor(a.at, true, locate_panel(scores, a.at)) :
+    return a.panel ? Anchor(a.at, true, locate_panel(scores, a.at, stock(m))) :
            Anchor(m.rest_uv[v], false, PointUV[])
 end
 
@@ -67,10 +70,11 @@ function add_score(b, s)
     !b.moved && isempty(b.anchors) && !any(t->t.bounded, b.scores) ||
         throw(ArgumentError("Use a panel guide to continue on this sheet."))
     length(b.scores)<6 || throw(ArgumentError("Use up to six scores"))
-    _check_chord(s.a, s.b, 0.21, 0.297)
+    spec=paper_spec(stock(b.mesh))
+    _check_chord(s.a, s.b, spec.width, spec.height)
     any(l->iszero(_pattern_distance(l, s.a)) && iszero(_pattern_distance(l, s.b)), b.scores) &&
         throw(ArgumentError("Duplicate score"))
     lines=[b.scores; s]
-    m=scored_mesh(lines)
+    m=scored_mesh(lines, stock(b.mesh))
     return measure_sheet(lines, Anchor[], m, false, ShellWork(m))
 end

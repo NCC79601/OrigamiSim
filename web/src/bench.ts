@@ -1,176 +1,131 @@
-import type { Bench, Op, UV } from './protocol';
-import type { PaperScene } from './scene';
+import { stepName } from './history';
+import type { Bench, FoldDocument, UV } from './protocol';
+import type { Tool } from './scene';
 
-const el = (id: string) => document.getElementById(id) as HTMLButtonElement;
-const tools = ['valley', 'mountain', 'clamp', 'point', 'pull', 'layer'] as const;
-type Tool = (typeof tools)[number];
-
-const guides = ['sheet', 'through', 'align'] as const;
-type Guide = (typeof guides)[number];
-const tip: Record<Tool, string> = {
-  layer: 'Click a stack to select its front layer',
-  valley: 'Draw a valley between two edges',
-  mountain: 'Draw a mountain between two edges',
-  clamp: 'Click inside the panel you want to keep still',
-  point: 'Click the paper to pin a point',
-  pull: 'Drag the paper · scroll while held to lift',
+/** Resolve a required studio control at startup. */
+export function element<T extends HTMLElement = HTMLElement>(id: string) {
+  const item = document.getElementById(id);
+  if (!item) throw new Error(`Missing studio element ${id}`);
+  return item as T;
+}
+const messages: Record<Tool, [string, string, string]> = {
+  grab: [
+    'Grab paper',
+    'Drag the middle of an edge to the opposite side. Grab a corner or the interior to lift one point.',
+    'Drag an edge toward the dashed line',
+  ],
+  brush: [
+    'Press a bend',
+    'Sweep along the curved rim. Only the compressed part of a bend will hold a crease.',
+    'Brush the bend, then release',
+  ],
+  pin: [
+    'Pin a point',
+    'Click the paper to fix a point. Click a gold lock to release it.',
+    'Click a point to pin or unpin',
+  ],
+  clamp: [
+    'Clamp a panel',
+    'Click inside a panel to hold all its nodes in place. On an undivided sheet this fixes the whole page.',
+    'Click a panel to clamp it',
+  ],
+  pick: [
+    'Select a layer',
+    'Click where layers overlap. Use Next to reach the layer underneath.',
+    'Click a stack to choose a layer',
+  ],
+  align: ['Align edges', 'Choose two panel edges to mark their fold line.', 'Select two edges'],
+  through: [
+    'Through points',
+    'Select two points to place a straight crease across one panel.',
+    'Click two points or drag a line',
+  ],
 };
-const instructions: Record<Tool, string> = {
-  layer: 'Click a stack. Use Next to reach an inner layer, or × to release the selection.',
-  valley: 'Drag from one paper edge to another. Blue creases fold toward you.',
-  mountain: 'Drag across the sheet. Red creases fold away from you.',
-  clamp: 'Pick a region between creases. Click its gold marker to release it.',
-  point: 'Fix a single node. The paper can still turn around it.',
-  pull: 'Pull any free area or green dot. Let go, then grab a different spot.',
-};
-
-/** A tool remembers the intended kind of the next stroke, never the shape of the fold. */
-export class FreeTools {
-  private guide: Guide = 'sheet';
-  private tool: Tool = 'valley';
-  private state: Bench | null = null;
-  private online = false;
-  private lift = document.getElementById('liftGrip') as HTMLInputElement;
-
-  /** Bind the generic scoring, clamping and pressure tools once. */
-  constructor(
-    private scene: PaperScene,
-    private commit: (op: Op) => void,
-  ) {
-    const layers = scene.layers;
-    for (const guide of guides)
-      el(`guide-${guide}`).onclick = () => {
-        layers.reset();
-        this.guide = guide;
-        this.sync(this.state, this.online);
-      };
-    el('nextLayer').onclick = () => {
-      layers.next();
-      this.sync(this.state, this.online);
+/** Update tool instructions and selection state without modifying the document. */
+export function describeTool(tool: Tool, b: Bench, selection: { index: number; count: number }) {
+  const held = b.held;
+  const [title, tip, hint] = messages[tool];
+  element('action').textContent = title;
+  element('tip').textContent =
+    selection.count > 0 && tool === 'grab'
+      ? 'Drag the selected layer. Unlock it to grab a whole edge again.'
+      : held
+        ? 'Sweep along the curved rim opposite the green edge. Release the mouse to let the paper spring back.'
+        : tip;
+  element('hint').textContent =
+    selection.count && tool === 'grab' ? 'Pull the selected layer' : hint;
+  element('lock').hidden = !selection.count;
+  element('layer').textContent = `Layer ${selection.index + 1} / ${selection.count}`;
+  element<HTMLButtonElement>('next').disabled = selection.count <= 1;
+  element('status').textContent = held
+    ? held.progress === 1
+      ? 'Edges aligned'
+      : 'Edge held'
+    : selection.count
+      ? 'Layer locked'
+      : b.anchors.length
+        ? 'Pinned'
+        : 'Free';
+  element('keepRow').hidden = tool !== 'brush';
+  element('liftRow').hidden = tool !== 'grab';
+  for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-tool]')) {
+    btn.setAttribute('aria-pressed', String(btn.dataset.tool === tool));
+    btn.disabled = !!held && btn.dataset.tool !== 'brush';
+  }
+}
+/** Render the exact material anchors independently of their visibility in the scene. */
+export function supports(b: Bench, highlight: (at?: UV) => void, remove: (i: number) => void) {
+  element('fixed').textContent = b.fixed.length + (b.fixed.length === 1 ? ' node' : ' nodes');
+  element('support').textContent = b.held
+    ? 'Small gold dots include temporary supports. Let go to release them.'
+    : b.anchors.length
+      ? 'Hollow marks are behind the paper. Click a row to release it.'
+      : 'Pin a point to hold it while you pull.';
+  const list = element('anchors');
+  list.replaceChildren();
+  for (const [i, a] of b.anchors.entries()) {
+    const button = document.createElement('button');
+    button.textContent =
+      (a.panel ? 'Clamp' : 'Pin') +
+      ' ' +
+      (i + 1) +
+      '  ·  ' +
+      a.at.map((v) => Math.round(1000 * v)).join(', ') +
+      ' mm';
+    const x = document.createElement('span');
+    x.textContent = '×';
+    button.append(x);
+    button.disabled = !!b.held;
+    button.title = `Release ${button.textContent}`;
+    button.onmouseenter = button.onfocus = () => highlight(a.at);
+    button.onmouseleave = button.onblur = () => highlight();
+    button.onclick = () => {
+      highlight();
+      remove(i);
     };
-    el('clearLayer').onclick = () => {
-      layers.clear();
-      this.sync(this.state, this.online);
-    };
-    el('unanchor').onclick = () => {
-      const a = this.state?.anchors.at(-1);
-      if (a) this.commit({ op: 'anchor', at: a.at, panel: a.panel });
-    };
-    this.lift.onchange = () => this.sync(this.state, this.online);
-    for (const tool of tools) el(`free-${tool}`).onclick = () => this.choose(tool);
-    el('applyPressure').onclick = () => this.commit({ op: 'press' });
-    el('settlePaper').onclick = () => this.commit({ op: 'settle' });
+    list.append(button);
   }
-  /** Switch to a material tool without changing the camera orientation. */
-  choose(tool: Tool) {
-    if (!this.state || el(`free-${tool}`).disabled) return;
-    this.scene.leavePan();
-    this.scene.layers.reset();
-    this.tool = tool;
-    this.sync(this.state, this.online);
-  }
-  /** Clicking an existing marker toggles the original restraint even after switching tools. */
-  anchor(at: UV, index: number) {
-    const old = this.state?.anchors[index];
-    this.commit({ op: 'anchor', at, panel: old?.panel ?? this.tool === 'clamp' });
-  }
-  /** Record only the two snapped material positions and their polarity. */
-  score(a: UV, b: UV) {
-    if (this.tool === 'valley' || this.tool === 'mountain')
-      this.commit({ op: 'score', a, b, kind: this.tool });
-  }
-  /** Update the pressure readout for frames that do not change history. */
-  report(state: Bench) {
-    el('contactCount').textContent = state.contacts ? `${state.contacts} pairs` : 'No contact';
-    el('contactCount').classList.toggle('touching', state.contacts > 0);
-  }
-  /** Restore the tool state from the most recent committed prefix. */
-  sync(state: Bench | null, online: boolean) {
-    const old = this.state;
-    this.state = state;
-    this.online = online;
-    document.body.classList.toggle('on-bench', !!state);
-    el('bench').hidden = !state;
-    el('freeTitle').textContent = state ? 'New sheet' : 'Free fold';
-    this.scene.freeFold(state?.scores ?? null, state?.fixed ?? [], this.lift.checked);
-    const layers = this.scene.layers;
-    el('free-layer').hidden = !state;
-    el('nextLayer').hidden = el('clearLayer').hidden = true;
-    if (!state) {
-      layers.configurePanels(null);
-      layers.configure(null, false);
-      return;
-    }
-    el('unanchor').hidden = !state.anchors.length;
-    el('unanchor').textContent = state.anchors.at(-1)?.panel ? 'Unclamp' : 'Unpin';
-    el('unanchor').disabled = !online;
-    const changed = old !== state;
-    const start = !state.local && !state.moved && !state.anchors.length && state.scores.length < 6;
-    if (!old || (!state.scores.length && old.scores.length) || (!old.moved && state.moved)) {
-      this.tool = start ? 'valley' : 'pull';
-      this.guide = 'sheet';
-    }
-    if (changed && state.anchors.length !== old?.anchors.length && state.anchors.length)
-      this.tool = 'pull';
-    if (changed && start && old && (old.moved || old.anchors.length || old.local))
-      this.tool = 'valley';
-    if (changed && state.local && state.scores.length !== old?.scores.length) this.tool = 'pull';
-    if (changed && state.scores.length >= 16) this.tool = 'pull';
-    for (const tool of tools) {
-      const btn = el(`free-${tool}`);
-      btn.disabled =
-        !online ||
-        ((tool === 'valley' || tool === 'mountain') && state.scores.length >= 16) ||
-        (tool === 'clamp' && !state.scores.length);
-      btn.setAttribute('aria-pressed', String(this.tool === tool));
-    }
-    const drawing = this.tool === 'valley' || this.tool === 'mountain';
-    const choosing = this.tool === 'layer';
-    layers.configurePanels(state);
-    const whole = start && layers.locked === undefined;
-    const guide = this.guide === 'sheet' && !whole ? 'through' : this.guide;
-    layers.configure(
-      choosing ? 'pick' : drawing && guide !== 'sheet' ? guide : null,
-      this.tool === 'mountain',
-    );
-    const { count, index } = layers.selection;
-    el('nextLayer').hidden = el('clearLayer').hidden = count === 0;
-    el('nextLayer').textContent = `${(count > 1 ? 'Next ' : 'Layer ') + (index + 1)} / ${count}`;
-    el('nextLayer').disabled = count < 2;
-    el('guides').hidden = !drawing;
-    el('guide-sheet').hidden = !whole;
-    for (const id of guides) el(`guide-${id}`).setAttribute('aria-pressed', String(id === guide));
-    this.scene.setDrawMode(drawing);
-    this.scene.setBendMode(!drawing && !choosing);
-    this.scene.tools(
-      state.anchors.map((a) => a.at),
-      this.tool === 'clamp' || this.tool === 'point',
-      null,
-      false,
-      this.tool === 'clamp',
-    );
-    let title = tip[this.tool],
-      help = instructions[this.tool];
-    if (drawing && guide === 'through') {
-      title = 'Drag through two points on one layer';
-      help =
-        'Start anywhere. Snap to a corner or midpoint. The crease stops at this panel’s edges.';
-    } else if (drawing && guide === 'align') {
-      title = 'Choose two edges on one layer';
-      help = 'Click two sides. The crease aligns them in a flat fold. Pull the paper to fold it.';
-    } else if (count && this.tool === 'pull') {
-      title = 'Drag this layer · scroll while held to lift';
-      help =
-        'Only the highlighted layer can be grabbed. Choose Valley or Mountain to add a crease.';
-    } else if (state.moved && this.tool === 'pull') {
-      help = 'Use Pick layer to lift one flap. Choose Valley or Mountain to draw on it.';
-    }
-    el('tip').textContent = online ? title : 'Reconnecting to Julia…';
-    el('guideText').textContent = help;
-    el('adjust').hidden = true;
-    el('scoreCount').textContent =
-      `${state.scores.length} crease${state.scores.length === 1 ? '' : 's'}`;
-    el('applyPressure').disabled = el('settlePaper').disabled = !online || !state.moved;
-    this.report(state);
+}
+/** Seek the cached prefix by clicking a timeline entry. */
+export function timeline(doc: FoldDocument, jump: (cursor: number) => void) {
+  const { ops, cursor } = doc;
+  element('count').textContent = `${cursor} / ${ops.length}`;
+  element<HTMLButtonElement>('undo').disabled = cursor === 0;
+  element<HTMLButtonElement>('redo').disabled = cursor === ops.length;
+  const list = element('history');
+  list.replaceChildren();
+  const last = Math.min(ops.length, cursor + 4);
+  for (let i = last; i >= Math.max(0, last - 30); i--) {
+    const entry = document.createElement('li'),
+      button = document.createElement('button'),
+      number = document.createElement('span');
+    number.textContent = String(i).padStart(2, '0');
+    const op = ops[i - 1];
+    button.append(number, op ? stepName(op) : 'Blank paper');
+    if (cursor === i) button.setAttribute('aria-current', 'step');
+    if (i > cursor) button.className = 'future';
+    button.onclick = () => jump(i);
+    entry.append(button);
+    list.append(entry);
   }
 }

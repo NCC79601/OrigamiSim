@@ -25,20 +25,21 @@
             @test HTTP.get("http://$addr/ws"; status_exception = false).status==426
             @test HTTP.post("http://$addr/"; status_exception = false).status==405
             WS.open("ws://$addr/ws") do ws
-                @test JSON.parse(WS.receive(ws))["version"]=="1.5.0"
-                @test pair(ws, 0)[1]["crease"]===nothing
+                @test JSON.parse(WS.receive(ws))["version"]=="2.0.0"
+                @test isempty(pair(ws, 0)[1]["bench"]["scores"])
                 WS.send(ws,
-                    """{"id":1,"type":"commit","op":{"op":"crease","a":[0,0.297],"b":[0.21,0.087],"angle":0.9}}""")
+                    """{"id":1,"type":"commit","op":{"op":"anchor","at":[0.2,0.1],"panel":false}}""")
                 m1, f1=pair(ws, 1)
                 @test m1["document"]["cursor"]==1
-                @test m1["crease"]["side"]==1
-                WS.send(ws, """{"id":2,"type":"preview","angle":-0.4}""")
+                @test length(m1["bench"]["fixed"])==1
+                WS.send(ws,
+                    """{"id":2,"type":"preview","op":{"op":"edge","at":[0,0.1],"target":[0.2,0.1],"progress":0.35}}""")
                 m2, f2=pair(ws, 2)
                 @test m2["preview"] && !haskey(m2, "document")
                 @test f1.positions!=f2.positions
                 for invalid in ("""{"id":2,"type":"undo"}""",
                     """{"id":3,"type":"load","document":{}}""",
-                    """{"id":4,"type":"commit","op":{"op":"crease","a":[0,0],"b":[0,0],"angle":1}}""",
+                    """{"id":4,"type":"commit","op":{"op":"sweep","path":[]}}""",
                     "{",
                     UInt8[0x01])
                     WS.send(ws, invalid)
