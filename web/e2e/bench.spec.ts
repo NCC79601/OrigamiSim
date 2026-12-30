@@ -75,7 +75,7 @@ async function freeStudio(page: Page) {
     const scale = camera.pixelsPerMeter / 1000;
     await drag([x, y], [x + dx * scale, y + dy * scale], cancel);
   }
-  return { count, step, commands, drag, to, current, actual, pull };
+  return { count, step, commands, drag, to, current, actual, pull, xy };
 }
 
 test('a physical four-layer fold from free strokes, independent grabs, pressure and replay', async ({
@@ -181,4 +181,135 @@ test('a non-template chord, a point pin, a wheel grip and free tool recovery', a
   await page.locator('#free').click();
   await expect(page.locator('#bench')).toBeVisible();
   await expect(page.locator('#free-valley')).toHaveAttribute('aria-pressed', 'true');
+});
+
+// Build the initial stack with the same UI gestures as the free-fold case.
+test('pick a folded layer, lift, align, pull and reopen a local crease', async ({ page }) => {
+  const { step, drag, to, current, actual, pull, xy, count } = await freeStudio(page);
+  await drag(to(3, 295), to(206, 90));
+  await step(2);
+  await drag(to(209, 295), to(3, 85));
+  await step(3);
+  await page.locator('#free-mountain').click();
+  await drag(to(3, 194), to(207, 188));
+  await step(4);
+  await page.locator('#free-clamp').click();
+  await page.mouse.click(...to(105, 46));
+  await step(5);
+  await pull(0, 192, 62, 42);
+  await step(6);
+  await pull(210, 192, -65, 33);
+  await step(7);
+  await pull(105, 297, 4, 153);
+  await step(8);
+  await page.locator('#applyPressure').click();
+  await step(9);
+
+  const at = (u: number, v: number) => xy(actual(u, v));
+  const pick = async () => {
+    await page.locator('#free-layer').click();
+    await page.mouse.click(...to(62, 115));
+    await expect(page.locator('#nextLayer')).toHaveText('Next 1 / 4');
+  };
+  await pick();
+  const next = page.locator('#nextLayer');
+  await next.click();
+  await expect(next).toHaveText('Next 2 / 4');
+  // A point pin through the outer flap must land on the inner panel.
+  await page.locator('#free-point').click();
+  await page.mouse.click(...to(62, 115));
+  await step(10);
+  const inner = current().info.anchors.at(-1)?.at;
+  expect(inner?.[0]).toBeLessThan(0.105);
+  expect(inner?.[1]).toBeLessThan(0.25);
+  expect(inner?.[1]).toBeGreaterThan(0.19);
+  await page.locator('#unanchor').click();
+  await step(11);
+  expect(current().info.anchors).toHaveLength(1);
+  for (let i = 0; i < 3; i++) await next.click();
+  const base = actual(105, 46);
+  const z = actual(105, 297).z;
+  await page.mouse.move(...at(105, 297));
+  await page.mouse.down();
+  await page.mouse.wheel(0, -190);
+  await expect.poll(() => actual(105, 297).z).toBeGreaterThan(z + 0.01);
+  await page.mouse.up();
+  await step(12);
+  const raised = current().mesh;
+  expect(current().state.document?.ops.at(-1)).toMatchObject({ op: 'pull', at: [0.105, 0.297] });
+  await page.locator('#free-mountain').click();
+  await page.locator('#guide-align').click();
+  await page.mouse.click(...at(52.5, 244.5));
+  await page.keyboard.press('Escape');
+  await page.mouse.click(...at(52.5, 244.5));
+  await expect(count).toHaveText('12 / 12');
+  await page.mouse.click(...at(157.5, 244.5));
+  await step(13);
+  expect(current().mesh.positions.slice(0, raised.positions.length)).toEqual(raised.positions);
+  expect(current().mesh.positions.length).toBeGreaterThan(raised.positions.length);
+  expect(current().info.panels).toHaveLength(7);
+  expect(current().info.scores.at(-1)).toMatchObject({
+    a: [0.105, 0.297],
+    b: [0.105, 0.192],
+    kind: 'mountain',
+  });
+  await expect(next).toBeHidden();
+  await drag(at(0, 297), at(210, 297));
+  await step(14);
+  expect(actual(0, 297).x).toBeGreaterThan(0.13);
+  expect(actual(105, 46)).toEqual(base);
+  const final = current().mesh.positions;
+  const downloaded = page.waitForEvent('download');
+  await page.locator('#save').click();
+  const file = await (await downloaded).path();
+  const doc = JSON.parse(await readFile(file, 'utf8'));
+  expect(doc.ops.at(-2)).toMatchObject({
+    op: 'mark',
+    guide: 'align',
+    inside: [0.105, 0.262],
+    a: [0.0525, 0.2445],
+    b: [0.1575, 0.2445],
+  });
+  await page.locator('#undo').click();
+  await expect(count).toHaveText('13 / 14');
+  await page.locator('#undo').click();
+  await expect(count).toHaveText('12 / 14');
+  await expect.poll(() => current().info.panels.length).toBe(6);
+  expect(current().mesh.positions).toEqual(raised.positions);
+  await page.reload();
+  await step(1);
+  await page.locator('#file').setInputFiles(file);
+  await step(14);
+  expect(current().mesh.positions).toEqual(final);
+  await page.locator('#unanchor').click();
+  await step(15);
+  await page.locator('#settlePaper').click();
+  await step(16);
+  expect(current().info.anchors).toEqual([]);
+  expect(current().info.contacts).toBeGreaterThan(0);
+});
+test('through-point drag after pinning stops at the next crease', async ({ page }) => {
+  const { step, drag, to, current } = await freeStudio(page);
+  await drag(to(0, 148.5), to(210, 148.5));
+  await step(2);
+  await page.locator('#free-clamp').click();
+  await page.mouse.click(...to(70, 55));
+  await step(3);
+  const pinned = current().info.fixed;
+  await page.locator('#free-valley').click();
+  await expect(page.locator('#guide-through')).toHaveAttribute('aria-pressed', 'true');
+  await drag(to(105, 292), to(105, 90));
+  await step(4);
+  const info = current().info;
+  expect(info.local).toBe(true);
+  expect(info.panels).toHaveLength(3);
+  expect(info.scores.at(-1)?.a[0]).toBeCloseTo(0.105, 6);
+  expect(info.scores.at(-1)?.b[0]).toBeCloseTo(0.105, 6);
+  const segment = info.scores.at(-1);
+  if (!segment) throw new Error('Missing finite crease');
+  const ends = [segment.a[1], segment.b[1]].sort((a, b) => a - b);
+  expect(ends[0]).toBeCloseTo(0.1485, 6);
+  expect(ends[1]).toBeCloseTo(0.297, 6);
+  expect(info.fixed).toEqual(expect.arrayContaining(pinned));
+  expect(current().state.document?.ops.at(-1)).toMatchObject({ op: 'mark', guide: 'through' });
 });

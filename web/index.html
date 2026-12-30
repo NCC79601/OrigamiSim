@@ -27,6 +27,9 @@
         <button type="button" id="fold" aria-pressed="false" title="Fold (F)"><i data-lucide="hand"></i>Fold</button>
         <button type="button" id="draw" aria-pressed="false" title="Draw a replacement crease (C)"><i data-lucide="pen-line"></i>Crease</button>
         <span class="sep"></span>
+        <button type="button" id="free-layer" title="Select one panel in the stack (L)" hidden><i data-lucide="layers"></i>Pick layer</button>
+        <button type="button" id="nextLayer" title="Select the next layer at the picked spot" hidden></button>
+        <button type="button" id="clearLayer" title="Return to visible surfaces" aria-label="Clear layer selection" hidden>×</button>
         <button type="button" id="undo" disabled title="Undo (⌘ Z)" aria-label="Undo"><i data-lucide="undo-2"></i></button>
         <button type="button" id="redo" disabled title="Redo (⇧ ⌘ Z)" aria-label="Redo"><i data-lucide="redo-2"></i></button>
       </nav>
@@ -44,6 +47,7 @@
         <p>Drag the background to orbit. Shift-drag, right-drag or use Pan to move the view. Scroll to zoom. The cube selects a view. Switch between Parallel and Perspective beside it.</p>
         <p>Pin a spot with P or Pin, then drag another part of the sheet in Bend. Scroll while holding to lift or lower. Click a pin to remove it. Hold keeps a bend after you let go.</p>
         <p>Free fold uses a flexible sheet with self-contact. Score valleys or mountains, clamp one panel, then pull another. Scroll during a pull to lift or lower it. Press layers compresses the current shape against the table.</p>
+        <p>Use Pick layer on a stack, then Next to reach a deeper layer. Pull it up. Select Valley or Mountain and drag through two points, or choose Align edges and click two sides. The mark is limited to this panel. Mountain and valley follow the original front face.</p>
         <p>Guided demo follows a symmetric geometric path. Join the marked pairs and use the arrow handles.</p>
         <p>Fold by pulling a flap or sliding its round handle vertically. Crease replaces the pattern outside the hand-fold steps.</p>
         <dl><dt>Bend / Fold / Crease</dt><dd>B / F / C</dd><dt>Show mesh</dt><dd>M</dd><dt>Reset view</dt><dd>R</dd><dt>Cancel gesture</dt><dd>Esc</dd><dt>Undo / Redo</dt><dd>⌘ Z / ⇧ ⌘ Z</dd></dl>
@@ -66,8 +70,13 @@
           <button type="button" id="free-point" title="Pin a vertex (P)"><i data-lucide="pin"></i>Pin</button>
           <button type="button" id="free-pull" title="Pull the surface (B)"><i data-lucide="hand"></i>Pull</button>
         </div>
+        <div id="guides" class="bench-row" hidden>
+          <button type="button" id="guide-sheet" title="Draw across the original flat sheet">Sheet</button>
+          <button type="button" id="guide-through" title="Draw through two points on one layer">Through points</button>
+          <button type="button" id="guide-align" title="Bisect two edges of one layer">Align edges</button>
+        </div>
         <p id="guideText"></p>
-        <label class="lift-grip" title="Raise the pull target along the viewing ray to clear the table. Scroll while dragging for manual depth."><input type="checkbox" id="liftGrip" checked>Lift while pulling</label>
+        <div class="holding"><button id="unanchor" type="button" title="Release the most recent clamp or pin, including hidden ones" hidden></button><label class="lift-grip" title="Raise the pull target along the viewing ray to clear the table. Scroll while dragging for manual depth."><input type="checkbox" id="liftGrip" checked>Lift while pulling</label></div>
         <div class="bench-row">
           <button type="button" id="settlePaper" title="Relax the sheet with no hand or platen force">Relax</button>
           <button type="button" id="applyPressure" class="primary" title="Compress against the table, then lift the press">Press layers</button>
@@ -80,6 +89,8 @@
             <li>Switch to Mountain. Draw a red line through the crossing, from left to right.</li>
             <li>Clamp the lower panel. Pull one end of the red line inward and down, then the other.</li>
             <li>Bring the top edge down past the centre. Press the layers.</li>
+            <li>Pick layer on the folded triangle. Hold its lower edge and scroll up to lift it.</li>
+            <li>Choose Mountain and Align edges. Click both slopes. Pull the left corner to the right.</li>
           </ol>
         </details>
       </section>

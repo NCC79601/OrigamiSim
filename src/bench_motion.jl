@@ -72,6 +72,9 @@ function compress(b, press)
             imprint!(m, w.p)
         end
     end
-    minimize!(m.positions, w, GrabState(), press ? 40 : 20)
+    # A freshly divided panel can unload through a large angle. Give
+    # contact time to settle without changing existing document trajectories.
+    budget=any(s->s.bounded, b.scores) ? 128 : (press ? 40 : 20)
+    minimize!(m.positions, w, GrabState(), budget)
     return bench_result(b, m, w)
 end

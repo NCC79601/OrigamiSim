@@ -5,11 +5,22 @@ struct Score
     a::PointUV
     b::PointUV
     kind::CreaseKind
+    bounded::Bool
+end
+Score(a, b, kind) = Score(a, b, kind, false)
+struct Mark
+    inside::PointUV
+    a::PointUV
+    b::PointUV
+    kind::CreaseKind
+    align::Bool
 end
 struct Anchor
     at::PointUV
     panel::Bool
+    region::Vector{PointUV}
 end
+Anchor(at, panel) = Anchor(at, panel, PointUV[])
 struct Pull
     at::PointUV
     path::Vector{Offset3}
@@ -24,4 +35,4 @@ struct BenchState
     contacts::Int
     residual::Float64
 end
-const HandAction = Union{Score, Anchor, Pull, Press, Settle}
+const HandAction = Union{Score, Mark, Anchor, Pull, Press, Settle}

@@ -42,12 +42,16 @@ export interface Anchor {
 export interface Bench {
   scores: Score[];
   anchors: Anchor[];
+  panels: UV[][];
+  fixed: UV[];
+  local: boolean;
   moved: boolean;
   contacts: number;
 }
 /** One atomic user edit. */
 export type Op =
   | { op: 'bench' | 'press' | 'settle' }
+  | ({ op: 'mark'; inside: UV; guide: 'through' | 'align' } & Score)
   | ({ op: 'score' } & Score)
   | ({ op: 'anchor' } & Anchor)
   | { op: 'pull'; at: UV; path: Delta[] }
@@ -94,7 +98,7 @@ export interface FrameState {
   document?: FoldDocument;
 }
 /** Current application protocol. Handshake mismatches require a refresh. */
-export const VERSION = '1.4.0';
+export const VERSION = '1.5.0';
 /** Parse a full little-endian mesh, validating sizes before creating views. */
 export function decodeMesh(buffer: ArrayBuffer): Mesh {
   if (buffer.byteLength < 16) throw new Error('Truncated header');

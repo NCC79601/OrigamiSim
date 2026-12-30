@@ -3,7 +3,7 @@ import type { PaperCamera } from './camera';
 import { HEIGHT, nearestVertex, WIDTH } from './geometry';
 import { STROKES, screenAxis } from './handfold';
 import { markerMaterial, type Sheet } from './paper';
-import type { Anchor, Mesh, UV } from './protocol';
+import type { Mesh, UV } from './protocol';
 import type { Score } from './scoring';
 
 function segment(color: number, dashed: boolean) {
@@ -45,7 +45,7 @@ export class PaperHandles {
   private target = new THREE.Sprite(markerMaterial(false, '#0e9775'));
   private guide = segment(0x537bdc, true);
   private force = segment(0x0b9173, false);
-  private grabs = Array.from({ length: 16 }, () => ({
+  private grabs = Array.from({ length: 36 }, () => ({
     sprite: new THREE.Sprite(markerMaterial(false, '#137968')),
     at: [0, 0] as UV,
   }));
@@ -111,7 +111,7 @@ export class PaperHandles {
   }
   /** Snap pointer presses near visible edge landmarks to the same material
    * node on every mesh update. A grab still acts on a single node. */
-  boundaryGrips(mesh: Mesh, scores: readonly Score[], fixed: readonly Anchor[]) {
+  boundaryGrips(mesh: Mesh, scores: readonly Score[], fixed: readonly UV[]) {
     const anchors: UV[] = [
       ...scores.flatMap((s) => [s.a, s.b]),
       [WIDTH / 2, HEIGHT],
@@ -125,16 +125,7 @@ export class PaperHandles {
         v = nearestVertex(mesh.uvs, at);
       if (!g || used.has(v)) return;
       const uv: UV = [mesh.uvs[2 * v] ?? 0, mesh.uvs[2 * v + 1] ?? 0];
-      const side = (p: UV, s: Score) =>
-        (p[0] - s.a[0]) * (s.b[1] - s.a[1]) - (p[1] - s.a[1]) * (s.b[0] - s.a[0]);
-      if (
-        fixed.some((a) =>
-          a.panel
-            ? scores.every((s) => side(uv, s) * side(a.at, s) >= -1e-9)
-            : nearestVertex(mesh.uvs, a.at) === v,
-        )
-      )
-        return;
+      if (fixed.some((a) => Math.hypot(uv[0] - a[0], uv[1] - a[1]) < 5e-8)) return;
       used.add(v);
       const p = this.point(mesh, at);
       if (!this.camera.sees(p, this.sheet)) return;

@@ -12,6 +12,7 @@ import {
   FolderOpen,
   Grid2x2,
   Hand,
+  Layers,
   Link2,
   MoveVertical,
   Origami,
@@ -45,6 +46,7 @@ createIcons({
     File,
     FolderOpen,
     Hand,
+    Layers,
     Link2,
     Waves,
     Pin,
@@ -75,7 +77,8 @@ function hint(text: string) {
   clearTimeout(timeout);
   const toast = get('toast');
   toast.textContent = text;
-  toast.hidden = false;
+  toast.hidden = !text;
+  if (!text) return;
   timeout = window.setTimeout(() => {
     toast.hidden = true;
   }, 3100);
@@ -313,6 +316,8 @@ const scene = new PaperScene(canvas, {
   cancel,
   hint,
   rendered: (id) => stats.rendered(id),
+  mark: (op) => send({ type: 'commit', op }),
+  selected: () => free.choose('pull'),
   draw(a, b) {
     if (current?.bench) return free.score(a, b);
     const index = strokeIndex(a, b);
@@ -523,6 +528,7 @@ button('unfix').onclick = () => {
   send({ type: 'commit', op: { op: 'pins', points: [] } });
 };
 button('free').onclick = () => {
+  scene.layers.clear();
   scene.cancelGesture();
   scene.resetCamera();
   send({ type: 'commit', op: { op: 'bench' } });
@@ -660,6 +666,7 @@ file.onchange = async () => {
   }
   try {
     const parsed = JSON.parse(await source.text());
+    scene.layers.clear();
     drawMode(false);
     send({ type: 'load', document: parsed });
   } catch {
@@ -683,6 +690,7 @@ window.addEventListener('keydown', (e) => {
     navigate(e.shiftKey ? 'redo' : 'undo');
   } else if (!e.ctrlKey && !e.metaKey && !e.altKey) {
     if (current?.bench) {
+      if (key === 'l') free.choose('layer');
       if (key === 'p') free.choose('point');
       if (key === 'b' || key === 'f') free.choose('pull');
       if (key === 'c') free.choose('valley');

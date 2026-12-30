@@ -81,6 +81,34 @@
             @test last.(hits)==[:base, :lower, :upper, :top]
             @test all(>(0.0001), diff(Base.first.(hits)))
         end
+        if first==1
+            # Lift the upper flap of the four-layer state. Continue on that
+            # material only, using the two sloping edges as construction lines.
+            upper=advance(final, Pull(PointUV(0.105, 0.297), [Offset3(0, -0.012, 0.027)*t
+                                                              for t in 0.1:0.1:1]))
+            mark=OrigamiSim.Mark(PointUV(0.105, 0.262), PointUV(0.0525, 0.2445),
+                PointUV(0.1575, 0.2445), MOUNTAIN, true)
+            cut=advance(upper, mark)
+            s=last(cut.scores)
+            @test length(cut.mesh.positions)>length(upper.mesh.positions)
+            @test cut.mesh.positions[eachindex(upper.mesh.positions)]==upper.mesh.positions
+            @test length(OrigamiSim.material_panels(cut.scores))==7
+            @test all(p->p[1]≈0.105 && p[2]>=0.192-1e-12, (s.a, s.b))
+            turn=advance(cut, Pull(PointUV(0, 0.297), [Offset3(0.215, 0, 0)*t
+                                                       for t in (1 / 32):(1 / 32):1]))
+            hinge(m) = [dihedral_angle((m.positions[v] for v in edge)...)
+                        for edge in m.hinge_edges
+                        if all(i->OrigamiSim._within_score(s, m.rest_uv[i]), edge[1:2])]
+            @test length(hinge(turn.mesh))==4
+            @test maximum(hinge(turn.mesh)) < -2.0
+            @test turn.contacts>0
+            @test turn.mesh.positions[turn.mesh.pinned]==cut.mesh.positions[cut.mesh.pinned]
+            released=advance(advance(turn, only(turn.anchors)), Settle())
+            @test !any(released.mesh.pinned)
+            @test maximum(hinge(released.mesh)) < -1.0
+            @test released.residual<1e-3
+            @test maxstrain(released.mesh)<0.005
+        end
     end
 end
 

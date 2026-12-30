@@ -11,11 +11,15 @@ function read_hand(raw, kind)
     kind=="bench" && return Bench()
     kind=="press" && return Press()
     kind=="settle" && return Settle()
-    if kind=="score"
+    if kind in ("score", "mark")
         sign=field(raw, "kind")
         sign in ("valley", "mountain") || throw(ArgumentError("Select valley or mountain"))
-        return Score(material_point(field(raw, "a")), material_point(field(raw, "b")),
-            sign=="valley" ? VALLEY : MOUNTAIN)
+        a, b=material_point(field(raw, "a")), material_point(field(raw, "b"))
+        k=sign=="valley" ? VALLEY : MOUNTAIN
+        kind=="score" && return Score(a, b, k)
+        mode=field(raw, "guide")
+        mode in ("align", "through") || throw(ArgumentError("Unknown crease guide"))
+        return Mark(material_point(field(raw, "inside")), a, b, k, mode=="align")
     end
     at=material_point(field(raw, "at"))
     if kind=="anchor"
@@ -33,6 +37,11 @@ record(::Press) = (; op = "press")
 record(::Settle) = (; op = "settle")
 record(a::Anchor) = (; op = "anchor", at = Tuple(a.at), a.panel)
 record(p::Pull) = (; op = "pull", at = Tuple(p.at), path = map(Tuple, p.path))
+function record(s::Mark)
+    return (; op = "mark", inside = Tuple(s.inside), a = Tuple(s.a), b = Tuple(s.b),
+        guide = s.align ? "align" : "through", kind = s.kind==VALLEY ? "valley" :
+                                                      "mountain")
+end
 function record(s::Score)
     return (; op = "score", a = Tuple(s.a), b = Tuple(s.b),
         kind = s.kind==VALLEY ? "valley" : "mountain")
@@ -42,7 +51,9 @@ layout_state(::BenchState) = nothing
 bench_info(::Pattern) = nothing
 function bench_info(b::BenchState)
     return (; scores = map(record, b.scores),
-        anchors = map(record, b.anchors), b.moved, b.contacts)
+        anchors = map(record, b.anchors), b.moved, b.contacts,
+        panels = material_panels(b.scores), fixed = map(Tuple, b.mesh.rest_uv[b.mesh.pinned]),
+        var"local" = any(s->s.bounded, b.scores))
 end
 
 function advance(::Pattern, ::Bench)
@@ -50,6 +61,7 @@ function advance(::Pattern, ::Bench)
 end
 advance(::Pattern, ::HandAction) = throw(ArgumentError("Start free folding first"))
 advance(b::BenchState, a::Score) = add_score(b, a)
+advance(b::BenchState, a::Mark) = mark_panel(b, a)
 advance(b::BenchState, a::Anchor) = toggle_anchor(b, a)
 advance(b::BenchState, a::Pull) = replay_pull(b, a)
 advance(b::BenchState, ::Press) = compress(b, true)
