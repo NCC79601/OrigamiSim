@@ -58,7 +58,8 @@
         <button type="button" data-tool="through" id="through">Through points</button><button type="button" data-tool="align" id="align">Align edges</button>
         <label><input id="mountain" type="checkbox"> Mountain</label>
       </div>
-      <label id="keepRow" hidden><input type="checkbox" id="keep"> Keep holding</label>
+      <button type="button" id="fullBend" title="Press the full length of this bend" hidden><i data-lucide="fingerprint"></i><span id="fullBendLabel">Press full bend</span></button>
+      <label id="keepRow" title="Keep the grip even after pressing the whole bend" hidden><input type="checkbox" id="keep"> Keep holding</label>
       <label id="liftRow" hidden><input type="checkbox" id="lift" checked> Lift</label>
       <button type="button" id="release" hidden><i data-lucide="hand"></i><span>Let go</span></button>
       <div class="group" id="handling">
@@ -114,7 +115,7 @@
       <h2>Move the view</h2>
       <p>Drag the background to orbit. Shift-drag or right-drag to pan. Scroll to zoom. Use the cube to choose a view.</p>
       <h2>Fold by hand</h2>
-      <p>Match corners or edges. Brush along the bend. Check Keep holding to make several strokes, or use Continue pressing after letting go.</p>
+      <p>Match corners or edges. Brush near the bend in several passes or choose Press full bend. The hand stays until the crease is complete. Let go releases it early. Continue pressing restores the grip.</p>
       <p>Use Pull or hold Alt to lift a point. Scroll during the drag to change depth. Pin several points or clamp a panel.</p>
       <p>In Press, click a free flap to push it down or drag to crease. For a hidden flap, choose Layer, then Press down. Flatten presses the whole sheet. Open the pins menu to release raised supports.</p>
       <p>Press A, click a crease and scroll to change its target angle. Hold Shift for finer steps. Reverse switches mountain and valley.</p>

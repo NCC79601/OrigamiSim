@@ -12,14 +12,21 @@ white front face up. You can use a 200 × 200 mm square or 210 × 297 mm A4.
 2. Release the mouse. The edge stays in place and **Press** becomes
    active. The bend is on the other side of the stack from the held
    edges. Orbit slightly if it is hard to see.
-3. Drag along the bend from its lower end to about halfway up. On
-   release the hand withdraws and the sheet relaxes. The viewport shows
-   sampled solver iterates. Their display speed has no physical time scale. Inspect the fine
-   coloured marks and compare the two ends.
-4. Undo the pressure stroke and try **Let go** immediately. A blank
-   sheet can now spring back across its whole width. For several
-   pressure strokes on one bend, turn on **Keep holding** and use
-   **Let go** after the last stroke.
+3. Brush near the dashed line. The brush follows the visible bend.
+   Lift the pointer halfway up and inspect the solid green segments.
+   The hand still holds the paper. Start another stroke from either end.
+   Leaving the bend and returning farther along leaves a gap between
+   brush footprints. You can save and reopen the sheet between passes.
+4. When the last gap closes the hand withdraws. Enable **Keep holding**
+   to retain it after a full press, or use **Let go** at any time to
+   inspect elastic rebound. The viewport shows sampled solver iterates.
+   Their display speed has no physical time scale.
+
+When the edges or points meet and there is a single open chain of sharp
+hinges, **Press full bend** runs the same brush along it. After a short
+pass the button reads **Finish crease**. Branches and multiple ridges
+require local strokes. An interrupted drag retains valid samples when
+the window loses focus. Escape discards the current drag.
 
 **Continue pressing** restores the last grip just before the elastic
 release and keeps its pressure marks. A later deformation ends this
@@ -207,7 +214,13 @@ the bend. Save the block as `partial.origami.json` and open it in the studio.
 }
 ```
 
-The second operation combines the stroke and release into one undoable
+The browser normally sends `autoRelease: true` on a held stroke. A closed
+grip stays in place until all turns past 90° have matching signed rest
+angles of at least 86°. An optional `breaks` array records the zero-based
+start of each disconnected trail after the first. For example, `[2]`
+splits four samples into two independent pairs.
+
+In the example above the second operation combines the stroke and release into one undoable
 edit. A client that sends `release: false` can follow with more strokes
 and a separate `settle`. Changing the cursor to 1 restores the held sheet.
 
@@ -286,7 +299,12 @@ current opposing edge at the corresponding material coordinate, with
 clearance for contact. The first part of the gesture lifts and carries
 the hand targets. The last part lowers a platen. Progress describes this
 hand motion. The solver computes the interior deformation and the edge
-grip alone leaves rest angles unchanged. On release, the moving edge
+grip alone leaves rest angles unchanged. If an edge changes length by
+more than 5%, the solver restores the previous pose and retries that step
+with four times the membrane stiffness. The extra resistance lasts through
+the remaining grip steps and is capped at 64 times the initial value.
+Failure at that limit rejects the gesture. The held sheet returns to its
+original material parameters. On release, the moving edge
 relaxes first, then the temporary supporting strip is removed.
 
 A pressure stroke sweeps a 21 mm radius in the original material chart.

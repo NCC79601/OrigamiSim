@@ -128,7 +128,15 @@ test('edge drag, local pressure and elastic release all start from bare stock', 
   expect(current().mesh.positions).toEqual(held);
   await drag(to(100, 4), to(100, 100));
   await step(2);
+  const halfway = current();
+  expect(halfway.info.held?.progress).toBe(1);
+  expect(halfway.state.canResume).toBe(false);
+  await expect(page.locator('#fullBend')).toHaveText('Finish crease');
+  await page.locator('#release').click();
+  await step(3);
   const part = current();
+  expect(part.info.imprints).toEqual(halfway.info.imprints);
+  expect(part.state.canResume).toBe(true);
   expect(part.info.held).toBeNull();
   expect(part.state.motion?.length).toBeGreaterThan(2);
   expect(part.state.motion?.every((p) => p.length === part.mesh.positions.length)).toBe(true);
@@ -140,15 +148,17 @@ test('edge drag, local pressure and elastic release all start from bare stock', 
   expect(actual(0, 200).distanceTo(actual(200, 200))).toBeGreaterThan(
     actual(0, 0).distanceTo(actual(200, 0)) + 0.04,
   );
-  expect(part.state.document?.ops.map((o) => o.op)).toEqual(['edge', 'sweep']);
+  expect(part.state.document?.ops.map((o) => o.op)).toEqual(['edge', 'sweep', 'settle']);
   expect(commands).toContain('preview');
   const pending = page.waitForEvent('download');
   await page.locator('#save').click();
   const file = await (await pending).path();
   const saved = JSON.parse(await readFile(file, 'utf8'));
-  expect(saved).toMatchObject({ version: 2, paper: 'square', cursor: 2 });
+  expect(saved).toMatchObject({ version: 2, paper: 'square', cursor: 3 });
   await page.locator('#undo').click();
-  await expect(count).toHaveText('1 / 2');
+  await expect(count).toHaveText('2 / 3');
+  await page.locator('#undo').click();
+  await expect(count).toHaveText('1 / 3');
   expect(current().mesh.positions).toEqual(held);
   await page.locator('#release').click();
   await step(2);
@@ -158,7 +168,9 @@ test('edge drag, local pressure and elastic release all start from bare stock', 
   await expect.poll(() => current().info.imprints.length).toBe(part.info.imprints.length);
   expect(current().mesh.positions).toEqual(part.mesh.positions);
   await page.locator('#undo').click();
-  await expect(count).toHaveText('1 / 2');
+  await expect(count).toHaveText('2 / 3');
+  await page.locator('#undo').click();
+  await expect(count).toHaveText('1 / 3');
   await drag(to(100, 3), to(100, 197));
   await step(2);
   await expect.poll(() => current().info.imprints.length).toBe(6);
@@ -718,4 +730,122 @@ test('lift a pocket on the hand-folded base, align both sides and squash it', as
   expect(actual(59, 200).x - actual(0, 141).x).toBeGreaterThan(0.075);
   expect(last.info.anchors).toEqual([]);
   expect(last.info.creases?.some((c) => c.pressed && c.rest === 0)).toBe(true);
+});
+test('refold across three old creases, pause, then press from the other end', async ({ page }) => {
+  test.slow();
+  const { step, current, to, drag } = await freeStudio(page);
+  const click = (name: string) => page.locator(`#${name}`).click();
+  for (const [index, [a, b]] of [
+    [to(1, 1), to(199, 199)],
+    [to(1, 199), to(199, 1)],
+    [to(100, 199), to(100, 1)],
+  ].entries()) {
+    if (!a || !b) throw new Error('Missing registration');
+    await drag(a, b);
+    await step(3 * index + 1);
+    await expect(page.locator('#fullBend')).toBeVisible();
+    await click('fullBend');
+    await step(3 * index + 2);
+    expect(current().info.held).toBeNull();
+    await click('unfold');
+    await step(3 * index + 3);
+  }
+  expect(current().info.panels).toHaveLength(6);
+  const memory = current().info.imprints;
+  expect(memory.every((c) => c.kind === 'valley')).toBe(true);
+  await drag(to(1, 100), to(198, 100));
+  await step(10);
+  expect(current().info.held?.op).toBe('edge');
+  expect(current().info.imprints).toEqual(memory);
+  // Both paths miss the folded silhouette by more than the old 17 pixels.
+  await drag(to(115, 4), to(116, 91));
+  await step(11);
+  const halfway = current();
+  expect(halfway.info.held).toBeTruthy();
+  expect(halfway.info.imprints.length).toBeGreaterThan(memory.length);
+  await expect(page.locator('#brush')).toHaveAttribute('aria-pressed', 'true');
+  const pending = page.waitForEvent('download');
+  await click('save');
+  const file = await (await pending).path();
+  await click('release');
+  await step(12);
+  await page.locator('#file').setInputFiles(file);
+  await step(11);
+  await drag(to(86, 196), to(83, 101));
+  await step(12);
+  expect(current().info.held).toBeNull();
+  await click('unfold');
+  await step(13);
+  expect(current().info.panels).toHaveLength(8);
+  expect(current().info.imprints.every((c) => c.kind === 'valley')).toBe(true);
+});
+
+test('one held drag can leave the bend and return without drawing across the gap', async ({
+  page,
+}) => {
+  const { drag, to, current, step } = await freeStudio(page);
+  await drag(to(1, 98), to(198, 98));
+  await step(1);
+  await page.mouse.move(...to(112, 4));
+  await page.mouse.down();
+  for (const [u, v] of [
+    [114, 43],
+    [157, 43],
+    [159, 157],
+    [112, 157],
+    [106, 197],
+  ] as const)
+    await page.mouse.move(...to(u, v), { steps: 7 });
+  await page.mouse.up();
+  await step(2);
+  const partial = current();
+  expect(partial.info.held?.progress).toBe(1);
+  const stroke = partial.state.document?.ops.at(-1);
+  if (stroke?.op !== 'sweep') throw Error('Missing sweep');
+  expect(stroke.breaks).toHaveLength(1);
+  expect(partial.info.imprints).toHaveLength(4);
+  expect(partial.info.imprints.every(({ a, b }) => Math.abs((a[1] + b[1]) / 2 - 0.1) > 0.03)).toBe(
+    true,
+  );
+  await page.locator('#fullBend').click();
+  await step(3);
+  expect(current().info.imprints).toHaveLength(6);
+  expect(current().info.held).toBeNull();
+});
+
+test('a window interruption saves the held pass while Escape only cancels the current pass', async ({
+  page,
+}) => {
+  const { drag, to, current, step, count } = await freeStudio(page);
+  await drag(to(1, 98), to(198, 98));
+  await step(1);
+  await page.mouse.move(...to(138, 6));
+  await page.mouse.down();
+  await page.mouse.move(...to(108, 38), { steps: 10 });
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  await page.mouse.up();
+  await step(2);
+  const partial = current();
+  expect(partial.info.held?.progress).toBe(1);
+  expect(partial.info.ridge?.some((s) => s.pressed)).toBe(true);
+  expect(partial.info.ridge?.some((s) => !s.pressed)).toBe(true);
+  await expect(page.locator('#fullBend')).toHaveText('Finish crease');
+  await page.mouse.move(...to(112, 196));
+  await page.mouse.down();
+  await page.mouse.move(...to(115, 120), { steps: 6 });
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await expect(count).toHaveText('2 / 2');
+  await page.setViewportSize({ width: 320, height: 730 });
+  const controls = await page.locator('.context').boundingBox();
+  expect(controls?.height).toBeLessThan(54);
+  await page.locator('#keep').check();
+  await page.locator('#fullBend').click();
+  await step(3);
+  expect(current().info.held?.progress).toBe(1);
+  expect(current().info.ridge?.every((s) => s.pressed)).toBe(true);
+  await expect(page.locator('#fullBend')).toBeHidden();
+  await page.locator('#release').click();
+  await step(4);
+  expect(current().info.held).toBeNull();
 });

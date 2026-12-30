@@ -111,12 +111,12 @@ export class PaperScene {
     canvas.addEventListener('pointerdown', this.down, options);
     canvas.addEventListener('pointermove', this.move, options);
     canvas.addEventListener('pointerup', this.up, options);
-    canvas.addEventListener('pointercancel', this.cancel, options);
+    canvas.addEventListener('pointercancel', this.interrupt, options);
     // An intentional release after the first click keeps the guide pending.
     canvas.addEventListener(
       'lostpointercapture',
       (e) => {
-        if (this.gesture?.id === e.pointerId) this.cancel();
+        if (this.gesture?.id === e.pointerId) this.interrupt(e);
       },
       options,
     );
@@ -135,7 +135,7 @@ export class PaperScene {
       },
       options,
     );
-    window.addEventListener('blur', this.cancel, options);
+    window.addEventListener('blur', this.interrupt, options);
     this.observer.observe(canvas);
     this.resize();
   }
@@ -319,6 +319,8 @@ export class PaperScene {
         g.at,
         g.op?.progress === 1 ? g.op.target : undefined,
       );
+    } else if (this.tool === 'brush' && b.held && b.ridge?.length) {
+      this.handles.showRidge(m, b.ridge);
     } else if (held?.op === 'point') {
       this.points.show(this.handles.point(m, held.at));
     } else if (held) {
@@ -382,20 +384,43 @@ export class PaperScene {
       return null;
     return edge;
   }
+  /** Use a single open, measured ridge after the two grips meet. */
+  get fullBend() {
+    return this.bench?.held?.progress === 1 ? (this.rim?.fullBend() ?? null) : null;
+  }
+  /** Apply the same material brush as a drag, over the entire measured bend. */
+  pressBend() {
+    const path = this.fullBend;
+    if (!path) return;
+    this.cancelGesture();
+    const stroke = new BrushPath(null, true);
+    for (const p of path) stroke.add(p, Infinity);
+    this.callbacks.send({ type: 'commit', op: stroke.sweep(!this.keep) });
+  }
   private brush(ray: THREE.Ray, rim: Rim, near?: UV) {
+    if (this.bench?.held?.progress === 1 && rim.sharpEdges.length)
+      return rim.snap(ray, this.camera, near)?.at ?? null;
     if (this.layers.locked !== undefined) return this.layers.target(ray, this.tolerance, false);
     return rim.brush(ray, this.camera, near);
   }
   private trackBrush(e: PointerEvent) {
     this.cursor.hidden = this.tool !== 'brush' || this.navigation.panning || e.shiftKey;
-    if (!this.cursor.hidden) {
-      const bend = this.rim?.hit(this.ray(e), 17 / this.scale, true, this.visible);
-      this.cursor.classList.toggle('bent', !!bend);
-    }
     if (this.cursor.hidden) return;
+    const g = this.gesture;
+    const rim = g?.type === 'press' ? g.rim : this.rim;
+    const ray = this.ray(e);
+    const guided = this.bench?.held?.progress === 1 && rim?.sharpEdges.length;
+    const snap = guided
+      ? rim?.snap(ray, this.camera, g?.type === 'press' ? g.stroke.path.at(-1) : undefined)
+      : null;
+    this.cursor.classList.toggle(
+      'bent',
+      guided ? !!snap : !!rim?.hit(ray, 17 / this.scale, true, this.visible),
+    );
     const r = this.canvas.getBoundingClientRect();
-    this.cursor.style.left = `${e.clientX - r.left}px`;
-    this.cursor.style.top = `${e.clientY - r.top}px`;
+    const ndc = snap?.point.project(this.camera.active);
+    this.cursor.style.left = `${ndc ? ((1 + ndc.x) * r.width) / 2 : e.clientX - r.left}px`;
+    this.cursor.style.top = `${ndc ? ((1 - ndc.y) * r.height) / 2 : e.clientY - r.top}px`;
     this.cursor.style.width = `${Math.max(16, this.scale * 0.042)}px`;
   }
   private edgeAxis(op: EdgeGrip, m: Mesh): UV {
@@ -448,12 +473,12 @@ export class PaperScene {
               ? this.rim.hit(ray, 10 / this.scale, false, this.visible)
               : null));
       const at = this.brush(ray, this.rim) ?? tap;
-      if (at)
+      if (at || (this.bench.held && this.pick(ray)))
         this.gesture = {
           ...base,
           type: 'press',
           tap,
-          stroke: new BrushPath(this.clamp(at)),
+          stroke: new BrushPath(at && this.clamp(at), !!this.bench.held),
           rim: this.rim,
         };
     } else if (!pan && !this.bench.held) {
@@ -585,13 +610,11 @@ export class PaperScene {
         g.x = e.clientX;
         g.y = e.clientY;
       } else if (!final) return;
-      const op = {
-        op: 'sweep' as const,
-        path: [...g.stroke.path],
-        directional: true,
-        refine: true,
-        release: final && !this.keep,
-      };
+      if (!g.stroke.path.length) {
+        if (final) this.callbacks.hint('Move closer to the bend and try again.');
+        return;
+      }
+      const op = g.stroke.sweep(final && !this.keep);
       this.callbacks.send({ type: final ? 'commit' : 'preview', op });
     }
     this.invalidate();
@@ -646,8 +669,15 @@ export class PaperScene {
     this.canvas.style.cursor = 'grab';
     this.invalidate();
   }
-  private cancel = () => {
-    this.cancelGesture();
+  // An OS interruption ends only the current pass. Explicit Escape
+  // still discards previews, including the just-drawn stroke.
+  private interrupt = (event: Event) => {
+    const g = this.gesture;
+    if (event instanceof PointerEvent && event.pointerId !== g?.id) return;
+    if (g?.type === 'press' && g.stroke.held && g.stroke.path.length) {
+      this.endGesture();
+      this.callbacks.send({ type: 'commit', op: g.stroke.sweep(false) });
+    } else this.cancelGesture();
   };
   /** Resolve pressure hits in original stock coordinates, including rim picks. */
   pressurePoints() {

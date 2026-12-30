@@ -6,7 +6,7 @@ import type { PaperCamera } from './camera';
 import { nearestVertex } from './geometry';
 import { LayerPick } from './layer-pick';
 import { markerMaterial } from './paper';
-import type { Mesh, UV } from './protocol';
+import type { Bench, Mesh, UV } from './protocol';
 import { SupportMarks } from './supports';
 
 /** Visual distinction between the gripped side and the destination. */
@@ -39,7 +39,7 @@ function draw(stroke: Line2, points: THREE.Vector3[], scale: number) {
     stroke.geometry.dispose();
     stroke.geometry = new LineGeometry();
     stroke.geometry.setPositions(points.flatMap((p) => p.toArray()));
-    if (stroke.material.dashed) stroke.computeLineDistances();
+    stroke.computeLineDistances();
   }
   const attrs = stroke.geometry.attributes;
   let distance = 0;
@@ -75,6 +75,7 @@ function extent(mesh: Mesh): UV {
 export class PaperHandles {
   private readonly marks: SupportMarks;
   private readonly target = new THREE.Sprite(markerMaterial(false, '#0e9775'));
+  private readonly ridge: Line2[] = [];
   private readonly guides = { grip: line('grip'), target: line('target'), force: line('force') };
   private readonly material = markerMaterial(false, '#137968');
   private readonly grabs: { sprite: THREE.Sprite; at: UV }[] = [];
@@ -101,6 +102,7 @@ export class PaperHandles {
     for (const g of this.grabs) g.sprite.visible = false;
     this.target.visible = false;
     for (const stroke of Object.values(this.guides)) stroke.visible = false;
+    for (const stroke of this.ridge) stroke.visible = false;
     this.marks.clear();
   }
   /** Return the spring's nearest simulation node, in world space. */
@@ -142,6 +144,25 @@ export class PaperHandles {
   /** Return the closest exposed anchor index, or -1 outside the markers. */
   pinAt(ray: THREE.Ray) {
     return this.marks.pinAt(ray);
+  }
+  /** Dashes identify missing pressure. Reuse the same strokes across previews. */
+  showRidge(mesh: Mesh, segments: NonNullable<Bench['ridge']>) {
+    for (const [i, s] of segments.entries()) {
+      let stroke = this.ridge[i];
+      if (!stroke) {
+        stroke = line('target');
+        stroke.material.depthTest = true;
+        stroke.material.polygonOffset = true;
+        stroke.material.polygonOffsetUnits = -1;
+        this.ridge.push(stroke);
+        this.scene.add(stroke);
+      }
+      stroke.material.dashed = !s.pressed;
+      stroke.material.color.setHex(s.pressed ? 0x087b69 : 0x255de5);
+      const a = this.point(mesh, s.a),
+        b = this.point(mesh, s.b);
+      draw(stroke, [a, b], this.camera.scaleAt(a));
+    }
   }
   /** Show a held edge or a dashed destination between world-space endpoints. */
   segment(role: Role, a: THREE.Vector3, b: THREE.Vector3) {

@@ -606,6 +606,7 @@ h2 {
     top: 9px;
     max-width: calc(100% - 18px);
   }
+  .context:has(#fullBend:not([hidden])),
   .context:has(#lock:not([hidden])) {
     flex-wrap: wrap;
     justify-content: center;
@@ -663,6 +664,11 @@ h2 {
   }
   .popup.bottom {
     bottom: 76px;
+  }
+}
+@media (max-width: 365px) {
+  .context:has(#fullBend:not([hidden])) :is(#fullBend, #release) svg {
+    display: none;
   }
 }
 @media (max-height: 470px) {

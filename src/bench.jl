@@ -41,8 +41,17 @@ function read_hand(raw, kind)
         path=field(raw, "path")
         path isa AbstractVector && 1<=length(path)<=MAX_SAMPLES ||
             throw(ArgumentError("Invalid pressure path"))
-        return Sweep(PointUV[material_point(x) for x in path], flag(raw, "release"),
-            flag(raw, "refine"), flag(raw, "directional"))
+        release=flag(raw, "release")
+        auto=flag(raw, "autoRelease")
+        auto && release && throw(ArgumentError("Choose one release mode."))
+        starts=get(raw, "breaks", Int[])
+        starts isa AbstractVector && length(starts)<length(path) ||
+            throw(ArgumentError("Invalid brush breaks"))
+        breaks=Int[integer(i, 1, length(path)-1) for i in starts]
+        issorted(breaks) && allunique(breaks) ||
+            throw(ArgumentError("Unordered brush breaks"))
+        return Sweep(PointUV[material_point(x) for x in path], release,
+            flag(raw, "refine"), flag(raw, "directional"), auto, breaks)
     end
     kind=="flip" && return Flip()
     kind=="unfold" && return Unfold(flag(raw, "quality"))
@@ -102,7 +111,9 @@ end
 record(a::SetAngle) = (; op = "angle", a = Tuple(a.a), b = Tuple(a.b), a.angle)
 record(a::FacePair) = (; op = a.split ? "split" : "merge", a = Tuple(a.a), b = Tuple(a.b))
 function record(s::Sweep)
-    (; op = "sweep", path = map(Tuple, s.path), s.release, s.refine, s.directional)
+    item=(; op = "sweep", path = map(Tuple, s.path), s.release, s.refine, s.directional)
+    s.auto_release && (item=merge(item, (; autoRelease = true)))
+    return isempty(s.breaks) ? item : merge(item, (; s.breaks))
 end
 function record(p::Press)
     p.adaptive ? (; op = "press", p.refine, adaptive = true) : (; op = "press", p.refine)
@@ -128,7 +139,8 @@ function record(s::Score)
 end
 function bench_info(b::BenchState)
     return (; paper = string(stock(b.mesh)), scores = map(record, b.scores),
-        imprints = imprints(b.mesh), held = isnothing(b.held) ? nothing : record(b.held),
+        imprints = imprints(b.mesh), ridge = ridge(b), held = isnothing(b.held) ? nothing :
+                                                              record(b.held),
         anchors = [anchor_info(b.mesh, a) for a in b.anchors], b.moved, b.back, b.spread, b.contacts,
         creases = [crease_info(b.mesh, es) for es in crease_runs(b.mesh)],
         bonds = [(; a = Tuple(t.a), b = Tuple(t.b)) for t in b.bonds],
@@ -195,7 +207,8 @@ function advance(b::BenchState, a::Sweep, motion = nothing)
             resize!(frame, length(state.mesh.positions))
         end
     end
-    return a.release ? advance(state, Settle(), motion) : state
+    release=a.release || (a.auto_release && bend_finished(b, state.mesh))
+    return release ? advance(state, Settle(), motion) : state
 end
 
 function pull_frame(h, draft, cmd, id)
