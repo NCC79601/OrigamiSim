@@ -71,7 +71,7 @@ export class Bending {
     this.client.send({
       type: 'pull',
       finish: hold,
-      ...(this.samples === 0 ? { at: this.at } : {}),
+      ...(this.samples === 0 ? { at: this.at, refine: true } : {}),
       delta: this.delta,
     });
     this.samples++;

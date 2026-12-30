@@ -142,16 +142,19 @@ test('pin identity survives tool changes, pressure and temporary hand supports',
 }) => {
   const { current, drag, to, step } = await freeStudio(page);
   const anchors = page.locator('#anchors button');
+  await page.locator('#pin').click();
+  await expect(page.locator('#clamp')).toBeDisabled();
   for (const y of [45, 155]) {
-    await page.locator('#pin').click();
     await page.mouse.click(...to(198, y));
     await step(y === 45 ? 1 : 2);
+    await expect(page.locator('#pin')).toHaveAttribute('aria-pressed', 'true');
   }
   await expect(anchors).toHaveCount(2);
   await expect(page.locator('#fixed')).toHaveText('2 nodes');
   const before = current().info.anchors;
   await page.locator('#brush').click();
   await expect(anchors).toHaveCount(2);
+  await page.locator('#showPins').click();
   await anchors.first().hover();
   await anchors.first().click();
   await step(3);
@@ -170,6 +173,7 @@ test('pin identity survives tool changes, pressure and temporary hand supports',
   expect(current().info.imprints).toHaveLength(6);
   expect(current().info.anchors).toEqual([before[1]]);
   await expect(page.locator('#fixed')).toHaveText('1 node');
+  await page.locator('#showPins').click();
   await anchors.first().click();
   await step(8);
   expect(current().info.fixed).toEqual([]);
@@ -201,6 +205,7 @@ test('pin identity survives tool changes, pressure and temporary hand supports',
 });
 test('A4 stock, a pressure miss and a fresh sheet are reversible', async ({ page }) => {
   const { current, count, drag, step } = await freeStudio(page);
+  await page.locator('#stock').click();
   await page.locator('#a4').click();
   await step(1);
   expect(current().info.paper).toBe('a4');
@@ -233,21 +238,24 @@ test('A4 stock, a pressure miss and a fresh sheet are reversible', async ({ page
 
 test('explicit construction and clamp remain optional on a blank square', async ({ page }) => {
   const { current, drag, to, step } = await freeStudio(page);
-  await page.locator('#guides summary').click();
+  await page.locator('#guide').click();
   await page.locator('#through').click();
   await drag(to(3, 100), to(197, 100));
   await step(1);
   expect(current().info.panels).toHaveLength(2);
+  await page.locator('#pin').click();
   await page.locator('#clamp').click();
   await page.mouse.click(...to(80, 35));
   await step(2);
   const fixed = current().info.fixed;
   expect(fixed.length).toBeGreaterThan(4);
+  await page.locator('#guide').click();
   await page.locator('#align').click();
   await drag(to(3, 150), to(197, 150));
   await step(3);
   expect(current().info.panels).toHaveLength(3);
   expect(current().info.fixed).toEqual(fixed);
+  await page.locator('#showPins').click();
   await page.locator('#anchors button').click();
   await step(4);
   expect(current().info.fixed).toHaveLength(0);
@@ -297,10 +305,12 @@ test('fold a blank sheet into four layers using only mouse gestures', async ({ p
   await step(11);
   expect(current().info.panels).toHaveLength(6);
   expect(current().info.imprints.some((s) => s.kind === 'mountain')).toBe(true);
+  await click('pin');
   await click('clamp');
   await page.mouse.click(...to(100, 32));
   await step(12);
-  await expect(page.locator('#pull')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#clamp')).toHaveAttribute('aria-pressed', 'true');
+  await click('pull');
   expect(current().info.fixed.length).toBeGreaterThan(1);
   await drag(xy(actual(0, 100)), to(65, 30));
   await step(13);
@@ -312,6 +322,7 @@ test('fold a blank sheet into four layers using only mouse gestures', async ({ p
   await click('press');
   await step(16);
   const folded = current();
+  expect(folded.mesh.uvs.length).toBeGreaterThan(blank.uvs.length * 2);
   expect(folded.info.scores).toEqual([]);
   expect(folded.info.contacts).toBeGreaterThan(0);
   expect(folded.state.document?.ops.map((o) => o.op)).toEqual([
@@ -349,6 +360,36 @@ test('fold a blank sheet into four layers using only mouse gestures', async ({ p
   await page.locator('#file').setInputFiles(path);
   await step(16);
   expect(current().mesh.positions).toEqual(folded.mesh.positions);
+
+  // Add a second hidden clamp. The exposed layer can still be pulled
+  // just inside the left slope where its nearest vertex is constrained.
+  const stacked = JSON.parse(await readFile(path, 'utf8'));
+  stacked.ops.push({ op: 'anchor', at: [0.012, 0.11], panel: true });
+  stacked.cursor++;
+  await page.locator('#file').setInputFiles({
+    name: 'stack.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(stacked)),
+  });
+  await step(17);
+  const before = current();
+  expect(before.info.anchors).toHaveLength(2);
+  const locked = before.info.fixed.map(([x, y]) => actual(1000 * x, 1000 * y));
+  await click('pull');
+  const spot = xy(new Vector3(0.057, 0.049, 0.009));
+  await drag(spot, [spot[0] + 5, spot[1] - 18]);
+  await step(18);
+  const last = current().state.document?.ops.at(-1);
+  if (last?.op !== 'pull') throw new Error('The exposed layer did not move');
+  expect(last.at[1]).toBeGreaterThan(0.13);
+  const i = nearestVertex(before.mesh.uvs, last.at);
+  expect(
+    before.info.fixed.some(
+      ([u, v]) =>
+        Math.hypot(u - (before.mesh.uvs[2 * i] ?? 1), v - (before.mesh.uvs[2 * i + 1] ?? 1)) < 5e-8,
+    ),
+  ).toBe(true);
+  expect(before.info.fixed.map(([x, y]) => actual(1000 * x, 1000 * y))).toEqual(locked);
 });
 test('a compact desktop leaves the entire folded rim accessible', async ({ page }) => {
   await page.setViewportSize({ width: 1156, height: 612 });
@@ -364,4 +405,75 @@ test('a compact desktop leaves the entire folded rim accessible', async ({ page 
   await drag(to(0, 200), to(200, 0));
   await step(4);
   expect(current().info.held?.op).toBe('point');
+});
+test('restore a fully clamped partial stroke and press the rest without losing memory', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 960, height: 619 });
+  const { step, current, drag, to } = await freeStudio(page);
+  const doc = {
+    version: 2,
+    paper: 'square',
+    cursor: 3,
+    ops: [
+      { op: 'edge', at: [0, 0.1], target: [0.2, 0.1], progress: 1 },
+      {
+        op: 'sweep',
+        path: [
+          [0.1, 0.002],
+          [0.1, 0.096],
+        ],
+        release: true,
+      },
+      { op: 'anchor', at: [0.172, 0.025], panel: true },
+    ],
+  };
+  await page.locator('#file').setInputFiles({
+    name: 'old.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(doc)),
+  });
+  await step(3);
+  expect(current().info.fixed).toHaveLength(49);
+  const old = current().info.imprints;
+  await page.locator('#clearPins').click();
+  await step(4);
+  expect(current().info.fixed).toHaveLength(0);
+  await page.locator('#resume').click();
+  await step(5);
+  expect(current().info.imprints).toEqual(old);
+  await drag(to(100, 95), to(100, 199));
+  await step(6);
+  expect(current().info.imprints).toHaveLength(6);
+  await page.locator('#unfold').click();
+  await step(7);
+  expect(current().info.panels).toHaveLength(2);
+  await drag(to(100, 198), to(100, 2));
+  await step(8);
+  await drag(to(198, 100), to(2, 100));
+  await step(9);
+  const marks = current().info.imprints;
+  expect(marks).toHaveLength(18);
+  expect(marks.every(({ a, b }) => a[0] === b[0] || a[1] === b[1])).toBe(true);
+});
+test('pin multiple points without silently releasing a nearby lock', async ({ page }) => {
+  const { step, current, to, count } = await freeStudio(page);
+  await page.locator('#pin').click();
+  await page.mouse.click(...to(100, 100));
+  await step(1);
+  await page.mouse.click(...to(110, 100));
+  await expect(page.locator('#toast')).toContainText('Already fixed');
+  await expect(count).toHaveText('1 / 1');
+  await page.mouse.click(...to(130, 100));
+  await step(2);
+  expect(current().info.fixed).toHaveLength(2);
+  await page.mouse.click(...to(100, 100));
+  await step(3);
+  expect(current().info.fixed).toHaveLength(1);
+  await page.locator('#clearPins').click();
+  await step(4);
+  expect(current().info.fixed).toHaveLength(0);
+  await page.locator('#undo').click();
+  await expect(count).toHaveText('3 / 4');
+  expect(current().info.fixed).toHaveLength(1);
 });

@@ -2,8 +2,10 @@ import * as THREE from 'three';
 import type { Bending } from './bending';
 import { PaperCamera } from './camera';
 import { PaperDepth } from './depth';
+import { nearestVertex } from './geometry';
 import { PaperHandles } from './handles';
 import { LayerEditor } from './layer-editor';
+import { contains } from './layer-pick';
 import { ViewNavigation } from './navigation';
 import { Sheet } from './paper';
 import { PointGuides, TableTargets } from './point-grip';
@@ -57,6 +59,9 @@ export class PaperScene {
   private rim: Rim | null = null;
   private hover: THREE.Ray | null = null;
   private table = new TableTargets(this.size, false);
+  private hoveredPin: UV | null = null;
+  private hoveredPanel: UV[] | undefined;
+  private wire = false;
   private hoverCorner: UV | null = null;
   private hoverEdge: EdgeGrip | null = null;
   private tool: Tool = 'grab';
@@ -117,6 +122,8 @@ export class PaperScene {
       'pointerleave',
       () => {
         this.hover = null;
+        this.hoveredPin = null;
+        this.hoveredPanel = undefined;
         this.hoverCorner = null;
         this.hoverEdge = null;
         this.cursor.hidden = true;
@@ -179,6 +186,9 @@ export class PaperScene {
   /** Choose paper input independently of view navigation. */
   configure(tool: Tool, mountain: boolean) {
     this.tool = tool;
+    this.hoveredPin = null;
+    this.hoveredPanel = undefined;
+    this.hover = null;
     this.navigation.setPan(false);
     this.hoverCorner = null;
     this.hoverEdge = null;
@@ -196,6 +206,7 @@ export class PaperScene {
   }
   /** Show or hide actual triangle edges. */
   setWireframe(on: boolean) {
+    this.wire = on;
     this.sheet.setWireframe(on);
     this.invalidate();
   }
@@ -258,7 +269,15 @@ export class PaperScene {
       g = this.gesture;
     if (!m || !b) return;
     this.layers.render(this.scale, this.tolerance);
-    this.handles.showFixed(m, b.fixed, this.selected);
+    const focus = b.anchors.find((a) => a.at === this.selected)?.region;
+    this.sheet.setClamps(
+      b.anchors.flatMap((a) => (a.region ? [a.region] : [])),
+      focus ?? this.hoveredPanel,
+    );
+    // Hand supports are temporary solver nodes, never editable pins.
+    const showNodes = this.wire || (!b.held && (this.tool === 'clamp' || !!focus));
+    const fixed = showNodes ? b.fixed : this.hoveredPin ? [this.hoveredPin] : [];
+    this.handles.showFixed(m, fixed, this.selected);
     this.handles.supports(
       m,
       b.anchors.map((a) => a.at),
@@ -382,6 +401,8 @@ export class PaperScene {
     const ray = this.ray(e);
     this.hoverCorner = null;
     this.hoverEdge = null;
+    this.hoveredPin = null;
+    this.hoveredPanel = undefined;
     this.callbacks.hint('');
     if (!pan && this.layers.editing) {
       const picking = this.tool === 'pick';
@@ -405,17 +426,33 @@ export class PaperScene {
       const index = this.layers.locked === undefined ? this.handles.pinAt(ray) : -1;
       const anchor = this.bench.anchors[index];
       const handle = this.layers.locked === undefined ? this.handles.gripAt(ray) : null;
-      const rim = this.tool === 'pull' || (this.tool === 'grab' && e.altKey);
+      const rim = this.tool === 'pin' || this.tool === 'pull' || (this.tool === 'grab' && e.altKey);
       const at =
         handle ??
-        this.pick(ray, this.tool !== 'clamp') ??
+        this.pick(ray, this.tool === 'pin') ??
         (rim && this.layers.locked === undefined
           ? this.rim.hit(ray, this.tolerance, false, this.visible)
           : null);
       if (this.tool === 'pin' || this.tool === 'clamp') {
         if (anchor || at) {
+          if (!anchor && at && this.tool === 'pin') {
+            // Only a deliberate click on a lock may remove it. A second
+            // pick in the same coarse cell can otherwise undo the first.
+            const uv = this.mesh.uvs;
+            const i = 2 * nearestVertex(uv, at);
+            const snapped = this.clamp([uv[i] ?? at[0], uv[i + 1] ?? at[1]]);
+            if (
+              this.bench.fixed.some(([x, y]) => Math.hypot(x - snapped[0], y - snapped[1]) < 5e-8)
+            ) {
+              this.callbacks.hint('Already fixed. Choose another point or click the lock.');
+              return;
+            }
+          }
           const pin = anchor ?? { at: this.clamp(at ?? [0, 0]), panel: this.tool === 'clamp' };
-          this.callbacks.send({ type: 'commit', op: { ...pin, op: 'anchor' } });
+          this.callbacks.send({
+            type: 'commit',
+            op: { at: pin.at, panel: pin.panel, op: 'anchor' },
+          });
           return;
         }
       } else if (corner) {
@@ -491,7 +528,13 @@ export class PaperScene {
         g.x = e.clientX;
         g.y = e.clientY;
       } else if (!final) return;
-      const op = { op: 'sweep' as const, path: [...g.stroke.path], release: final && !this.keep };
+      const op = {
+        op: 'sweep' as const,
+        path: [...g.stroke.path],
+        directional: true,
+        refine: true,
+        release: final && !this.keep,
+      };
       this.callbacks.send({ type: final ? 'commit' : 'preview', op });
     }
     this.invalidate();
@@ -504,7 +547,19 @@ export class PaperScene {
       return;
     }
     const ray = this.ray(e);
+    if (this.tool === 'brush') {
+      this.canvas.style.cursor = 'crosshair';
+      return;
+    }
     this.hover = ray.clone();
+    if (this.tool === 'pin' || this.tool === 'clamp') {
+      const at = this.pick(ray, this.tool === 'pin');
+      this.hoveredPin = this.tool === 'pin' ? at : null;
+      this.hoveredPanel =
+        this.tool === 'clamp' && at
+          ? this.bench?.panels.find((poly) => contains(poly, at))
+          : undefined;
+    }
     const free = e.altKey || e.shiftKey || this.navigation.panning;
     this.hoverCorner = free ? null : this.cornerAt(ray);
     this.hoverEdge = free || this.hoverCorner ? null : this.gripAt(ray);

@@ -21,6 +21,11 @@ white front face up. You can use a 200 × 200 mm square or 210 × 297 mm A4.
    pressure strokes on one bend, turn on **Keep holding** and use
    **Let go** after the last stroke.
 
+**Continue pressing** restores the last grip just before the elastic
+release and keeps its pressure marks. A later deformation ends this
+option. If an older file opens fully clamped, choose **Release all**
+first. This removes all restraints as one reversible step.
+
 A stroke must compress material that bends enough to retain memory.
 If the stroke misses, move closer to the curved rim and try again.
 The studio keeps the previous committed shape when it rejects a stroke.
@@ -32,11 +37,11 @@ The studio keeps the previous committed shape when it rejects a stroke.
 2. Repeat with the other pair of corners. Unfold and **Turn over**.
 3. Drag the middle of the top edge down to the bottom edge. Press
    across the new bend, unfold and turn the white face up again.
-4. Choose **Clamp panel** and click inside the bottom triangle.
+4. Choose **Pin**, then **Clamp panel** and click inside the bottom triangle.
    With **Pull**, draw the left and right ends of the horizontal
    crease inwards and slightly down, one at a time. Keep the bottom
    triangle still. Bring the top edge down towards the bottom edge.
-5. Click **Flatten**. Release the clamp from **Fixed points** and try
+5. Click **Flatten**. Choose **Release all** and try
    **Relax paper**. Click **Layer** inside either half of the stack to
    inspect the four layers. If a corner is still outside, undo the last
    pull and tuck it farther in before flattening.
@@ -54,13 +59,15 @@ Letting go pauses the shape at the last iteration so you can move your
 hand elsewhere. On an unsupported sheet a point pull can move the entire
 sheet. Use **Pin** to fix the nearest node at its current position.
 
-**Clamp** holds a material panel. Its footprint survives a later split and
-includes any new nodes in that footprint. A point pin stays on its original
-node. Up to eight explicit restraints can coexist. The larger markers
-identify anchors. Smaller gold marks show the actual constrained nodes,
-including temporary supports. A hollow marker indicates a hidden location.
-Releasing the hand preserves explicit restraints. Remove any restraint
-on an edge before trying to lift that edge.
+Stay in **Pin** and click several times to hold up to 32 points or panels.
+Click a lock to remove it. **Clamp panel** becomes available when a
+continuous crease divides the sheet. The amber footprint survives a later
+split and covers any new nodes inside it. A point pin stays on its original
+node. An edit that would fix every node is rejected. Hollow markers
+identify hidden restraints. Click the pin count to release one from the
+list. **Show mesh** reveals all constrained nodes, including temporary hand
+supports. Releasing the hand preserves explicit restraints. Release any
+restraint on an edge before trying to lift that edge.
 
 ### Inspect the stack
 
@@ -86,7 +93,7 @@ moves substantially, clear the selection and pick again.
 
 ## Add a straight score
 
-For a deliberate crease, select a valley or mountain and choose a guide.
+For a deliberate crease, open **Guide**, select a valley or mountain and choose a guide.
 The sign refers to the original front face even when viewing the blue
 back. Valleys are positive and blue. Mountains are negative and red.
 
@@ -197,7 +204,10 @@ retreat if the membrane distorts during the approach. Near closure
 a 1.6 mm platen holds the stack for the brush. A grip leaves the
 material rest angles unchanged.
 
-A free pull attaches a 6 N/m spring to the closest material node.
+A free pull attaches a 6 N/m spring to a material node. With local
+refinement enabled, the hit remains on its chosen material triangle.
+A nearby pinned vertex cannot attract a pick from a free face. A hit
+on a clamp, a point pin or a fully constrained triangle is rejected.
 The recorded path contains absolute target displacements from the initial
 grab position, each at most 400 mm. Each change is divided into nominal
 8 mm increments, capped at 24. Each increment allows up to six damped
@@ -214,12 +224,12 @@ grip alone leaves rest angles unchanged. On release, the moving edge
 relaxes first, then the temporary supporting strip is removed.
 
 A pressure stroke sweeps a 21 mm radius in the original material chart.
-A local platen loads nodes inside that footprint. On the narrow rim
-of a point grip, the brush preloads the table and platen penalty springs
+A local platen loads nodes inside that footprint. On a point grip or
+a closed edge grip with directional pressure, the brush preloads the table and platen penalty springs
 by 0.4 N per free node at full compression. Their combined target travel
 past first contact is 0.05 mm. A hinge can retain
 memory only when its midpoint lies in the footprint, at least one free
-node of its incident triangles (or within 21 mm of a point-grip midpoint)
+node of its incident triangles (or within 21 mm of a preloaded midpoint)
 experienced compression and its measured
 bend reaches 18° in magnitude. For a qualifying signed dihedral ``\theta``, the update is
 
@@ -232,6 +242,13 @@ later stroke. A deliberate score accepts pressure updates only in its
 chosen direction. A pull or stroke can contain up to 600 samples. Pressure
 marks are finite mesh edges. Their locations and directions depend on
 the available hinges.
+
+The studio estimates the local stroke direction over a brush radius
+on either side of a nearby sample. A hinge more than 22.5° from this
+axis cannot acquire memory from that pass, even when it shares a loaded
+node with the intended ridge. A dab shorter than 6 mm has no preferred
+direction. Old files without the directional flag retain the original
+isotropic brush.
 
 ### Contact and relaxation
 
@@ -251,7 +268,12 @@ test and conservative advancement along separating planes limit the step
 before energy backtracking. A dihedral check guards against foldovers
 at shared edges. The contact contribution to the positive semidefinite
 search metric uses the current distance gradient. A damped dense
-Cholesky solve computes a direction on the free coordinates.
+Cholesky solve computes a direction on the free coordinates. The solver
+packs only the free rows and columns and evaluates energy alone during
+backtracking. A cached set of candidate pairs remains valid while each
+vertex and trial endpoint stay inside its buffered box. Rebuilding the
+set includes the full swept segment. This retains the step limits and
+the order of the contact forces.
 
 **Flatten** applies the whole-sheet `press` operation. It lowers the platen towards 3 mm in 24 increments and updates
 existing scores and opened imprints. A local `sweep` can create memory on previously unscored
@@ -284,7 +306,14 @@ excessive strain rejects the action and preserves the previous state.
 On opening, hinges longer than 15 mm with a measured bend above 25°
 are candidates for subdivision. Each pass splits up to 16, ranked by
 length times absolute angle, subject to element quality and the node
-budget. Use **Show mesh** to inspect the local change.
+budget.
+
+A free pull adds up to eight midpoints at pickup. Long nearby edges
+above 30 mm have priority according to proximity and bend angle.
+Transitions out of a fixed region use a 15 mm cutoff for the picked
+triangle. Pressing without a held grip can split up to eight edges
+longer than 30 mm and bent over 20° under the tool. A held grip retains
+its topology until release. Use **Show mesh** to inspect the local change.
 
 **Unfold** releases the bending moments and increases the tension
 towards the flat material coordinates. If contacts prevent registration

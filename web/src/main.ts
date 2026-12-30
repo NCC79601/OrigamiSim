@@ -1,6 +1,7 @@
 import './style.css';
 import {
   Activity,
+  ChevronDown,
   CircleHelp,
   createIcons,
   Download,
@@ -12,25 +13,35 @@ import {
   FoldVertical,
   Grid2x2,
   Hand,
+  History,
   Layers,
   Lock,
   Move,
+  PencilLine,
   Pin,
+  PinOff,
   Redo2,
   Scan,
   Square,
   Undo2,
   UnfoldHorizontal,
+  X,
 } from 'lucide';
 import { describeTool, element, supports, timeline } from './bench';
 import { Bending } from './bending';
 import { StudioClient } from './client';
 import { Diagnostics } from './diagnostics';
+import { inspectors } from './inspectors';
 import type { Command, FoldDocument, FrameState, Mesh, Stock } from './protocol';
 import { PaperScene, type Tool } from './scene';
 
 createIcons({
   icons: {
+    ChevronDown,
+    History,
+    PencilLine,
+    PinOff,
+    X,
     Activity,
     CircleHelp,
     Download,
@@ -55,7 +66,8 @@ createIcons({
 });
 const button = (id: string) => element<HTMLButtonElement>(id);
 const input = (id: string) => element<HTMLInputElement>(id);
-const diagnostics = new Diagnostics(element('diagnostics'));
+const diagnostics = new Diagnostics(element('readout'));
+const closeInspector = inspectors();
 let tool: Tool = 'grab',
   doc: FoldDocument | undefined,
   current: FrameState | undefined,
@@ -88,16 +100,22 @@ function show(state: FrameState, mesh: Mesh, start: number) {
   current = state;
   geometry = mesh;
   doc = state.document;
-  const last = doc.ops[doc.cursor - 1]?.op;
+  const operation = doc.ops[doc.cursor - 1];
+  const relaxing = operation?.op === 'settle' || (operation?.op === 'sweep' && operation.release);
+  button('release').dataset.relaxed = String(!!relaxing);
+  if (!b.anchors.length && !element('fixedMenu').hidden) closeInspector();
+  const last = operation?.op;
   if (last === 'bench' || last === 'flip' || last === 'unfold' || !doc.cursor) scene.layers.clear();
   if (b.held) choose('brush');
-  else if (last === 'anchor' && b.imprints.length && b.anchors.some((a) => a.panel)) choose('pull');
+  else if ((last === 'anchor' || last === 'unpin') && (tool === 'pin' || tool === 'clamp'))
+    choose(tool === 'clamp' && b.panels.length === 1 ? 'pin' : tool);
   else if (
     wasHeld ||
     last === 'bench' ||
     last === 'sweep' ||
     last === 'settle' ||
     last === 'anchor' ||
+    last === 'unpin' ||
     last === 'mark' ||
     last === 'unfold' ||
     last === 'flip' ||
@@ -105,10 +123,11 @@ function show(state: FrameState, mesh: Mesh, start: number) {
   )
     choose('grab');
   else describeTool(tool, b, scene.layers.selection);
-  const operation = doc.ops[doc.cursor - 1];
-  const relaxing = operation?.op === 'settle' || (operation?.op === 'sweep' && operation.release);
-  button('release').hidden = !b.held && (b.spread || !!relaxing);
-  element('handling').hidden = !!b.held;
+  button('resume').hidden = !state.canResume;
+  element('stockName').textContent = b.paper === 'square' ? 'Square' : 'A4';
+  if (!b.held && b.anchors.length && b.fixed.length === mesh.positions.length / 3) {
+    element('hint').textContent = 'The entire sheet is fixed. Release all pins to continue.';
+  }
   button('unfold').hidden = b.spread;
   button('flip').hidden = !b.spread;
   button('press').hidden = b.spread;
@@ -120,7 +139,7 @@ function show(state: FrameState, mesh: Mesh, start: number) {
         ? 'Turn the sheet over · F'
         : 'Spread the sheet and keep its creases · U';
   }
-  const label = button('release').lastChild;
+  const label = button('release').querySelector('span');
   if (label) label.textContent = b.held ? 'Let go' : 'Relax paper';
   element('size').textContent = b.paper === 'square' ? '200 × 200 mm' : '210 × 297 mm';
   for (const p of ['square', 'a4']) button(p).setAttribute('aria-pressed', String(b.paper === p));
@@ -129,7 +148,8 @@ function show(state: FrameState, mesh: Mesh, start: number) {
     (at) => scene.highlight(at),
     (i) => {
       const item = b.anchors[i];
-      if (item) client.send({ type: 'commit', op: { ...item, op: 'anchor' } });
+      if (item)
+        client.send({ type: 'commit', op: { at: item.at, panel: item.panel, op: 'anchor' } });
     },
   );
   timeline(doc, seek);
@@ -145,7 +165,8 @@ const client = new StudioClient({
   ready(on) {
     const el = element('connection');
     el.textContent = on ? 'Julia connected' : 'Reconnecting…';
-    el.classList.toggle('online', on);
+    button('metrics').classList.toggle('online', on);
+    if (!on) hint('Reconnecting to Julia…');
     if (!on) scene.cancelGesture();
   },
   frame: show,
@@ -184,12 +205,18 @@ button('unlock').onclick = () => {
   scene.layers.clear();
   choose('grab');
 };
-for (const op of ['unfold', 'flip', 'press'] as const) {
+button('done').onclick = () => choose('grab');
+button('clearPins').onclick = () => {
+  scene.cancelGesture();
+  closeInspector();
+  send({ type: 'commit', op: { op: 'unpin' } });
+};
+for (const op of ['unfold', 'flip', 'press', 'resume'] as const) {
   button(op).onclick = () => {
     if (current?.bench.held || button(op).hidden) return;
     scene.cancelGesture();
     hint('');
-    send({ type: 'commit', op: { op } });
+    send({ type: 'commit', op: op === 'press' ? { op, refine: true } : { op } });
   };
 }
 button('release').onclick = () => {
@@ -210,6 +237,7 @@ for (const type of ['undo', 'redo'] as const)
     send({ type });
   };
 function blank(paper: Stock) {
+  closeInspector();
   scene.cancelGesture();
   scene.layers.clear();
   send({ type: 'commit', op: { op: 'bench', paper } });
@@ -217,6 +245,7 @@ function blank(paper: Stock) {
 button('new').onclick = () => blank(current?.bench.paper ?? 'square');
 for (const p of ['square', 'a4'] as const)
   button(p).onclick = () => {
+    closeInspector();
     if (p !== current?.bench.paper) blank(p);
   };
 button('reset').onclick = () => scene.resetCamera();
@@ -225,15 +254,6 @@ button('wire').onclick = () => {
   button('wire').setAttribute('aria-pressed', String(v));
   scene.setWireframe(v);
 };
-for (const [control, id] of [
-  ['metrics', 'diagnostics'],
-  ['help', 'instructions'],
-] as const)
-  button(control).onclick = () => {
-    const panel = element(id);
-    panel.hidden = !panel.hidden;
-    button(control).setAttribute('aria-expanded', String(!panel.hidden));
-  };
 button('save').onclick = () =>
   client.afterEdits(() => {
     if (!doc) return;
@@ -263,8 +283,7 @@ input('file').onchange = async () => {
 };
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
-    element('instructions').hidden = true;
-    element('diagnostics').hidden = true;
+    if (closeInspector()) return;
     hint('');
     if (!scene.cancelGesture() && !current?.bench.held) {
       scene.layers.clear();
@@ -283,6 +302,7 @@ window.addEventListener('keydown', (e) => {
   const id = (
     {
       g: 'grab',
+      c: 'guide',
       d: 'pull',
       u: 'unfold',
       f: 'flip',
