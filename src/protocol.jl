@@ -1,0 +1,56 @@
+const PROTOCOL_VERSION = "1.0.0"
+const MAGIC = UInt32(0x314d534f)
+const MAX_MESSAGE_BYTES = 2^21
+
+function mesh_bytes(mesh::SheetMesh, id::UInt32)
+    buf = IOBuffer()
+    for n in (MAGIC, id, length(mesh.positions), length(mesh.triangles))
+        write(buf, htol(UInt32(n)))
+    end
+    for points in (mesh.positions, mesh.rest_uv), p in points, v in p
+        write(buf, htol(reinterpret(UInt32, Float32(v))))
+    end
+    for tri in mesh.triangles, i in tri
+
+        write(buf, htol(UInt32(i-1)))
+    end
+    return take!(buf)
+end
+
+function decode_mesh(bytes::Vector{UInt8})
+    length(bytes) >= 16 || throw(ArgumentError("Truncated mesh header"))
+    io = IOBuffer(bytes)
+    word() = ltoh(read(io, UInt32))
+    word() == MAGIC || throw(ArgumentError("Bad mesh magic"))
+    id = word()
+    v, t = Int(word()), Int(word())
+    v >= 3 && t > 0 && length(bytes)==16+20v+12t ||
+        throw(ArgumentError("Invalid mesh size"))
+    positions = [reinterpret(Float32, word()) for _ in 1:(3v)]
+    uvs = [reinterpret(Float32, word()) for _ in 1:(2v)]
+    indices = [word() for _ in 1:(3t)]
+    all(isfinite, positions) && all(isfinite, uvs) && all(i->i<v, indices) ||
+        throw(ArgumentError("Invalid mesh payload"))
+    return (; id, positions, uvs, indices)
+end
+
+function snapshot(h::History, c::Pattern, preview::Bool, id::UInt32)
+    start = time_ns()
+    result = solve(c)
+    solveMs = (time_ns()-start)/1e6
+    crease = c === nothing ? nothing :
+             (; a = Tuple(c.a), b = Tuple(c.b), angle = c.angle, side = result.side)
+    state = (; type = "state", id, preview, crease, residual = result.residual, solveMs)
+    event = preview ? state : merge(state, (; document = document(h)))
+    return JSON.json(event), mesh_bytes(result.mesh, id)
+end
+
+function parse_command(raw::AbstractString)
+    ncodeunits(raw)<=MAX_MESSAGE_BYTES || throw(ArgumentError("Command exceeds 2 MiB"))
+    try
+        return JSON.parse(raw; dicttype = Dict{String, Any})
+    catch err
+        err isa InterruptException && rethrow()
+        throw(ArgumentError("Invalid JSON"))
+    end
+end

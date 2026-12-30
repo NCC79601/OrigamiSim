@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#fdfdfd">
+  <title>OrigamiSim · Fold studio</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Cpath fill='%232957e7' d='M1 5L35 1 19 34 14 18Z'/%3E%3Cpath fill='%2390baff' d='M1 5L35 1 14 18Z'/%3E%3C/svg%3E">
+</head>
+<body>
+  <header>
+    <div class="brand"><svg viewBox="0 0 36 36" width="34" height="34" aria-hidden="true"><path fill="#2358de" d="M1 6L35 2 19 34 14 18Z"/><path fill="#80aeff" d="M1 6L35 2 14 18Z"/><path fill="#16398a" d="M14 18L19 34 9 23Z"/></svg>OrigamiSim</div>
+    <div class="header-label">Fold studio</div>
+    <div class="actions">
+      <input id="file" type="file" hidden accept=".json,application/json">
+      <button type="button" id="open" title="Open an OrigamiSim JSON document"><i data-lucide="folder-open"></i>Open</button>
+      <button type="button" id="save" class="primary" disabled><i data-lucide="download"></i>Save</button>
+    </div>
+  </header>
+  <main>
+    <section id="stage" aria-label="Paper workspace">
+      <canvas aria-label="A4 fold in 3D"></canvas>
+      <nav class="toolbar" aria-label="Studio tools">
+        <button type="button" id="fold" aria-pressed="true" title="Fold (F)"><i data-lucide="hand"></i>Fold</button>
+        <button type="button" id="draw" aria-pressed="false" title="Draw a replacement crease (C)"><i data-lucide="pen-line"></i>Crease</button>
+        <span class="sep"></span>
+        <button type="button" id="undo" disabled title="Undo (⌘ Z)" aria-label="Undo"><i data-lucide="undo-2"></i></button>
+        <button type="button" id="redo" disabled title="Redo (⇧ ⌘ Z)" aria-label="Redo"><i data-lucide="redo-2"></i></button>
+      </nav>
+      <button type="button" id="camera" class="float" title="Reset view (R)" aria-label="Reset view"><i data-lucide="scan"></i></button>
+      <div id="toast" role="status" hidden></div>
+      <div id="hint"><i data-lucide="move-vertical"></i><span id="tip">Connecting to Julia…</span></div>
+      <button type="button" id="help" class="float" title="Keyboard and mouse controls" aria-label="Help"><i data-lucide="circle-help"></i></button>
+      <div id="instructions" class="popup" hidden>
+        <strong>Controls</strong>
+        <p>Drag the blue handle or moving panel up and down to fold. Drag anywhere else to orbit. Scroll to zoom.</p>
+        <p>In Crease mode, drag from one paper edge to another. A new line replaces the active one. Undo brings it back.</p>
+        <dl><dt>Fold / Crease</dt><dd>F / C</dd><dt>Reset view</dt><dd>R</dd><dt>Cancel gesture</dt><dd>Esc</dd><dt>Undo / Redo</dt><dd>⌘ Z / ⇧ ⌘ Z</dd></dl>
+      </div>
+    </section>
+    <aside>
+      <section class="sheet-info">
+        <div class="paper-icon"><i data-lucide="file"></i></div>
+        <div><h2>A4 paper</h2><span>210 × 297 mm</span></div>
+        <button type="button" id="clear" aria-label="Clear crease" title="Clear crease"><i data-lucide="eraser"></i></button>
+      </section>
+      <section class="adjust">
+        <div class="row"><h2>Fold angle</h2><span id="kind">Flat</span></div>
+        <div class="dial"><input type="number" aria-label="Angle in degrees" min="-175" max="175" step="0.1" id="number" value="0" disabled><span>°</span></div>
+        <input aria-label="Fold angle" id="angle" type="range" min="-175" max="175" step="1" value="0" disabled>
+        <div class="ticks"><span>−175°</span><span>0°</span><span>175°</span></div>
+        <div class="presets">
+          <button type="button" id="mountain" title="Mountain fold"><svg viewBox="0 0 24 20" aria-hidden="true"><path d="M2 15 12 5 22 15"/></svg>Mountain</button>
+          <button type="button" id="flat" title="Unfold and keep crease"><svg viewBox="0 0 24 20" aria-hidden="true"><path d="M2 10h20"/></svg>Unfold</button>
+          <button type="button" id="valley" title="Valley fold"><svg viewBox="0 0 24 20" aria-hidden="true"><path d="M2 5 12 15 22 5"/></svg>Valley</button>
+        </div>
+      </section>
+      <section class="timeline">
+        <div class="row"><h2>History</h2><span id="count"></span></div>
+        <div id="history"></div>
+      </section>
+      <div class="examples"><button type="button" id="example"><i data-lucide="origami"></i>Use A4 diagonal</button></div>
+    </aside>
+  </main>
+  <footer>
+    <span id="connection">Connecting</span><span class="sep"></span><span>Single fold</span>
+    <button type="button" id="details" aria-expanded="false"><i data-lucide="activity"></i>Diagnostics<i data-lucide="chevron-up"></i></button>
+  </footer>
+  <div id="stats" hidden></div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

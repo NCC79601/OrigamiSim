@@ -30,3 +30,32 @@ JuliaLocalPreferences.toml
 
 # Conda environment and metadata created in the project directory by the CondaPkg package
 .CondaPkg/
+
+# Custom
+.agent-dev-logs
+
+# Local agent instructions
+/AGENTS.md
+
+# macOS metadata and temporary files
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+.Spotlight-V100
+.TemporaryItems
+.Trashes
+.fseventsd
+
+# Web dependencies and generated reports
+node_modules/
+web/dist/
+web/docs/
+coverage/
+lcov.info
+playwright-report/
+test-results/
+*.tsbuildinfo
+*.log
+.env
+.env.*
