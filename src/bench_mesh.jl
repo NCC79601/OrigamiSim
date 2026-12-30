@@ -83,26 +83,28 @@ end
 
 function toggle_anchor(b, a)
     list=copy(b.anchors)
+    m=b.mesh
     # A marker can land exactly on a new score after refinement.
     old=findfirst(t->t.panel==a.panel && t.at==a.at, list)
     if isnothing(old)
-        bound=bind_anchor(b.mesh, b.scores, a)
-        mask=anchor_mask(b.mesh, bound)
-        old=findfirst(t->t.panel==a.panel && anchor_mask(b.mesh, t)==mask, list)
+        a.exact && (m=pin_mesh(b, a.at))
+        bound=bind_anchor(m, b.scores, a)
+        mask=anchor_mask(m, bound)
+        old=findfirst(t->t.panel==a.panel && anchor_mask(m, t)==mask, list)
         if isnothing(old)
             length(list)<32 || throw(ArgumentError("Remove an anchor first"))
             push!(list, bound)
         end
     end
     isnothing(old) || deleteat!(list, old)
-    return with_anchors(b, list)
+    return with_anchors(b, list, m===b.mesh ? deepcopy(m) : m)
 end
 
-function with_anchors(b, list)
-    m=deepcopy(b.mesh)
+function with_anchors(b, list, m = deepcopy(b.mesh))
     apply_anchors!(m, list)
     return measure_sheet(
-        b.scores, list, m, b.moved, ShellWork(m); back = b.back, spread = b.spread)
+        b.scores, list, m, b.moved, ShellWork(m, b); back = b.back,
+        spread = b.spread, bonds = b.bonds)
 end
 
 function add_score(b, s)

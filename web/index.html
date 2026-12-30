@@ -30,14 +30,22 @@
       <button type="button" id="brush" data-tool="brush" title="Press along a bend · B"><i data-lucide="fingerprint"></i>Press</button>
       <button type="button" id="pin" data-tool="pin" title="Add or remove fixed points · P"><i data-lucide="pin"></i>Pin</button>
       <button type="button" id="pick" data-tool="pick" title="Choose one layer · L"><i data-lucide="layers"></i>Layer</button>
+      <button type="button" id="angle" data-tool="angle" title="Select a crease and scroll · A"><i data-lucide="drafting-compass"></i>Angle</button>
       <button type="button" id="guide" data-tool="through" title="Construct a crease · C"><i data-lucide="pencil-line"></i>Guide</button>
     </nav>
     <div class="context float">
+      <div class="group" id="turn" hidden>
+        <span id="actual" aria-live="polite"></span>
+        <label title="Target angle in degrees"><input type="number" min="-175" max="175" step="1" id="degrees" aria-label="Target angle">°</label>
+        <button type="button" id="cycle" title="Pick another crease here">Next</button>
+        <button type="button" id="reverse" title="Reverse mountain and valley">Reverse</button>
+        <button type="button" id="zero" title="Set zero degrees">Flat</button>
+        <button type="button" id="endTurn" aria-label="Deselect crease"><i data-lucide="x"></i></button>
+      </div>
       <div class="group" id="lock" hidden>
-        <span id="layer"></span>
+        <span id="layer" aria-live="polite"></span>
         <button type="button" id="next" title="Cycle through the layers at this point">Next</button>
-        <button type="button" id="merge" title="Include an adjacent layer in the grip">Merge</button>
-        <button type="button" id="split" title="Keep only the original layer selected" hidden>Split</button>
+        <button type="button" id="merge" title="Choose a second face to merge">Merge</button>
         <button type="button" id="unlock" title="Release selection" aria-label="Unlock"><i data-lucide="x"></i></button>
       </div>
       <button type="button" id="lower" title="Push the selection toward the table, then release" hidden>Press down</button>
@@ -64,9 +72,15 @@
       <button type="button" id="reset" aria-label="Reset view" title="Reset view · R"><i data-lucide="scan"></i></button>
       <button type="button" id="wire" aria-label="Show mesh" title="Show mesh"><i data-lucide="grid-2x2"></i></button>
     </div>
-    <div class="restraints float" hidden id="restraints">
-      <button type="button" id="showPins" title="Manage pins" aria-label="Manage pins" aria-controls="fixedMenu"><i data-lucide="pin"></i><span id="pinCount"></span></button>
-      <button type="button" id="clearPins" title="Release all pins" aria-label="Release all pins"><i data-lucide="pin-off"></i><span>Release all</span></button>
+    <div class="constraints">
+      <div class="float" hidden id="bonds">
+        <button type="button" id="split" title="Split merged faces"><i data-lucide="layers"></i>Split</button>
+        <button type="button" id="showBonds" title="Choose a pair to split" aria-controls="bondMenu" hidden>Split</button>
+      </div>
+      <div class="restraints float" hidden id="restraints">
+        <button type="button" id="showPins" title="Manage pins" aria-label="Manage pins" aria-controls="fixedMenu"><i data-lucide="pin"></i><span id="pinCount"></span></button>
+        <button type="button" id="clearPins" title="Release all pins" aria-label="Release all pins"><i data-lucide="pin-off"></i><span>Release all</span></button>
+      </div>
     </div>
     <div id="hint"></div><div id="toast" role="status" hidden></div>
     <div class="utility float">
@@ -78,6 +92,11 @@
       <button type="button" id="square"><i data-lucide="square"></i>Square<span>200 × 200 mm</span></button>
       <button type="button" id="a4"><i data-lucide="file"></i>A4<span>210 × 297 mm</span></button>
     </div>
+    <section class="popup" id="bondMenu" hidden>
+      <h2>Split a pair</h2>
+      <p>Hover to locate both faces. Click to split.</p>
+      <div id="bondList"></div>
+    </section>
     <section class="popup" id="fixedMenu" hidden>
       <div class="row"><h2>Fixed points</h2><span id="fixed"></span></div>
       <div id="anchors"></div><p id="support"></p>
@@ -98,7 +117,8 @@
       <p>Match corners or edges. Brush along the bend. Check Keep holding to make several strokes, or use Continue pressing after letting go.</p>
       <p>Use Pull or hold Alt to lift a point. Scroll during the drag to change depth. Pin several points or clamp a panel.</p>
       <p>In Press, click a free flap to push it down or drag to crease. For a hidden flap, choose Layer, then Press down. Flatten presses the whole sheet. Open the pins menu to release raised supports.</p>
-      <p>Next selects a deeper layer. Merge adds a neighbour to your grip. Drag where they overlap, then Split to work on the original layer alone.</p>
+      <p>Press A, click a crease and scroll to change its target angle. Hold Shift for finer steps. Reverse switches mountain and valley.</p>
+      <p>Choose a Layer and click Merge. Click a second face or use Next to pick underneath, then click Merge pair. The faces stay together until you click Split.</p>
       <p>G Grab · D Pull · B Press · P Pin · L Layer · C Guide<br>U Unfold · F Turn over · R Reset · Esc Cancel</p>
     </section>
   </main>

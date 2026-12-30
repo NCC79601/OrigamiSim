@@ -4,7 +4,6 @@ import { LayerView } from './layer-view';
 import { alignEdges, nearestEdge, snapPoint, through } from './panel-guides';
 import type { Bench, Mesh, Op, UV } from './protocol';
 
-const maxGroup = 8;
 const gap = (a: UV, b: UV) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 type Sample = { panel: number; at: UV };
 type Stroke = Extract<Op, { op: 'mark' }>;
@@ -27,8 +26,9 @@ export class LayerEditor {
   private signature = '';
   private stack: Sample[] = [];
   private index = 0;
-  private first = 0;
-  private last = 0;
+  private firstFace: Sample | null = null;
+  private bonds: readonly { a: UV; b: UV }[] = [];
+  private highlighted = -1;
   private mode: LayerMode = null;
   private mountain = false;
   private cursor: Sample | null = null;
@@ -47,11 +47,13 @@ export class LayerEditor {
     this.view = new LayerView(world);
   }
   /** Change input interpretation without dropping a selection on a pull. */
-  configurePanels(b: Pick<Bench, 'panels'> | null) {
+  configurePanels(b: Pick<Bench, 'panels' | 'bonds'> | null) {
+    this.bonds = b?.bonds ?? [];
     const sig = JSON.stringify(b?.panels ?? []);
     if (sig !== this.signature) {
       this.signature = sig;
       this.panels = b?.panels ?? [];
+      this.firstFace = null;
       // Refinement can split or reorder material panels. Keep the pick
       // only when every material sample still has an unambiguous owner.
       for (const sample of this.stack) {
@@ -110,51 +112,44 @@ export class LayerEditor {
   get selection() {
     return { count: this.stack.length, index: this.index };
   }
-  /** Inclusive, zero-based range in the original near-to-far pickup order.
-   * The primary selection remains fixed as the range grows. */
-  get group() {
-    const size = this.stack.length ? this.last - this.first + 1 : 0;
-    return {
-      first: this.first,
-      last: size ? this.last : -1,
-      size,
-      canMerge: size > 0 && size < Math.min(maxGroup, this.stack.length),
-    };
-  }
-
-  /** Extend this temporary grip by one adjacent layer. Prefer the nearer
-   * neighbour of the primary pick, going deeper on a tie. Never wrap. */
-  merge(side?: 'above' | 'below'): boolean {
-    if (!this.group.canMerge) return false;
-    const above = this.first > 0,
-      below = this.last + 1 < this.stack.length;
-    const up = side
-      ? side === 'above'
-      : !below || (above && this.index - this.first < this.last - this.index);
-    if (up ? !above : !below) return false;
+  /** Freeze the first face, keeping Next available at this same spot. */
+  beginPair() {
+    const sample = this.stack[this.index];
+    if (!sample || this.firstFace) return false;
     this.reset();
-    if (up) this.first--;
-    else this.last++;
+    this.firstFace = sample;
     return true;
   }
 
-  /** Leave only the original primary layer selected. No material is edited. */
-  split() {
-    this.reset();
-    this.first = this.last = this.index;
+  /** True while the user is choosing a second face. */
+  get pairing() {
+    return this.firstFace !== null;
   }
 
-  private get members() {
-    const primary = this.stack[this.index];
-    return primary
-      ? [primary, ...this.stack.slice(this.first, this.last + 1).filter((s) => s !== primary)]
-      : [];
+  /** Return two distinct material samples in user order. Only Julia can
+   * determine whether their deformed faces can actually be bonded. */
+  get pair(): { a: UV; b: UV } | null {
+    const a = this.firstFace?.at,
+      b = this.stack[this.index]?.at;
+    return a && b && gap(a, b) > 5e-8 ? { a: [...a], b: [...b] } : null;
   }
 
-  /** UVs in metres at the explicit pickup, primary first. These stay
-   * attached to the same material through camera and pose changes. */
+  /** Current single-layer pressure point. Existing bonds act in the solver. */
   points(): UV[] {
-    return this.members.map(({ at }): UV => [...at]);
+    const hit = this.stack[this.index];
+    return hit ? [[...hit.at]] : [];
+  }
+
+  /** Locate a saved pin or bond between mesh nodes using its material UV. */
+  position(at: UV) {
+    if (!this.mesh) return undefined;
+    const i = this.panels.findIndex((poly) => contains(poly, at));
+    return i < 0 ? undefined : this.pick.path(i, at, at)[0];
+  }
+
+  /** Emphasize one active pair while inspecting the Split control. */
+  highlightBond(index = -1) {
+    this.highlighted = index;
   }
 
   private hits(ray: Ray) {
@@ -165,45 +160,6 @@ export class LayerEditor {
       if (!stack.some((sample) => gap(sample.at, at) <= 5e-8)) stack.push({ panel, at });
     }
     return stack;
-  }
-
-  /** Resolve a new pull in primary-first order. A grouped pull must
-   * intersect the entire contiguous stack, even when viewed from below.
-   * Missing or ambiguous members never degrade to a single-point pull. */
-  targets(ray: Ray, tol: number): UV[] | null {
-    if (this.group.size < 2) {
-      const at = this.target(ray, tol, false);
-      return at ? [at] : null;
-    }
-    const hits = this.hits(ray);
-    const resolved = new Map<Sample, number>();
-    for (const [depth, hit] of hits.entries()) {
-      const candidates = this.stack
-        .filter((s) => s.panel === hit.panel)
-        .sort((a, b) => gap(a.at, hit.at) - gap(b.at, hit.at));
-      const owner = candidates[0],
-        other = candidates[1];
-      if (!owner) continue;
-      const index = this.stack.indexOf(owner);
-      if (index < this.first || index > this.last) continue;
-      if (resolved.has(owner) || (other && gap(other.at, hit.at) - gap(owner.at, hit.at) <= 5e-8))
-        return null;
-      resolved.set(owner, depth);
-    }
-    let previous: number | undefined;
-    for (const sample of this.stack.slice(this.first, this.last + 1)) {
-      const current = resolved.get(sample);
-      if (current === undefined || (previous !== undefined && Math.abs(previous - current) !== 1))
-        return null;
-      previous = current;
-    }
-    const points: UV[] = [];
-    for (const member of this.members) {
-      const hit = hits[resolved.get(member) ?? -1];
-      if (!hit) return null;
-      points.push(hit.at);
-    }
-    return points;
   }
 
   /** Consume pointer input for layer selection or construction. */
@@ -222,12 +178,13 @@ export class LayerEditor {
   clear() {
     this.stack = [];
     this.index = 0;
-    this.split();
+    this.firstFace = null;
+    this.reset();
   }
   /** Cycle through the layers at the selected spot, nearest first. */
   next() {
     if (this.stack.length) this.index = (this.index + 1) % this.stack.length;
-    this.split();
+    this.reset();
   }
 
   private sample(ray: Ray, tol: number, press = false): Sample | null {
@@ -261,7 +218,7 @@ export class LayerEditor {
       if (!hits.length) return false;
       this.stack = hits;
       this.index = 0;
-      this.split();
+      this.reset();
       this.selected();
       return true;
     }
@@ -316,32 +273,61 @@ export class LayerEditor {
           : 'Choose two points across the panel.',
       );
   }
-  /** Paint the selection and exact candidate on the deformed paper. */
-  render(scale: number, tol: number) {
+  private showFace(sample: Sample, scale: number) {
+    const poly = this.panels[sample.panel];
+    if (!poly) return;
+    let separation = Infinity;
+    for (const other of this.stack) {
+      if (other !== sample && other.panel === sample.panel) {
+        const d = gap(other.at, sample.at);
+        if (d > 5e-8) separation = Math.min(separation, d);
+      }
+    }
+    const focus = Number.isFinite(separation) ? sample.at : undefined;
+    this.view.panel(this.pick, sample.panel, poly, focus, Math.min(24 / scale, 0.45 * separation));
+  }
+
+  /** Paint the active bonds, exact prospective pin and construction guides. */
+  render(scale: number, tol: number, pin?: UV | null) {
     const v = this.view;
     v.clear();
+    if (!this.mesh) return;
+    for (const [index, { a, b }] of this.bonds.entries()) {
+      const inspect = index === this.highlighted;
+      if (inspect) {
+        for (const at of [a, b]) {
+          const panel = this.panels.findIndex((poly) => contains(poly, at));
+          if (panel >= 0) this.showFace({ panel, at }, scale);
+        }
+      }
+      v.pair(this.position(a), this.position(b), (inspect ? 19 : 11) / scale);
+    }
+    if (pin) v.dot(this.position(pin), 12 / scale, true);
+    const selected = this.stack[this.index];
+    if (this.firstFace) {
+      this.showFace(this.firstFace, scale);
+      const second = this.pair ? selected : this.cursor;
+      const distinct = second && gap(second.at, this.firstFace.at) > 5e-8 ? second : null;
+      if (distinct) this.showFace(distinct, scale);
+      v.pair(
+        this.position(this.firstFace.at),
+        distinct ? this.position(distinct.at) : undefined,
+        19 / scale,
+      );
+      return;
+    }
+    if (!this.mode || (this.mode === 'pick' && !this.cursor)) {
+      if (selected) {
+        this.showFace(selected, scale);
+        v.dot(this.position(selected.at), 12 / scale);
+      }
+      return;
+    }
     const i = this.start?.panel ?? this.cursor?.panel ?? this.locked;
-    if (i === undefined || !this.mesh) return;
+    if (i === undefined) return;
     const p = this.panels[i];
     if (!p) return;
     const pick = this.pick;
-    if (!this.mode || (this.mode === 'pick' && !this.cursor)) {
-      for (const sample of this.members) {
-        const panel = this.panels[sample.panel];
-        if (!panel) continue;
-        // On an undivided sheet, don't wash the other side of the fold.
-        let separation = Infinity;
-        for (const s of this.stack) {
-          if (s !== sample && s.panel === sample.panel)
-            separation = Math.min(separation, gap(s.at, sample.at));
-        }
-        const focus = Number.isFinite(separation) ? sample.at : undefined;
-        v.panel(pick, sample.panel, panel, focus, Math.min(24 / scale, 0.45 * separation));
-      }
-      const primary = this.stack[this.index];
-      if (primary) v.dot(pick.path(i, primary.at, primary.at)[0], 12 / scale);
-      return;
-    }
     const focus = this.mode === 'pick' ? this.cursor?.at : this.focus;
     v.panel(pick, i, p, focus, 24 / scale);
     if (this.mode === 'pick') return;

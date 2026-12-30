@@ -95,11 +95,14 @@ function _add_contact!(g, H, ids, r, w, d, gap, k)
     return
 end
 
-@inline function _pair_energy!(g, H, x, ids, kind, gap, k, state)
+@inline function _pair_energy!(g, H, x, ids, kind, gap, k, state, bonds)
     i, j, h, l = ids
     @inbounds r, w = _closest_pair(kind, x[i], x[j], x[h], x[l])
     d = sqrt(_dot3(r, r))
     e, count, closest = state
+    if d<gap && bonds!==nothing
+        gap=_bond_gap(kind, ids, w, gap, bonds)
+    end
     if d < gap
         (g===nothing && H===nothing) || _add_contact!(g, H, ids, r, w, d, gap, k)
         e += 0.5*k*(gap-d)^2
@@ -114,12 +117,14 @@ the quadratic distance penalty. Return joules, active primitive pairs, and
 the nearest disjoint-feature distance in meters (Inf for no eligible pairs).
 At a tie, use the first minimizing witness in a fixed traversal.
 The optional solver cache restricts traversal to a conservative neighborhood.
-With that cache the distance is capped at the penalty gap.
+With that cache the distance is capped at the penalty gap. Optional bonds
+narrow the penalty only for witnesses within registered material overlap.
+The broad phase and conservative advancement retain their original bounds.
 """
 function contact!(
         gradient::Union{Nothing, Vector{Offset3}}, H::Union{Nothing, Matrix{Float64}},
         x::Vector{Offset3}, data::ContactData, gap::Float64, stiffness::Float64,
-        cache::Union{Nothing, ContactCache} = nothing)
+        cache::Union{Nothing, ContactCache} = nothing, bonds = nothing)
     state = (0.0, 0, cache===nothing ? Inf : gap)
     cache===nothing || _contact_candidates!(cache, x, nothing, data, gap)
     @inbounds for (row, (a, b, c)) in pairs(data.faces)
@@ -131,7 +136,7 @@ function contact!(
             maximum(max.(lo-p, p-hi)) >= max(gap, state[3]) && continue
             cache===nothing && (i==a || i==b || i==c) && continue
             state = _pair_energy!(
-                gradient, H, x, (i, a, b, c), Val(:vf), gap, stiffness, state)
+                gradient, H, x, (i, a, b, c), Val(:vf), gap, stiffness, state, bonds)
         end
     end
     @inbounds for i in eachindex(data.edges)
@@ -144,7 +149,7 @@ function contact!(
             maximum(lower) >= max(gap, state[3]) && continue
             cache===nothing && (a==c || a==d || b==c || b==d) && continue
             state = _pair_energy!(
-                gradient, H, x, (a, b, c, d), Val(:ee), gap, stiffness, state)
+                gradient, H, x, (a, b, c, d), Val(:ee), gap, stiffness, state, bonds)
         end
     end
     return state

@@ -3,6 +3,7 @@
 const BENCH_MATERIAL = MaterialParams(; youngs_modulus = 2.0e6,
     bending_thickness = 0.002, crease_stiffness_scale = 0.10)
 const CONTACT_GAP = 0.001
+const SEATED_GAP=0.00020
 const CONTACT_K = 12000.0
 const TABLE_K = 16000.0
 
@@ -16,14 +17,17 @@ struct ShellWork
     step::Vector{Offset3}
     trial::Vector{Offset3}
     gradient::Vector{Offset3}
+    bonds::BondWork
+    gap::Float64
 end
 
-function ShellWork(m::SheetMesh)
+ShellWork(m, b::BenchState; gap = b.gap, bonds = b.bonds) = ShellWork(m, bonds, gap)
+function ShellWork(m::SheetMesh, bonds::Vector{FaceBond} = FaceBond[], gap = CONTACT_GAP)
     n=length(m.positions)
     data=ContactData(m)
     return ShellWork(build_physics_data(m, BENCH_MATERIAL), data,
         ContactCache(m.positions, data), zeros(Int, 3n), zeros(3n, 3n),
-        zeros(3n), zeros(Offset3, n), zeros(Offset3, n), zeros(Offset3, n))
+        zeros(3n), zeros(Offset3, n), zeros(Offset3, n), zeros(Offset3, n), bond_work(m, bonds), gap)
 end
 
 @inline function add_block!(H, i, j, B)
@@ -119,8 +123,10 @@ function shell_terms!(g, H, x, w, grip, ceiling, springs = (), cache = nothing)
     g===nothing || residual!(g, x, p; grab = grip)
     E=energy(x, p; grab = grip)
     E+=springs!(g, H, x, springs)
+    isempty(w.bonds.samples) || (E+=bond_terms!(g, H, x, w.bonds))
     E+=table!(g, H, x, ceiling)
-    cost, count, gap=contact!(g, H, x, w.contact, CONTACT_GAP, CONTACT_K, cache)
+    cost, count, gap=contact!(g, H, x, w.contact, w.gap, CONTACT_K, cache,
+        isempty(w.bonds.samples) ? nothing : w.bonds)
     if g!==nothing
         @inbounds for i in eachindex(x)
             p.pinned[i] && (g[i]=zero(Offset3))

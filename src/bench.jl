@@ -46,8 +46,20 @@ function read_hand(raw, kind)
     end
     kind=="flip" && return Flip()
     kind=="unfold" && return Unfold(flag(raw, "quality"))
-    kind=="lower" && return Lower(layer_hits(raw, "points", 8))
-    kind=="press" && return Press(flag(raw, "refine"))
+    kind=="lower" && return Lower(layer_hits(raw, "points", 8), flag(raw, "adaptive"))
+    kind=="press" && return Press(flag(raw, "refine"), flag(raw, "adaptive"))
+    if kind in ("merge", "split", "angle")
+        a, b=material_point(field(raw, "a")), material_point(field(raw, "b"))
+        sum(abs2, a-b)>5e-8^2 ||
+            throw(ArgumentError("Choose two distinct material locations."))
+        if kind=="angle"
+            theta=number(field(raw, "angle"))
+            abs(theta)<=deg2rad(175.0)+1e-12 ||
+                throw(ArgumentError("Keep the fold within 175 degrees."))
+            return SetAngle(a, b, theta)
+        end
+        return FacePair(a, b, kind=="split")
+    end
     kind=="unpin" && return Unpin(flag(raw, "raised"))
     kind=="settle" && return Settle()
     if kind in ("score", "mark")
@@ -64,7 +76,9 @@ function read_hand(raw, kind)
     if kind=="anchor"
         panel=field(raw, "panel")
         panel isa Bool || throw(ArgumentError("Expected a panel flag"))
-        return Anchor(at, panel)
+        exact=flag(raw, "exact")
+        exact && panel && throw(ArgumentError("Only point pins accept exact placement."))
+        return Anchor(at, panel, PointUV[], exact)
     end
     path=field(raw, "path")
     path isa AbstractVector && 1<=length(path)<=MAX_SAMPLES ||
@@ -81,14 +95,24 @@ function record(e::PointGrip)
 end
 record(::Flip) = (; op = "flip")
 record(a::Unfold) = a.quality ? (; op = "unfold", quality = true) : (; op = "unfold")
-record(a::Lower) = (; op = "lower", points = map(Tuple, a.points))
+function record(a::Lower)
+    op=(; op = "lower", points = map(Tuple, a.points))
+    return a.adaptive ? merge(op, (; adaptive = true)) : op
+end
+record(a::SetAngle) = (; op = "angle", a = Tuple(a.a), b = Tuple(a.b), a.angle)
+record(a::FacePair) = (; op = a.split ? "split" : "merge", a = Tuple(a.a), b = Tuple(a.b))
 function record(s::Sweep)
     (; op = "sweep", path = map(Tuple, s.path), s.release, s.refine, s.directional)
 end
-record(p::Press) = (; op = "press", p.refine)
+function record(p::Press)
+    p.adaptive ? (; op = "press", p.refine, adaptive = true) : (; op = "press", p.refine)
+end
 record(a::Unpin) = a.raised ? (; op = "unpin", raised = true) : (; op = "unpin")
 record(::Settle) = (; op = "settle")
-record(a::Anchor) = (; op = "anchor", at = Tuple(a.at), a.panel)
+function record(a::Anchor)
+    op=(; op = "anchor", at = Tuple(a.at), a.panel)
+    return a.exact ? merge(op, (; exact = true)) : op
+end
 function record(p::Pull)
     grip=(; op = "pull", at = Tuple(p.at), path = map(Tuple, p.path), p.refine)
     return isempty(p.others) ? grip : merge(grip, (; others = map(Tuple, p.others)))
@@ -106,6 +130,8 @@ function bench_info(b::BenchState)
     return (; paper = string(stock(b.mesh)), scores = map(record, b.scores),
         imprints = imprints(b.mesh), held = isnothing(b.held) ? nothing : record(b.held),
         anchors = [anchor_info(b.mesh, a) for a in b.anchors], b.moved, b.back, b.spread, b.contacts,
+        creases = [crease_info(b.mesh, es) for es in crease_runs(b.mesh)],
+        bonds = [(; a = Tuple(t.a), b = Tuple(t.b)) for t in b.bonds],
         panels = bench_panels(b.scores, b.mesh), fixed = map(Tuple, b.mesh.rest_uv[b.mesh.pinned]),
         var"local" = any(s->s.bounded, b.scores))
 end
@@ -127,10 +153,29 @@ function advance(b::BenchState, a::Unfold, motion = nothing)
     unfold(free_sheet(b), motion, a.quality)
 end
 function advance(b::BenchState, a::Lower, motion = nothing)
-    lower_layers(free_sheet(b), a.points, motion)
+    lower_layers(free_sheet(b), a.points, motion; adaptive = a.adaptive)
+end
+function advance(b::BenchState, op::SetAngle, motion = nothing)
+    turn_crease(free_sheet(b), op, motion)
+end
+function advance(b::BenchState, op::FacePair, motion = nothing)
+    free_sheet(b)
+    if op.split
+        pair=findfirst(t->(t.a==op.a && t.b==op.b)||(t.b==op.a && t.a==op.b), b.bonds)
+        isnothing(pair) && throw(ArgumentError("Select a merged pair to split."))
+        bonds=deleteat!(copy(b.bonds), pair)
+        m=b.mesh
+    else
+        length(b.bonds)<16 ||
+            throw(ArgumentError("Split a merged pair before adding another."))
+        m, bonds=apply_bond(b, op.a, op.b, motion)
+    end
+    return measure_sheet(
+        b.scores, b.anchors, m, true, ShellWork(m, b; bonds); back = b.back, bonds)
 end
 advance(b::BenchState, ::Flip, motion = nothing) = flip_sheet(free_sheet(b), motion)
 function advance(b::BenchState, a::Press, motion = nothing)
+    a.adaptive && return lower_layers(free_sheet(b), PointUV[], motion; adaptive = true)
     compress(free_sheet(b), true, motion, a.refine)
 end
 function advance(b::BenchState, op::Unpin)

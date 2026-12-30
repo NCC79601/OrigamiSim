@@ -5,6 +5,7 @@ import {
   CircleHelp,
   createIcons,
   Download,
+  DraftingCompass,
   File,
   FilePlus,
   Fingerprint,
@@ -27,7 +28,7 @@ import {
   UnfoldHorizontal,
   X,
 } from 'lucide';
-import { describeTool, element, supports, timeline } from './bench';
+import { bonds, describeTool, element, supports, timeline } from './bench';
 import { Bending } from './bending';
 import { StudioClient } from './client';
 import { Diagnostics } from './diagnostics';
@@ -44,6 +45,7 @@ createIcons({
     PinOff,
     X,
     Activity,
+    DraftingCompass,
     CircleHelp,
     Download,
     File,
@@ -85,13 +87,14 @@ function hint(message: string) {
 }
 function choose(next: Tool) {
   if (current?.bench.held && next !== 'brush') return;
+  if (scene.layers.pairing && next !== 'pick') scene.layers.clear();
   tool = next;
   scene.configure(tool, input('mountain').checked);
   if (current) describeTool(tool, current.bench, scene.layers);
 }
 function show(state: FrameState, mesh: Mesh, start: number) {
   diagnostics.accept(state, start);
-  scene.show(mesh, state.bench, state.motion);
+  scene.show(mesh, state.bench, state.motion, state.preview);
   const b = state.bench;
   element('mesh').textContent =
     `${mesh.positions.length / 3} vertices · ${mesh.indices.length / 3} triangles`;
@@ -99,6 +102,7 @@ function show(state: FrameState, mesh: Mesh, start: number) {
   if (!state.document) return;
   const wasHeld = current?.bench.held;
   const previous = geometry;
+  const before = doc?.cursor;
   current = state;
   geometry = mesh;
   doc = state.document;
@@ -111,9 +115,19 @@ function show(state: FrameState, mesh: Mesh, start: number) {
   ) {
     hint('The flap is still raised. Pull it farther over the base and press again.');
   }
+  if (operation?.op === 'angle' && state.document.cursor !== before) {
+    const { a, b: target, angle } = operation;
+    const run = b.creases?.find((c) =>
+      [a, target].every((p) => [c.a, c.b].some((q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 5e-8)),
+    );
+    if (run && Math.abs(run.angle - angle) > Math.PI / 9) {
+      hint('The sheet stopped short of the target. Check the table, pins and nearby layers.');
+    }
+  }
   const relaxing = operation?.op === 'settle' || (operation?.op === 'sweep' && operation.release);
   button('release').dataset.relaxed = String(!!relaxing);
   if (!b.anchors.length && !element('fixedMenu').hidden) closeInspector();
+  if ((b.bonds?.length ?? 0) < 2 && !element('bondMenu').hidden) closeInspector();
   const last = operation?.op;
   if (last === 'bench' || last === 'flip' || last === 'unfold' || !doc.cursor) scene.layers.clear();
   if (b.held) choose('brush');
@@ -141,12 +155,14 @@ function show(state: FrameState, mesh: Mesh, start: number) {
   button('unfold').hidden = b.spread;
   button('flip').hidden = !b.spread;
   for (const action of ['unfold', 'flip']) {
-    button(action).disabled = !!b.anchors.length;
-    button(action).title = b.anchors.length
-      ? 'Release your pins first'
-      : action === 'flip'
-        ? 'Turn the sheet over · F'
-        : 'Spread the sheet and keep its creases · U';
+    button(action).disabled = !!b.anchors.length || !!b.bonds?.length;
+    button(action).title = b.bonds?.length
+      ? 'Split merged faces first'
+      : b.anchors.length
+        ? 'Release your pins first'
+        : action === 'flip'
+          ? 'Turn the sheet over · F'
+          : 'Spread the sheet and keep its creases · U';
   }
   const label = button('release').querySelector('span');
   if (label) label.textContent = b.held ? 'Let go' : 'Relax paper';
@@ -161,11 +177,27 @@ function show(state: FrameState, mesh: Mesh, start: number) {
         client.send({ type: 'commit', op: { at: item.at, panel: item.panel, op: 'anchor' } });
     },
   );
+  bonds(
+    b,
+    (i) => scene.highlightBond(i),
+    (i) => {
+      const pair = b.bonds?.[i];
+      if (!pair || b.held) return;
+      scene.cancelGesture();
+      scene.highlightBond();
+      closeInspector();
+      if (client.send({ type: 'commit', op: { op: 'split', a: pair.a, b: pair.b } })) {
+        scene.layers.clear();
+        choose('grab');
+      }
+    },
+  );
   timeline(doc, seek);
   button('save').disabled = false;
 }
 function seek(cursor: number) {
   if (!doc) return;
+  scene.angles.reset();
   scene.cancelGesture();
   scene.layers.clear();
   const delta = cursor - doc.cursor;
@@ -200,30 +232,36 @@ const scene = new PaperScene(document.querySelector('canvas') as HTMLCanvasEleme
   send,
   pull,
   hint,
-  selected: () => choose('grab'),
+  selected: () => choose(scene.layers.pairing ? 'pick' : 'grab'),
   rendered: (id) => diagnostics.rendered(id),
 });
 for (const item of document.querySelectorAll<HTMLButtonElement>('[data-tool]')) {
   item.onclick = () => {
+    scene.angles.flush();
     scene.cancelGesture();
     hint('');
     choose(item.dataset.tool as Tool);
   };
 }
 button('merge').onclick = () => {
-  scene.layers.merge();
-  choose(tool === 'pull' ? 'pull' : 'grab');
-};
-button('split').onclick = () => {
-  scene.layers.split();
-  choose(tool);
+  scene.cancelGesture();
+  hint('');
+  if (!scene.layers.pairing) {
+    if (scene.layers.beginPair()) choose('pick');
+    return;
+  }
+  const pair = scene.layers.pair;
+  if (pair && client.send({ type: 'commit', op: { op: 'merge', ...pair } })) {
+    scene.layers.clear();
+    choose('grab');
+  }
 };
 button('lower').onclick = () => {
   const points = scene.pressurePoints();
   if (!points.length) return;
   scene.cancelGesture();
   hint('');
-  send({ type: 'commit', op: { op: 'lower', points } });
+  send({ type: 'commit', op: { op: 'lower', points, adaptive: true } });
 };
 button('next').onclick = () => {
   scene.layers.next();
@@ -252,7 +290,12 @@ for (const op of ['unfold', 'flip', 'press', 'resume'] as const) {
     hint('');
     send({
       type: 'commit',
-      op: op === 'press' ? { op, refine: true } : op === 'unfold' ? { op, quality: true } : { op },
+      op:
+        op === 'press'
+          ? { op, refine: true, adaptive: true }
+          : op === 'unfold'
+            ? { op, quality: true }
+            : { op },
     });
   };
 }
@@ -269,6 +312,7 @@ input('keep').onchange = () => {
 input('mountain').onchange = () => choose(tool);
 for (const type of ['undo', 'redo'] as const)
   button(type).onclick = () => {
+    if (scene.angles.reset() && type === 'undo') return;
     scene.cancelGesture();
     hint('');
     scene.layers.clear();
@@ -276,6 +320,7 @@ for (const type of ['undo', 'redo'] as const)
   };
 function blank(paper: Stock) {
   closeInspector();
+  scene.angles.reset();
   scene.cancelGesture();
   scene.layers.clear();
   send({ type: 'commit', op: { op: 'bench', paper } });
@@ -292,7 +337,8 @@ button('wire').onclick = () => {
   button('wire').setAttribute('aria-pressed', String(v));
   scene.setWireframe(v);
 };
-button('save').onclick = () =>
+button('save').onclick = () => {
+  scene.angles.flush();
   client.afterEdits(() => {
     if (!doc) return;
     const a = document.createElement('a');
@@ -301,6 +347,7 @@ button('save').onclick = () =>
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   });
+};
 button('open').onclick = () => input('file').click();
 input('file').onchange = async () => {
   const file = input('file').files?.[0];
@@ -312,6 +359,7 @@ input('file').onchange = async () => {
   }
   try {
     const document = JSON.parse(await file.text()) as FoldDocument;
+    scene.angles.reset();
     scene.cancelGesture();
     scene.layers.clear();
     send({ type: 'load', document });
@@ -329,6 +377,7 @@ window.addEventListener('keydown', (e) => {
     }
     return;
   }
+  if (e.target instanceof HTMLInputElement && e.target.type === 'number') return;
   if (e.ctrlKey || e.metaKey) {
     if (e.key.toLowerCase() === 'z') {
       e.preventDefault();
@@ -340,6 +389,7 @@ window.addEventListener('keydown', (e) => {
   const id = (
     {
       g: 'grab',
+      a: 'angle',
       c: 'guide',
       d: 'pull',
       u: 'unfold',

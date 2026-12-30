@@ -1,8 +1,8 @@
 import * as THREE from 'three';
+import { AngleControl } from './angle-control';
 import type { Bending } from './bending';
 import { PaperCamera } from './camera';
 import { PaperDepth } from './depth';
-import { nearestVertex } from './geometry';
 import { PaperHandles } from './handles';
 import { LayerEditor } from './layer-editor';
 import { contains } from './layer-pick';
@@ -13,7 +13,8 @@ import type { Bench, Command, EdgeGrip, Mesh, PointGrip, UV } from './protocol';
 import { BrushPath, grip, Rim, reach, side } from './rim';
 
 /** Primary paper tools. Camera drags remain available in each mode. */
-export type Tool = 'grab' | 'pull' | 'pin' | 'clamp' | 'pick' | 'align' | 'through' | 'brush';
+export type Tool =
+  'grab' | 'pull' | 'pin' | 'clamp' | 'pick' | 'align' | 'through' | 'brush' | 'angle';
 /** Hooks for the studio transport and selection UI. */
 export interface SceneCallbacks {
   send: (command: Command) => void;
@@ -31,7 +32,6 @@ type Gesture = { id: number; x: number; y: number } & (
   | {
       type: 'bend';
       at: UV;
-      others: UV[];
       active: boolean;
       origin: THREE.Vector3;
       depth: number;
@@ -53,6 +53,8 @@ export class PaperScene {
   private readonly navigation: ViewNavigation;
 
   /** Material selection shared across paper tools. */
+  readonly angles: AngleControl;
+  private preview = false;
   readonly layers: LayerEditor;
   private mesh: Mesh | null = null;
   private bench: Bench | null = null;
@@ -87,6 +89,7 @@ export class PaperScene {
     private readonly canvas: HTMLCanvasElement,
     private readonly callbacks: SceneCallbacks,
   ) {
+    this.angles = new AngleControl(this.world, callbacks.send, () => this.invalidate());
     this.layers = new LayerEditor(
       this.world,
       (op) => callbacks.send({ type: 'commit', op }),
@@ -140,7 +143,8 @@ export class PaperScene {
   private motion = 0;
   private finishMotion: (() => void) | undefined;
   /** Show accepted solver iterates on release. New input always picks the final state. */
-  show(mesh: Mesh, b: Bench, motion?: number[][]) {
+  show(mesh: Mesh, b: Bench, motion?: number[][], preview = false) {
+    this.preview = preview;
     cancelAnimationFrame(this.motion);
     this.finishMotion = undefined;
     if (
@@ -180,9 +184,16 @@ export class PaperScene {
     this.rim = new Rim(mesh, this.size);
     this.layers.configurePanels(b);
     this.layers.update(mesh);
+    this.angles.update(mesh, b.creases ?? [], this.preview);
     this.sheet.update(
       mesh,
-      [...b.scores, ...b.imprints.map((s) => ({ ...s, pressed: true }))],
+      // A single arm can reverse without changing the original guide.
+      b.creases?.map(({ a, b, rest, pressed }) => ({
+        a,
+        b,
+        pressed,
+        kind: rest < 0 ? ('mountain' as const) : ('valley' as const),
+      })) ?? [...b.scores, ...b.imprints.map((s) => ({ ...s, pressed: true }))],
       this.rim.sharpEdges,
     );
     this.pendingId = mesh.id;
@@ -191,6 +202,7 @@ export class PaperScene {
   /** Choose paper input independently of view navigation. */
   configure(tool: Tool, mountain: boolean) {
     this.tool = tool;
+    this.angles.enable(tool === 'angle');
     this.hoveredPin = null;
     this.hoveredPanel = undefined;
     this.hover = null;
@@ -207,6 +219,11 @@ export class PaperScene {
   /** Locate an anchor from the sidebar even behind another layer. */
   highlight(at?: UV) {
     this.selected = at;
+    this.invalidate();
+  }
+  /** Highlight a saved pair independently of layer selection. */
+  highlightBond(index = -1) {
+    this.layers.highlightBond(index);
     this.invalidate();
   }
   /** Show or hide actual triangle edges. */
@@ -232,6 +249,7 @@ export class PaperScene {
     this.navigation.dispose();
     this.points.dispose();
     this.handles.dispose();
+    this.angles.dispose();
     this.layers.dispose();
     this.depth.dispose();
     this.sheet.dispose();
@@ -273,7 +291,7 @@ export class PaperScene {
       m = this.mesh,
       g = this.gesture;
     if (!m || !b) return;
-    this.layers.render(this.scale, this.tolerance);
+    this.layers.render(this.scale, this.tolerance, this.hoveredPin);
     const focus = b.anchors.find((a) => a.at === this.selected)?.region;
     this.sheet.setClamps(
       b.anchors.flatMap((a) => (a.region ? [a.region] : [])),
@@ -281,7 +299,7 @@ export class PaperScene {
     );
     // Hand supports are temporary solver nodes, never editable pins.
     const showNodes = this.wire || (!b.held && (this.tool === 'clamp' || !!focus));
-    const fixed = showNodes ? b.fixed : this.hoveredPin ? [this.hoveredPin] : [];
+    const fixed = showNodes ? b.fixed : [];
     this.handles.showFixed(m, fixed, this.selected);
     this.handles.supports(
       m,
@@ -335,8 +353,8 @@ export class PaperScene {
   private clamp([x, y]: UV): UV {
     return [THREE.MathUtils.clamp(x, 0, this.size[0]), THREE.MathUtils.clamp(y, 0, this.size[1])];
   }
-  private pick(ray: THREE.Ray, node: boolean) {
-    if (this.layers.locked !== undefined) return this.layers.target(ray, this.tolerance, node);
+  private pick(ray: THREE.Ray) {
+    if (this.layers.locked !== undefined) return this.layers.target(ray, this.tolerance, false);
     const uv = this.raycaster.intersectObject(this.sheet, false)[0]?.uv;
     return uv ? this.clamp([uv.x, uv.y]) : null;
   }
@@ -409,7 +427,10 @@ export class PaperScene {
     this.hoveredPin = null;
     this.hoveredPanel = undefined;
     this.callbacks.hint('');
-    if (!pan && this.layers.editing) {
+    if (!pan && this.tool === 'angle') {
+      if (this.angles.pick(ray, 12 / this.scale, this.bench.panels[this.layers.locked ?? -1]))
+        return;
+    } else if (!pan && this.layers.editing) {
       const picking = this.tool === 'pick';
       if (this.layers.down(ray, this.tolerance)) {
         this.invalidate();
@@ -422,7 +443,7 @@ export class PaperScene {
       const tap =
         this.bench.held || this.bench.spread
           ? null
-          : (this.pick(ray, false) ??
+          : (this.pick(ray) ??
             (this.layers.locked === undefined
               ? this.rim.hit(ray, 10 / this.scale, false, this.visible)
               : null));
@@ -440,33 +461,45 @@ export class PaperScene {
       const edge = corner || e.altKey ? null : this.gripAt(ray);
       const index = this.layers.locked === undefined ? this.handles.pinAt(ray) : -1;
       const anchor = this.bench.anchors[index];
-      const handle = this.layers.locked === undefined ? this.handles.gripAt(ray) : null;
+      const handle =
+        this.layers.locked === undefined && this.tool !== 'pin' && this.tool !== 'clamp'
+          ? this.handles.gripAt(ray)
+          : null;
       const rim = this.tool === 'pin' || this.tool === 'pull' || (this.tool === 'grab' && e.altKey);
       const at =
         handle ??
-        this.pick(ray, this.tool === 'pin') ??
+        this.pick(ray) ??
         (rim && this.layers.locked === undefined
           ? this.rim.hit(ray, this.tolerance, false, this.visible)
           : null);
       if (this.tool === 'pin' || this.tool === 'clamp') {
         if (anchor || at) {
-          if (!anchor && at && this.tool === 'pin') {
-            // Only a deliberate click on a lock may remove it. A second
-            // pick in the same coarse cell can otherwise undo the first.
-            const uv = this.mesh.uvs;
-            const i = 2 * nearestVertex(uv, at);
-            const snapped = this.clamp([uv[i] ?? at[0], uv[i + 1] ?? at[1]]);
-            if (
-              this.bench.fixed.some(([x, y]) => Math.hypot(x - snapped[0], y - snapped[1]) < 5e-8)
-            ) {
-              this.callbacks.hint('Already fixed. Choose another point or click the lock.');
+          if (anchor) {
+            // A lock halo may be visible over a nearby potential pin. Require
+            // a deliberate click in its centre before removing a constraint.
+            const point = this.layers.position(anchor.at);
+            if (point && ray.distanceToPoint(point) * this.camera.scaleAt(point) > 7) {
+              this.callbacks.hint('Click the centre of the lock to release it.');
               return;
             }
+          } else if (
+            at &&
+            this.tool === 'pin' &&
+            (this.bench.fixed.some(([x, y]) => Math.hypot(x - at[0], y - at[1]) < 5e-8) ||
+              this.bench.anchors.some((a) => a.region && contains(a.region, at)))
+          ) {
+            this.callbacks.hint('Already fixed. Choose another point or click the lock.');
+            return;
           }
           const pin = anchor ?? { at: this.clamp(at ?? [0, 0]), panel: this.tool === 'clamp' };
           this.callbacks.send({
             type: 'commit',
-            op: { at: pin.at, panel: pin.panel, op: 'anchor' },
+            op: {
+              at: pin.at,
+              panel: pin.panel,
+              op: 'anchor',
+              ...(!anchor && !pin.panel ? { exact: true } : {}),
+            },
           });
           return;
         }
@@ -475,18 +508,11 @@ export class PaperScene {
       } else if (edge) {
         this.gesture = { ...base, type: 'edge', op: edge, axis: this.edgeAxis(edge, this.mesh) };
       } else if (at) {
-        const hits = this.layers.group.size > 1 ? this.layers.targets(ray, this.tolerance) : [at];
-        const primary = hits?.[0];
-        if (!hits || !primary) {
-          this.callbacks.hint('Drag where all selected layers overlap, or split the group.');
-          return;
-        }
-        const origin = this.handles.point(this.mesh, primary);
+        const origin = this.handles.point(this.mesh, at);
         this.gesture = {
           ...base,
           type: 'bend',
-          at: this.clamp(primary),
-          others: hits.slice(1).map((p) => this.clamp(p)),
+          at: this.clamp(at),
           origin,
           depth: 0,
           active: false,
@@ -504,7 +530,7 @@ export class PaperScene {
     if (!g.active && Math.hypot(dx, dy) < 2 && Math.abs(g.depth) < 1e-6) return;
     if (!g.active) {
       g.active = true;
-      this.callbacks.pull.start(g.at, g.others);
+      this.callbacks.pull.start(g.at);
     }
     const d = this.camera.pullDelta(dx, dy, g.origin, g.depth, this.lift);
     g.target = g.origin.clone().add(new THREE.Vector3(...d));
@@ -547,7 +573,10 @@ export class PaperScene {
     } else {
       if (g.tap && Math.hypot(dx, dy) < 4) {
         if (final)
-          this.callbacks.send({ type: 'commit', op: { op: 'lower', points: [this.clamp(g.tap)] } });
+          this.callbacks.send({
+            type: 'commit',
+            op: { op: 'lower', points: [this.clamp(g.tap)], adaptive: true },
+          });
         return;
       }
       g.tap = null;
@@ -581,7 +610,7 @@ export class PaperScene {
     }
     this.hover = ray.clone();
     if (this.tool === 'pin' || this.tool === 'clamp') {
-      const at = this.pick(ray, this.tool === 'pin');
+      const at = this.pick(ray);
       this.hoveredPin = this.tool === 'pin' ? at : null;
       this.hoveredPanel =
         this.tool === 'clamp' && at
@@ -591,6 +620,8 @@ export class PaperScene {
     const free = e.altKey || e.shiftKey || this.navigation.panning;
     this.hoverCorner = free ? null : this.cornerAt(ray);
     this.hoverEdge = free || this.hoverCorner ? null : this.gripAt(ray);
+    if (this.tool === 'angle')
+      this.angles.hover(ray, 12 / this.scale, this.bench?.panels[this.layers.locked ?? -1]);
     if (this.layers.editing) this.layers.hover(ray, this.tolerance);
     this.canvas.style.cursor =
       this.navigation.panning || e.shiftKey
@@ -643,6 +674,8 @@ export class PaperScene {
       return;
     }
     if (this.gesture) return;
+    if (this.tool === 'angle' && !e.ctrlKey && !e.metaKey && this.angles.scroll(delta, e.shiftKey))
+      return;
     const rect = this.canvas.getBoundingClientRect();
     const ray = new THREE.Raycaster();
     ray.setFromCamera(

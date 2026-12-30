@@ -7,21 +7,23 @@ function hold_point(b, op)
     b.spread || throw(ArgumentError("Unfold the paper before aligning two points."))
     m=adapt_grip(b.mesh, op.at, op.target)
     apply_anchors!(m, b.anchors)
-    w=ShellWork(m)
+    w=ShellWork(m, b)
     point_grip!(m, w, op.at, op.target, op.progress)
-    return measure_sheet(b.scores, b.anchors, m, true, w, op; back = b.back)
+    return measure_sheet(
+        b.scores, b.anchors, m, true, w, op; back = b.back, bonds = b.bonds)
 end
 
 function hold_edge(b, op)
     m=edge_mesh(b, op)
-    w=ShellWork(m)
+    w=ShellWork(m, b)
     edge_grip!(m, w, op.at, op.target, op.progress; spread = b.spread && b.moved)
-    return measure_sheet(b.scores, b.anchors, m, true, w, op; back = b.back)
+    return measure_sheet(
+        b.scores, b.anchors, m, true, w, op; back = b.back, bonds = b.bonds)
 end
 
 function unload_edge(b, held, motion = nothing)
     m=deepcopy(b.mesh)
-    w=ShellWork(m)
+    w=ShellWork(m, b)
     isnothing(motion) || sample_motion!(motion, m.positions)
     release! = held isa PointGrip ? release_point! : release_edge!
     release!(m, w, held.at, held.target; motion)
@@ -89,7 +91,7 @@ function sweep(b, op)
     for at in op.path
         bench_node(m, at)
     end
-    w=ShellWork(m)
+    w=ShellWork(m, b)
     x=m.positions
     # Lower the platen only over swept material. Elsewhere retain at most
     # the closing hand's load, and never turn a light grab into a full fold.
@@ -144,5 +146,6 @@ function sweep(b, op)
     written || throw(ArgumentError("No bend under the brush. Press along the curved rim."))
     minimize!(x, w, GrabState(), 16; ceiling = top)
     _check_edge_strain(m, w)
-    return measure_sheet(b.scores, b.anchors, m, true, w, b.held; back = b.back)
+    return measure_sheet(
+        b.scores, b.anchors, m, true, w, b.held; back = b.back, bonds = b.bonds)
 end

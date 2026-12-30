@@ -6,6 +6,7 @@ function _spread_targets(m, back)
 end
 
 function unfold(b, motion, quality = false)
+    isempty(b.bonds) || throw(ArgumentError("Split merged faces before unfolding."))
     isempty(b.anchors) || throw(ArgumentError("Remove pins before unfolding."))
     b.spread && throw(ArgumentError("The sheet is already open."))
     m=adapt_bend(b.mesh)
@@ -40,6 +41,7 @@ function unfold(b, motion, quality = false)
 end
 
 function flip_sheet(b, motion)
+    isempty(b.bonds) || throw(ArgumentError("Split merged faces before turning the paper."))
     isempty(b.anchors) || throw(ArgumentError("Remove pins before turning the paper."))
     b.spread || throw(ArgumentError("Unfold the paper before turning it over."))
     m=deepcopy(b.mesh)

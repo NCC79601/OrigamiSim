@@ -220,10 +220,38 @@ canvas {
 .group {
   gap: 2px;
 }
+#turn {
+  gap: 4px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+#turn label {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 6px;
+  border: 1px solid #dce3ee;
+  border-radius: 7px;
+}
+#degrees {
+  width: 55px;
+  border: 0;
+  font: inherit;
+  text-align: right;
+  color: var(--blue);
+}
+#actual {
+  min-width: 106px;
+  padding-inline: 5px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+#merge:where([data-pairing="true"]),
 #lower {
   background: var(--blue);
   color: white;
 }
+#merge:where([data-pairing="true"]):hover:enabled,
 #lower:hover {
   background: #1744cc;
 }
@@ -245,7 +273,7 @@ canvas {
 }
 .view,
 .utility,
-.restraints {
+.constraints {
   right: var(--inset);
 }
 .view {
@@ -259,8 +287,18 @@ canvas {
   padding: 0;
   width: 35px;
 }
-.restraints {
+.constraints {
+  position: absolute;
   top: 68px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 7px;
+}
+.constraints > .float {
+  position: static;
+}
+.restraints {
   flex-direction: column;
   align-items: stretch;
 }
@@ -429,6 +467,7 @@ h2 {
 .future {
   opacity: 0.6;
 }
+#bondMenu,
 #fixedMenu {
   top: 68px;
   right: calc(var(--inset) + 110px);
@@ -436,6 +475,18 @@ h2 {
 }
 #anchors button {
   margin-top: 6px;
+}
+#bonds button {
+  color: #006961;
+  font-size: 12px;
+}
+#bondList button {
+  font-size: 12px;
+  padding: 0 6px;
+}
+#bonds button:hover,
+#bondList button:hover {
+  background: #d9f5ef;
 }
 #anchors [data-raised="true"] {
   font-weight: 700;
@@ -542,7 +593,7 @@ h2 {
     gap: 1px;
   }
   .toolbar button {
-    width: clamp(44px, 14.8vw, 55px);
+    width: clamp(36px, 12vw, 55px);
     height: 48px;
     font-size: 10.5px;
     gap: 3px;
@@ -580,12 +631,13 @@ h2 {
   .utility {
     bottom: 83px;
   }
-  .restraints {
+  .constraints {
+    align-items: flex-start;
     top: 63px;
     left: 9px;
     right: auto;
   }
-  #stage:has(#lock:not([hidden])) .restraints,
+  #stage:has(#lock:not([hidden])) .constraints,
   #stage:has(#lock:not([hidden])) .view {
     top: 100px;
   }
@@ -602,6 +654,7 @@ h2 {
     padding: 6px 10px;
   }
   #timeline,
+  #bondMenu,
   #fixedMenu {
     right: 9px;
   }

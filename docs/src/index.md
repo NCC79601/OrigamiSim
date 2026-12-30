@@ -54,12 +54,44 @@ Alt-drag lifts a single point without matching. Scroll during a pull to
 change depth. **U** spreads the sheet and **F** turns it over. Release
 pins and clamps before using either action.
 
+## Stand and squash a pocket
+
+Start with the four-layer base above, apex away from you. Keep the bottom
+triangle clamped. Use **Split** first if the pocket is merged shut.
+
+1. Pick the upper triangle in **Layer**. With **Guide → Through points**
+   and **Mountain** checked, drag from the apex to the midpoint of the
+   long rim. Press **Esc** to clear the selection.
+2. Clamp the upper right half with **Pin → Clamp panel**. Use **Pull** to
+   lift the left tip a little towards the middle. Press **A**, click
+   the new central crease and scroll towards −90° to stand the flap up.
+   Orbit to see the two sides.
+3. Choose one standing face with **Layer**. In **Guide → Align edges**,
+   clear **Mountain**. Pick the raised outside fold and the centre edge,
+   both starting at the apex. Repeat on the other face of the pocket.
+   **Next** reaches the hidden face. Clear each selection with **Esc**.
+4. With **Angle**, click the shared raised fold between the two new
+   creases. Roll it towards zero or click **Flat** to open the pocket.
+   Clear the selection, release the supports and click **Flatten**.
+   The two sides should spread into a kite. Pan if the tip reaches
+   the edge of the viewport.
+
+**Angle** acts on one straight run up to a corner or junction. The number
+field sets the target. The text beside it shows the measured angle.
+Hold **Shift** while scrolling for finer changes. **Reverse** switches
+the target sign. A burst of scrolling creates one history entry.
+**Next** cycles nearby creases. A layer selection restricts the choices.
+Clear the crease selection to zoom again. If the flap stops early, check
+whether another layer, a clamp or the table blocks its path.
+
 ### Point grips and supports
 
 Choose **Pull** or hold Alt while grabbing to lift a single node. Scroll during a point pull to change depth along the viewing ray.
 Letting go pauses the shape at the last iteration so you can move your
 hand elsewhere. On an unsupported sheet a point pull can move the entire
-sheet. Use **Pin** to fix the nearest node at its current position.
+sheet. Use **Pin** to fix the picked material location. A point inside a face
+or along an edge inserts a vertex there. A pick that would create a
+sliver can be rejected. Move it slightly or choose a nearby vertex.
 
 Stay in **Pin** and click several times to hold up to 32 points or panels.
 Click a lock to remove it. **Clamp panel** becomes available when a
@@ -96,19 +128,25 @@ identifies exposed material and hatching shows hidden parts. The lock
 uses material coordinates so you can orbit before pulling. If the sheet
 moves substantially, clear the selection and pick again.
 
-**Merge** extends the grip to one adjacent layer at a time, up to eight.
-The grip expands around the first chosen layer, going deeper on ties.
-Drag where all the layers overlap. Each material hit gets its own spring
-with the same displacement from its own starting position. Contact and
-slip remain active. A missing layer or fixed hit can prevent pickup.
-**Split** restores the original selection so you can lift that flap alone.
-The selection is local to the view. Save files record the UV points of
-the actual pull or press. Undo and redo clear the selection.
+Click **Merge** to keep the first face and then click the second.
+Use **Next** for a hidden neighbour. Confirm with **Merge pair**.
+The overlap stays clamped during pulls, pressure, tool changes and
+save/load. **Split** removes the chosen pair in place. To open the gap,
+pull one flap after splitting. Release all pairs before unfolding.
+
+Each pair covers the intersection of the two faces projected along their
+average normal. Material samples on the overlap are coupled by springs
+using barycentric weights on both meshes. Registration requires nearly
+parallel faces (within 35°), less than 35 mm initial separation at patch
+centres, more than 10 square millimetres of overlap and no intervening
+layer. The solver ramps the new springs to 500 N/m. A pair is rejected
+if any registered sample still has a gap of 1 mm or more. During later
+motion the springs allow small deflections. Up to 16 pairs can coexist.
 
 To push down from any camera angle, click a free flap with **Press**.
-Dragging still traces a crease. For a hidden flap or a group, select
-the layers first and choose **Press down**. This applies a descending
-platen only to those panels. On stock without a complete dividing crease,
+Dragging still traces a crease. For a hidden flap, select it first and
+choose **Press down**. A descending platen loads that panel. Contact and
+any active bonds transmit forces to other layers. On stock without a complete dividing crease,
 the footprint is the picked face plus nodes within 35 mm in material
 space. A vertical push has little leverage on an upright flap. Within
 20° of vertical a temporary grip first nudges the picked face toward
@@ -117,7 +155,7 @@ the horizontal component of the face normal to avoid sliding sideways. With no l
 supports the platen acts alone. Try tucking the sides farther in if
 the flap springs back. The tool unloads after pressing, so the stack can spring
 back. It can deepen an existing fold. Use a stroke to make a new one.
-**Flatten all** presses the entire stack.
+**Flatten** presses the entire stack.
 
 ## Add a straight score
 
@@ -284,12 +322,16 @@ The table at zero and the upper platen each penalize intrusion with a
 unilateral quadratic potential of stiffness 16,000 N/m per vertex.
 Candidate self-contact pairs are a vertex and a nonincident triangle,
 or two edges without a common endpoint. For closest distance ``d``,
-gap ``g=1\,\mathrm{mm}`` and stiffness ``k=12{,}000\,\mathrm{N/m}``, each
+initial gap ``g=1\,\mathrm{mm}`` and stiffness ``k=12{,}000\,\mathrm{N/m}``, each
 pair contributes
 
 ```math
 E_{\rm pair} = \tfrac12 k\max(0,g-d)^2 .
 ```
+
+Adaptive pressing changes the contact range to 0.20 mm for the stack
+until it is unfolded. Bonded overlaps use 0.18 mm. The swept collision
+check remains active at both ranges.
 
 Barycentric weights distribute the normal force. A swept bounding-box
 test and conservative advancement along separating planes limit the step
@@ -306,8 +348,10 @@ the order of the contact forces.
 **Flatten** applies the whole-sheet `press` operation. It lowers the platen towards 3 mm in 24 increments and updates
 existing scores and opened imprints. A local `sweep` can create memory on previously unscored
 hinges. For a sheet without a held edge, the unloaded iteration budget
-is 20 for `settle` and 40 after `press`, increasing to 128 when local
-scores are present.
+is 20 for `settle` and 128 after adaptive pressure, with another 20 if
+the mesh changes upon release. A load that causes excessive strain retries
+with a shorter descent before updating memory. Older `press` operations
+retain their original budgets.
 
 The gap is a soft tolerance. The model omits friction, gravity, solid
 thickness and continuous-time dynamics. Near-parallel contacts can have
@@ -362,9 +406,18 @@ budget.
 A free pull adds up to eight midpoints at pickup. Long nearby edges
 above 30 mm have priority according to proximity and bend angle.
 Transitions out of a fixed region use a 15 mm cutoff for the picked
-triangle. Pressing without a held grip can split up to eight edges
-longer than 30 mm and bent over 20° under the tool. A held grip retains
-its topology until release. Use **Show mesh** to inspect the local change.
+triangle. A held grip retains its topology until release.
+
+**Flatten** and **Press down** estimate curvature from the dihedral
+divided by the transverse span between adjacent face centroids. They rank
+edges by curvature weighted by the squared projection of the edge
+direction across the bend. Before loading and again halfway down, each
+pass can split up to six eligible edges longer than 18 mm near bends over
+15°. The restriction to original, unsplit face pairs keeps the refinement
+reversible. After unloading, a new midpoint within 0.025 mm of its linear
+position can be removed if its neighbourhood is clear of contact,
+restraints, bonds and crease memory. Other vertices survive. Use
+**Show mesh** to inspect the local change.
 
 **Unfold** releases the bending moments and increases the tension
 towards the flat material coordinates. If contacts prevent registration

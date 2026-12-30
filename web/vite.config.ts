@@ -16,6 +16,13 @@ export default defineConfig({
     outDir: process.env.ORIGAMI_WEB_DIST || 'dist',
     sourcemap: true,
     chunkSizeWarningLimit: 800,
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [{ name: 'three', test: /node_modules[\\/]three[\\/]/ }],
+        },
+      },
+    },
   },
   test: {
     include: ['tests/**/*.test.ts'],
