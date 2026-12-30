@@ -1,0 +1,20 @@
+name = "OrigamiSim"
+uuid = "2f362f94-339b-4bf5-8514-72a7ccc0c67c"
+version = "0.1.0"
+authors = ["OrigamiSim contributors"]
+
+[workspace]
+projects = ["test", "docs"]
+
+[deps]
+HTTP = "cd3eb016-35fb-5094-929b-558a96fad6f3"
+JSON = "682c06a0-de6a-54ab-a142-c8b1cf79cde6"
+PrecompileTools = "aea7be01-6a6a-4083-8856-8a6e6704d82a"
+StaticArrays = "90137ffa-7385-5640-81b9-e52037218182"
+
+[compat]
+HTTP = "2.17.1"
+JSON = "1.13.4"
+PrecompileTools = "1"
+StaticArrays = "1"
+julia = "1.13"

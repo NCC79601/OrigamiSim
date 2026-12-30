@@ -1,0 +1,65 @@
+/** Material point in metres from the front face's lower left corner. */
+export type UV = [number, number];
+/** Directed crease with a signed rest angle in radians and a moving side. */
+export interface Crease {
+  a: UV;
+  b: UV;
+  angle: number;
+  side: 1 | -1;
+}
+/** Display-only snapshot. The material document retains full precision. */
+export interface Mesh {
+  id: number;
+  positions: Float32Array;
+  uvs: Float32Array;
+  indices: Uint32Array;
+}
+/** One atomic user edit. */
+export type Op =
+  { op: 'crease'; a: UV; b: UV; angle: number } | { op: 'fold'; angle: number } | { op: 'clear' };
+/** The unapplied suffix is preserved when saving and loading. */
+export interface FoldDocument {
+  version: 1;
+  paper: 'a4';
+  ops: Op[];
+  cursor: number;
+}
+/** A request before its monotonically increasing transport id is assigned. */
+export type Command =
+  | { type: 'preview'; angle: number }
+  | { type: 'commit'; op: Op }
+  | { type: 'undo' | 'redo' | 'cancel' }
+  | { type: 'load'; document: FoldDocument };
+/** Metadata paired with one binary frame of the same request id. */
+export interface FrameState {
+  type: 'state';
+  id: number;
+  preview: boolean;
+  crease: Crease | null;
+  solveMs: number;
+  residual: number;
+  document?: FoldDocument;
+}
+/** Current application protocol. Handshake mismatches require a refresh. */
+export const VERSION = '1.0.0';
+/** Parse a full little-endian mesh, validating sizes before creating views. */
+export function decodeMesh(buffer: ArrayBuffer): Mesh {
+  if (buffer.byteLength < 16) throw new Error('Truncated header');
+  const header = new DataView(buffer);
+  if (header.getUint32(0, true) !== 0x314d534f) throw new Error('Invalid mesh header');
+  const id = header.getUint32(4, true),
+    v = header.getUint32(8, true),
+    t = header.getUint32(12, true);
+  if (v < 3 || t < 1 || buffer.byteLength !== 16 + 20 * v + 12 * t)
+    throw new Error('Invalid mesh length');
+  const positions = new Float32Array(buffer, 16, 3 * v);
+  const uvs = new Float32Array(buffer, 16 + 12 * v, 2 * v);
+  const indices = new Uint32Array(buffer, 16 + 20 * v, 3 * t);
+  if (
+    !positions.every(Number.isFinite) ||
+    !uvs.every(Number.isFinite) ||
+    indices.some((i) => i >= v)
+  )
+    throw new Error('Invalid mesh data');
+  return { id, positions, uvs, indices };
+}
