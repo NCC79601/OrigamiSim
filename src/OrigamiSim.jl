@@ -25,7 +25,9 @@ include("xpbd.jl")
 include("singlefold.jl")
 
 include("history.jl")
+include("flex.jl")
 include("protocol.jl")
+include("gestures.jl")
 include("server.jl")
 export start_server, serve
 
@@ -36,6 +38,17 @@ export start_server, serve
     h1, c, preview = transition(h, cmd)
     snapshot(h1, c, preview, UInt32(1))
     snapshot(h1, advance(c, Fold(1.0)), true, UInt32(2))
+    # Warm both topologies and the exact request shapes used by pointer events.
+    grab = parse_command("""{"type":"bend","at":[0.16,0.23],"delta":[0.01,0.01,0.02],"hold":false}""")
+    hold = parse_command("""{"type":"bend","delta":[0.01,0.01,0.03],"hold":true}""")
+    relax = parse_command("""{"type":"relax"}""")
+    for base in (h, h1)
+        _, draft, _ = respond(base, nothing, grab, UInt32(3))
+        next, grip, _ = respond(base, draft, hold, UInt32(4))
+        loaded = parse_command(JSON.json((; type = "load", document = document(next))))
+        respond(base, nothing, loaded, UInt32(5))
+        respond(next, grip, relax, UInt32(6))
+    end
 end
 
 end

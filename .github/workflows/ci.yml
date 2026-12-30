@@ -70,8 +70,14 @@ jobs:
         with:
           name: coverage
       - uses: codecov/codecov-action@v5
+        id: report
+        continue-on-error: true
+        env:
+          CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
         with:
-          use_oidc: true
+          use_oidc: ${{ env.CODECOV_TOKEN == '' }}
           files: lcov.info,web-lcov.info
           disable_search: true
-          fail_ci_if_error: false
+          fail_ci_if_error: true
+      - if: steps.report.outcome == 'failure'
+        run: echo "::warning::Codecov declined the upload. Download the coverage artifact for both LCOV reports and verify repository access."

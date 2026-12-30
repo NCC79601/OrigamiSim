@@ -8,14 +8,19 @@ import {
   Eraser,
   File,
   FolderOpen,
+  Grid2x2,
   Hand,
   MoveVertical,
   Origami,
   PenLine,
+  Pin,
+  PinOff,
   Redo2,
   Scan,
   Undo2,
+  Waves,
 } from 'lucide';
+import { Bending } from './bending';
 import { StudioClient } from './client';
 import { Diagnostics } from './diagnostics';
 import { degrees, diagonal, example, radians, renderHistory } from './history';
@@ -32,6 +37,10 @@ createIcons({
     File,
     FolderOpen,
     Hand,
+    Waves,
+    Pin,
+    PinOff,
+    Grid2x2,
     MoveVertical,
     Origami,
     PenLine,
@@ -68,6 +77,13 @@ let current: FrameState | null = null;
 let committed: Mesh | null = null;
 let blank: Mesh | null = null;
 let drawing = false;
+let bendMode = true;
+let keep = false;
+let wireframe = false;
+function heldPoint() {
+  const op = doc.ops[doc.cursor - 1];
+  return op?.op === 'bend' ? op.at : undefined;
+}
 let sliding = false;
 let editing = false;
 let online = false;
@@ -90,24 +106,40 @@ function showAngle(value: number) {
     button(id).setAttribute('aria-pressed', String(id === mode.toLowerCase()));
 }
 function updateTools() {
-  const available = online && !!current?.crease && !drawing;
+  const held = !!heldPoint();
+  const available = online && !!current?.crease && !drawing && !held;
+  button('bend').disabled = !online;
+  button('bend').setAttribute('aria-pressed', String(bendMode && !drawing));
+  button('hold').hidden = !bendMode || drawing || held;
+  button('hold').disabled = !online;
+  button('hold').setAttribute('aria-pressed', String(keep));
+  button('release').hidden = !held;
+  button('release').disabled = !online || bending.releasing;
   slider.disabled = numeric.disabled = !available;
   for (const id of ['valley', 'mountain', 'flat', 'clear']) button(id).disabled = !available;
   button('undo').disabled = !online || doc.cursor === 0;
   button('redo').disabled = !online || doc.cursor >= doc.ops.length;
-  button('draw').disabled = !online || !blank;
-  button('fold').disabled = !online;
+  button('draw').disabled = !online || !blank || held;
+  button('fold').disabled = !online || held;
   button('open').disabled = button('example').disabled = !online;
-  button('save').disabled = !current;
-  button('fold').setAttribute('aria-pressed', String(!drawing));
+  button('save').disabled = !current || (held && bending.releasing);
+  button('fold').setAttribute('aria-pressed', String(!drawing && !bendMode));
   button('draw').setAttribute('aria-pressed', String(drawing));
   get('tip').textContent = !online
     ? 'Reconnecting to Julia…'
     : drawing
       ? 'Drag between two paper edges'
-      : !current?.crease
-        ? 'Choose Crease to draw a fold'
-        : 'Drag the blue handle up or down to fold';
+      : held
+        ? bending.releasing
+          ? 'Releasing…'
+          : 'Bend held · drag to orbit'
+        : bendMode
+          ? keep
+            ? 'Drag to bend and hold'
+            : 'Drag the paper up or down to bend'
+          : !current?.crease
+            ? 'Choose Crease to draw a fold'
+            : 'Drag the blue handle up or down to fold';
 }
 function restore() {
   if (committed && current) {
@@ -116,7 +148,8 @@ function restore() {
   }
 }
 function drawMode(on: boolean) {
-  if (!blank || !online) return;
+  if (!blank || !online || (on && heldPoint())) return;
+  if (bending.releasing) cancel();
   drawing = on;
   scene.setDrawMode(on);
   if (on) {
@@ -126,7 +159,15 @@ function drawMode(on: boolean) {
   } else restore();
   updateTools();
 }
+function mode(bend: boolean) {
+  if (!online || heldPoint()) return;
+  drawMode(false);
+  bendMode = bend;
+  scene.setBendMode(bend);
+  updateTools();
+}
 function send(command: Command) {
+  bending.stop();
   if (!client.send(command)) {
     hint('Connection interrupted. Changes were not saved.');
     restore();
@@ -143,12 +184,23 @@ function commit(value: number) {
   send({ type: 'commit', op: { op: 'fold', angle: value } });
 }
 function cancel() {
+  bending.stop();
   sliding = false;
   restore();
   if (online) send({ type: 'cancel' });
+  updateTools();
 }
 const scene = new PaperScene(canvas, {
   preview,
+  bendStart(at) {
+    if (online) bending.start(at);
+  },
+  bendMove(delta) {
+    bending.move(delta);
+  },
+  bendEnd() {
+    bending.end(keep);
+  },
   commit,
   cancel,
   hint,
@@ -158,12 +210,14 @@ const scene = new PaperScene(canvas, {
     send({ type: 'commit', op: { op: 'crease', a, b, angle: 0 } });
   },
 });
+scene.setBendMode(true);
 const client = new StudioClient({
   ready(on) {
     online = on;
     get('connection').textContent = on ? 'Julia connected' : 'Reconnecting';
     get('connection').classList.toggle('online', on);
     if (!on) {
+      bending.stop();
       scene.cancelGesture();
       sliding = false;
       drawing = false;
@@ -179,7 +233,18 @@ const client = new StudioClient({
       return;
     }
     if (state.document) {
+      bending.settled();
       doc = state.document;
+      const at = heldPoint();
+      if (at) {
+        drawing = false;
+        bendMode = true;
+        scene.setDrawMode(false);
+        scene.setBendMode(true);
+      }
+      scene.setHeld(!!at, at);
+      get('meshInfo').textContent =
+        `${mesh.positions.length / 3} vertices · ${mesh.indices.length / 3} triangles`;
       current = state;
       committed = mesh;
       renderHistory(get('history'), doc);
@@ -193,9 +258,17 @@ const client = new StudioClient({
     }
   },
   error(message) {
+    bending.stop();
+    scene.cancelGesture();
+    updateTools();
     hint(message);
     restore();
   },
+});
+
+const bending = new Bending(client, () => {
+  bending.end(keep);
+  hint('Reached 600 steps. Start a new drag to continue.');
 });
 
 function navigate(type: 'undo' | 'redo') {
@@ -213,7 +286,22 @@ function navigate(type: 'undo' | 'redo') {
 button('undo').onclick = () => navigate('undo');
 button('redo').onclick = () => navigate('redo');
 button('camera').onclick = () => scene.resetCamera();
-button('fold').onclick = () => drawMode(false);
+button('fold').onclick = () => mode(false);
+button('bend').onclick = () => mode(true);
+button('wire').onclick = () => {
+  wireframe = !wireframe;
+  scene.setWireframe(wireframe);
+  button('wire').setAttribute('aria-pressed', String(wireframe));
+};
+button('hold').onclick = () => {
+  keep = !keep;
+  updateTools();
+};
+button('release').onclick = () => {
+  keep = false;
+  bending.release();
+  updateTools();
+};
 button('draw').onclick = () => drawMode(true);
 button('clear').onclick = () => send({ type: 'commit', op: { op: 'clear' } });
 button('example').onclick = () => {
@@ -306,13 +394,15 @@ window.addEventListener('keydown', (e) => {
   if (key === 'escape') {
     get('instructions').hidden = get('stats').hidden = true;
     button('details').setAttribute('aria-expanded', 'false');
-    if (sliding) cancel();
+    if (sliding || bending.releasing) cancel();
     if (drawing) drawMode(false);
   } else if ((e.ctrlKey || e.metaKey) && key === 'z') {
     e.preventDefault();
     navigate(e.shiftKey ? 'redo' : 'undo');
   } else if (!e.ctrlKey && !e.metaKey && !e.altKey) {
-    if (key === 'f' || key === 'c') drawMode(key === 'c');
+    if (key === 'f' || key === 'b') mode(key === 'b');
+    if (key === 'c') drawMode(true);
+    if (key === 'm') button('wire').click();
     if (key === 'r') scene.resetCamera();
   }
 });
@@ -324,6 +414,7 @@ new ResizeObserver(() => {
 }).observe(get('history'));
 if (import.meta.hot)
   import.meta.hot.dispose(() => {
+    bending.stop();
     client.dispose();
     scene.dispose();
   });

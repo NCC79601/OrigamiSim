@@ -14,9 +14,15 @@ export interface Mesh {
   uvs: Float32Array;
   indices: Uint32Array;
 }
+/** Absolute grip displacement from the unloaded position, in metres. */
+export type Delta = [number, number, number];
 /** One atomic user edit. */
 export type Op =
-  { op: 'crease'; a: UV; b: UV; angle: number } | { op: 'fold'; angle: number } | { op: 'clear' };
+  | { op: 'crease'; a: UV; b: UV; angle: number }
+  | { op: 'fold'; angle: number }
+  | { op: 'clear' }
+  | { op: 'bend'; at: UV; path: Delta[] }
+  | { op: 'release' };
 /** The unapplied suffix is preserved when saving and loading. */
 export interface FoldDocument {
   version: 1;
@@ -26,6 +32,8 @@ export interface FoldDocument {
 }
 /** A request before its monotonically increasing transport id is assigned. */
 export type Command =
+  | { type: 'bend'; at?: UV; delta: Delta; hold?: boolean }
+  | { type: 'relax' }
   | { type: 'preview'; angle: number }
   | { type: 'commit'; op: Op }
   | { type: 'undo' | 'redo' | 'cancel' }
@@ -41,7 +49,7 @@ export interface FrameState {
   document?: FoldDocument;
 }
 /** Current application protocol. Handshake mismatches require a refresh. */
-export const VERSION = '1.0.0';
+export const VERSION = '1.1.0';
 /** Parse a full little-endian mesh, validating sizes before creating views. */
 export function decodeMesh(buffer: ArrayBuffer): Mesh {
   if (buffer.byteLength < 16) throw new Error('Truncated header');

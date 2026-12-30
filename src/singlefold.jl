@@ -66,6 +66,12 @@ end
 
 single_fold() = _checked_fold(create_rect_mesh(paper_spec(:a4); nx = 1, ny = 1), 0)
 
+# The center bisects area along every direction. Resolve roundoff at an
+# exact bisection in favor of the directed left panel.
+function moving_side(a, b, w = 0.210, h = 0.297)
+    return _cross2(b-a, SVector(w/2, h/2)-a) > 8eps(w*h) ? -1 : 1
+end
+
 """
     single_fold(a, b, angle)
 
@@ -78,10 +84,8 @@ function single_fold(a::SVector{2, Float64}, b::SVector{2, Float64}, angle::Floa
     spec = paper_spec(:a4)
     w, h = spec.width, spec.height
     mesh = _chord_mesh(a, b, angle, w, h)
-    # The center bisects area along every direction. Move the panel opposite
-    # the center, resolving roundoff at exact bisections to the directed left.
     axis = b - a
-    side = _cross2(axis, SVector(w / 2, h / 2) - a) > 8eps(w * h) ? -1 : 1
+    side = moving_side(a, b, w, h)
     normal = side * SVector(-axis[2], axis[1]) / hypot(axis[1], axis[2])
     s, c = sincos(angle)
     for (i, p) in pairs(mesh.rest_uv)

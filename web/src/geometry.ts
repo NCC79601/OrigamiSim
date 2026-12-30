@@ -54,3 +54,58 @@ export function dragAngle(start: number, upward: number, height: number): number
   const max = (175 * Math.PI) / 180;
   return limit(start + (Math.PI * upward) / Math.max(100, height * 0.45), -max, max);
 }
+
+/** Convert a drag from its press position (CSS px, upward positive) into a capped
+ * world displacement (m). Only the horizontal component follows camera yaw.
+ * A short in-plane component keeps lifts visible from a near-overhead camera. */
+export function bendDelta(
+  right: number,
+  upward: number,
+  pixelsPerMeter: number,
+  yaw: number,
+  tilt: number,
+): [number, number, number] {
+  const c = Math.cos(yaw),
+    s = Math.sin(yaw);
+  const forward = 0.3 * Math.cos(tilt) * upward;
+  const lift = 1.25 * upward;
+  const scale = Math.min(
+    1 / pixelsPerMeter,
+    (0.06 - Number.EPSILON) / Math.hypot(right, forward, lift),
+  );
+  return [(right * c - forward * s) * scale, (right * s + forward * c) * scale, lift * scale];
+}
+
+/** Find the closest simulation vertex for a visual marker without changing the picked UV. */
+export function nearestVertex(uvs: Float32Array, at: UV): number {
+  let nearest = -1;
+  let best = Infinity;
+  for (let i = 0; i < uvs.length; i += 2) {
+    const d = ((uvs[i] ?? 0) - at[0]) ** 2 + ((uvs[i + 1] ?? 0) - at[1]) ** 2;
+    if (d < best) {
+      best = d;
+      nearest = i / 2;
+    }
+  }
+  return nearest;
+}
+
+/** Ordered simulation vertices on the material crease. The tolerance absorbs
+ * Float32 quantization of the wire coordinates on a sheet under 0.3 m. */
+export function creaseVertices(uvs: Float32Array, crease: Crease): number[] {
+  const { a, b } = crease;
+  const dx = b[0] - a[0],
+    dy = b[1] - a[1];
+  const length = Math.hypot(dx, dy);
+  const tolerance = 5e-8;
+  const hits: { index: number; distance: number }[] = [];
+  for (let i = 0; i < uvs.length; i += 2) {
+    const x = (uvs[i] ?? 0) - a[0],
+      y = (uvs[i + 1] ?? 0) - a[1];
+    if (Math.abs(x * dy - y * dx) > tolerance * length) continue;
+    const distance = (x * dx + y * dy) / length;
+    if (distance >= -tolerance && distance <= length + tolerance)
+      hits.push({ index: i / 2, distance });
+  }
+  return hits.sort((p, q) => p.distance - q.distance).map((p) => p.index);
+}
