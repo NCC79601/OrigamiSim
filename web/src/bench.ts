@@ -121,7 +121,7 @@ export function supports(b: Bench, highlight: (at?: UV) => void, remove: (i: num
     ? 'Let go before changing pins.'
     : raised
       ? 'Raised pins can hold the paper up. Release one above or all raised pins below.'
-      : 'Hollow pins are behind the paper. Click a row to release.';
+      : 'Click a lock on the paper or a row here to release it.';
   const list = element('anchors');
   list.replaceChildren();
   for (const [i, a] of b.anchors.entries()) {

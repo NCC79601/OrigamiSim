@@ -241,6 +241,13 @@ test('pin identity survives tool changes, pressure and temporary hand supports',
     exact: true,
   });
   await page.locator('#unlock').click();
+  await page.locator('#grab').click();
+  await page.mouse.click(...to(154, 94));
+  await step(10);
+  expect(current().info.anchors).toEqual([]);
+  await page.locator('#undo').click();
+  await expect.poll(() => current().state.document?.cursor).toBe(9);
+  expect(current().info.anchors).toEqual([lower]);
   await page.locator('#pick').click();
   await page.mouse.click(...to(154, 94));
   await drag(to(154, 94), to(141, 138));

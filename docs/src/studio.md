@@ -39,9 +39,9 @@ Click a hand to release it, or use **Let go** to release both. To flatten the
 paper under both hands, choose **Press down** or select **Press** and click
 the sheet. Holding alone leaves no permanent crease.
 
-Use **Pin** (`P`) for a fixed point that survives a press. Click a visible lock
-in Grab, Pull or Pin to release it. Hollow locks are behind the paper. Rotate
-the view or use the pins list to reach them.
+Use **Pin** (`P`) for a fixed point that survives a press. In Grab, Pull or Pin, click
+the centre of a solid or hollow lock to release it. An exposed lock takes
+priority when two overlap. Clear any face selection to reach all locks.
 
 ## Open a folded corner
 

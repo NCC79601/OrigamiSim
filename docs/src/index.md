@@ -136,8 +136,8 @@ Click a lock to remove it. **Clamp panel** becomes available when a
 continuous crease divides the sheet. The amber footprint survives a later
 split and covers any new nodes inside it. A point pin stays on its original
 node. An edit that would fix every node is rejected. Hollow markers
-identify hidden restraints. Click the pin count to release one from the
-list. Supports more than 5 mm above the table have a height marker. A
+identify hidden restraints. Click a solid or hollow lock to release it.
+When two overlap, the exposed lock takes priority. Supports more than 5 mm above the table have a height marker. A
 clamp uses the highest node in its original footprint. **Release raised
 pins** removes those supports in one reversible edit, keeping lower
 anchors and the current shape. **Show mesh** reveals all constrained nodes, including temporary hand

@@ -145,6 +145,10 @@ export class PaperHandles {
   pinAt(ray: THREE.Ray, radius = 13) {
     return this.marks.pinAt(ray, radius);
   }
+  /** Hit an editable marker, including a hollow one, without picking a hidden paper face. */
+  releaseAt(ray: THREE.Ray) {
+    return this.marks.pinAt(ray, 7, true);
+  }
   /** Dashes identify missing pressure. Reuse the same strokes across previews. */
   showRidge(mesh: Mesh, segments: NonNullable<Bench['ridge']>) {
     for (const [i, s] of segments.entries()) {

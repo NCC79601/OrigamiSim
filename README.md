@@ -66,7 +66,7 @@ pins and clamps before using either action.
 
 - Choose **Pin** and click anywhere inside a face or on an edge. The
   mesh splits at each pick, subject to triangle quality and node limits.
-  Click a visible lock in **Grab**, **Pull** or **Pin** to remove it. The pin count opens a list, including hidden pins.
+  Click a solid or hollow lock in **Grab**, **Pull** or **Pin** to remove it. The pin count opens a list, including hidden pins.
   **Release raised pins** frees supports above 5 mm while keeping the
   ones on the table. **Release all** clears the set in one undoable edit.
 - **Pin → Clamp panel** holds a region bounded by scores or continuous

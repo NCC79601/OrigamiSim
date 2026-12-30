@@ -136,23 +136,29 @@ export class SupportMarks {
     positions.needsUpdate = state.needsUpdate = true;
   }
 
-  /** Find the closest visible lock within the given CSS pixel radius, retaining sidebar order. */
-  pinAt(ray: THREE.Ray, radius = 13) {
+  /** Find a lock in CSS pixels. Hollow markers are a fallback for explicit release only. */
+  pinAt(ray: THREE.Ray, radius = 13, hollow = false) {
     if (!this.anchors.visible) return -1;
     const geometry = this.anchors.geometry;
     const p = new THREE.Vector3();
     let hit = -1,
-      best = radius;
+      covered = -1,
+      best = radius,
+      back = radius;
     for (let i = 0; i < geometry.drawRange.count; i++) {
-      if (geometry.getAttribute('state').getZ(i) === 0) continue;
       p.fromBufferAttribute(geometry.getAttribute('position'), i);
       const distance = ray.distanceToPoint(p) * this.camera.scaleAt(p);
-      if (distance < best) {
+      if (geometry.getAttribute('state').getZ(i) === 0) {
+        if (hollow && distance < back) {
+          covered = i;
+          back = distance;
+        }
+      } else if (distance < best) {
         hit = i;
         best = distance;
       }
     }
-    return hit;
+    return hit < 0 ? covered : hit;
   }
 
   /** Release both display-only marker batches. */

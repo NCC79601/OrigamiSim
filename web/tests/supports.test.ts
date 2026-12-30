@@ -73,6 +73,11 @@ for (const perspective of [false, true]) {
     expect(handles.pinAt(halo, 7)).toBe(-1);
     expect(handles.pinAt(ray(0.075 + 5 / camera.pixelsPerMeter, 0.1, 0.0005), 7)).toBe(1);
     expect(handles.pinAt(ray(...lower), 7)).toBe(-1);
+    expect(handles.releaseAt(ray(...lower))).toBe(0);
+    expect(handles.releaseAt(halo)).toBe(-1);
+    // The obscured mark is first in storage. The exposed lock still wins.
+    handles.supports(mesh, [lower, [0.175, 0.075]], null);
+    expect(handles.releaseAt(ray(...lower))).toBe(1);
     handles.clear();
     expect(anchors.visible || nodes.visible).toBe(false);
     expect(handles.pinAt(ray(0.075, 0.1, 0.0005))).toBe(-1);

@@ -552,7 +552,7 @@ export class PaperScene {
       !e.altKey &&
       this.layers.locked === undefined &&
       ['pin', 'clamp', 'grab', 'pull'].includes(this.tool)
-        ? this.bench.anchors[this.handles.pinAt(ray, 7)]
+        ? this.bench.anchors[this.handles.releaseAt(ray)]
         : undefined;
     if (!pan && grips.length && this.tool === 'brush' && this.pick(ray)) {
       this.callbacks.send({
@@ -913,7 +913,7 @@ export class PaperScene {
       !this.bench?.hand &&
       this.layers.locked === undefined &&
       ['pin', 'grab', 'pull', 'clamp'].includes(this.tool) &&
-      this.handles.pinAt(ray, 7) >= 0
+      this.handles.releaseAt(ray) >= 0
         ? 'pointer'
         : this.navigation.panning || e.shiftKey
           ? 'move'
