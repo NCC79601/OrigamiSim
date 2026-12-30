@@ -22,7 +22,8 @@
     <div id="stage">
       <canvas aria-label="Paper workspace"></canvas>
       <nav class="toolbar" aria-label="Paper tools">
-        <button type="button" id="grab" data-tool="grab" title="Grab an edge or lift one point · G"><i data-lucide="hand"></i>Grab</button>
+        <button type="button" id="grab" data-tool="grab" title="Match a corner or an edge · G"><i data-lucide="hand"></i>Grab</button>
+        <button type="button" id="pull" data-tool="pull" title="Lift a single point without snapping · D"><i data-lucide="move"></i>Pull</button>
         <button type="button" id="brush" data-tool="brush" title="Press along a bend · B"><i data-lucide="fingerprint"></i>Press</button>
         <button type="button" id="pin" data-tool="pin" title="Fix a point · P"><i data-lucide="pin"></i>Pin</button>
         <button type="button" id="pick" data-tool="pick" title="Pick a layer · L"><i data-lucide="layers"></i>Layer</button>
@@ -38,8 +39,9 @@
         <strong>Moving around</strong>
         <p>Drag the background to orbit. Shift-drag or right-drag to pan. Scroll to zoom. Click the cube to choose a view.</p>
         <strong>Folding by hand</strong>
-        <p>Drag an edge to its opposite, then press along the curved rim. To lift just one point on an edge, hold Alt as you grab it. Scroll while pulling to change depth.</p>
-        <p>G · Grab &nbsp; B · Press &nbsp; P · Pin &nbsp; L · Layer<br>R · Reset view &nbsp; Esc · Cancel</p>
+        <p>Drag a corner to a blue dot or match two edges. Brush the bend to set the crease. Unfold keeps the crease. Turn over to fold from the other face.</p>
+        <p>Use Pull or hold Alt to lift any point without snapping. Scroll while pulling to change depth. Pin the base to hold it steady. Flatten presses the stack.</p>
+        <p>G · Grab &nbsp; D · Pull &nbsp; B · Press &nbsp; P · Pin &nbsp; L · Layer<br>U · Unfold &nbsp; F · Turn over<br>R · Reset view &nbsp; Esc · Cancel</p>
       </div>
       <div id="toast" role="status" hidden></div>
     </div>
@@ -55,6 +57,11 @@
         <label id="keepRow" hidden><input type="checkbox" id="keep"> Keep holding after pressing</label>
         <label id="liftRow"><input type="checkbox" id="lift" checked> Lift as you pull</label>
         <button type="button" class="primary" id="release" hidden><i data-lucide="hand"></i>Let go</button>
+        <div class="options" id="handling">
+          <button type="button" id="unfold" title="Spread the sheet and keep its creases · U"><i data-lucide="unfold-horizontal"></i>Unfold</button>
+          <button type="button" id="flip" title="Turn the sheet over · F"><i data-lucide="flip-horizontal-2"></i>Turn over</button>
+          <button type="button" id="press" title="Press down and release the stack"><i data-lucide="fold-vertical"></i>Flatten</button>
+        </div>
       </section>
       <section>
         <div class="row"><h2><span class="gold"></span>Fixed points</h2><span id="fixed">0 nodes</span></div>

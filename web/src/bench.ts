@@ -11,8 +11,13 @@ export function element<T extends HTMLElement = HTMLElement>(id: string) {
 const messages: Record<Tool, [string, string, string]> = {
   grab: [
     'Grab paper',
-    'Drag the middle of an edge to the opposite side. Grab a corner or the interior to lift one point.',
-    'Drag an edge toward the dashed line',
+    'Drag a corner onto a blue dot, or bring one edge to its opposite. Then press the bend.',
+    'Drag a corner or an edge to align it',
+  ],
+  pull: [
+    'Pull a point',
+    'Lift a point and move it freely. Scroll while dragging to adjust height. Pin the paper to hold it steady.',
+    'Drag a point · Scroll to adjust depth',
   ],
   brush: [
     'Press a bend',
@@ -26,7 +31,7 @@ const messages: Record<Tool, [string, string, string]> = {
   ],
   clamp: [
     'Clamp a panel',
-    'Click inside a panel to hold all its nodes in place. On an undivided sheet this fixes the whole page.',
+    'Click inside a region bounded by complete creases to hold it in place.',
     'Click a panel to clamp it',
   ],
   pick: [
@@ -50,24 +55,46 @@ export function describeTool(tool: Tool, b: Bench, selection: { index: number; c
     selection.count > 0 && tool === 'grab'
       ? 'Drag the selected layer. Unlock it to grab a whole edge again.'
       : held
-        ? 'Sweep along the curved rim opposite the green edge. Release the mouse to let the paper spring back.'
-        : tip;
+        ? 'Sweep along the folded rim. Release the mouse to set the crease and let the rest spring back.'
+        : !b.spread && tool === 'grab'
+          ? 'Unfold to make a new crease. To shape this fold, pin a point and use Pull to move the paper.'
+          : tip;
+  if (tool === 'clamp' && b.panels.length === 1)
+    element('tip').textContent =
+      'This sheet has one panel. Clamping it fixes the whole sheet. Use Pin to hold a single point.';
+  if (tool === 'grab' && b.spread && b.imprints.length && !selection.count)
+    element('tip').textContent =
+      'Grab another corner or edge. To shape the existing folds, clamp a panel and pull the paper around it.';
+  if (tool === 'pull' && b.anchors.some((a) => a.panel))
+    element('tip').textContent =
+      'Pull free edges toward each other. Drag the upper layer down, then flatten the stack.';
+  if (tool === 'grab' && b.spread && b.imprints.length && b.panels.length === 1)
+    element('tip').textContent =
+      'This stroke ends inside the sheet. Use Pin to hold one point, or align and brush again to continue the crease.';
   element('hint').textContent =
-    selection.count && tool === 'grab' ? 'Pull the selected layer' : hint;
+    selection.count && tool === 'grab'
+      ? 'Pull the selected layer'
+      : tool === 'grab' && !b.spread
+        ? 'Unfold to align corners again · U'
+        : hint;
   element('lock').hidden = !selection.count;
   element('layer').textContent = `Layer ${selection.index + 1} / ${selection.count}`;
   element<HTMLButtonElement>('next').disabled = selection.count <= 1;
   element('status').textContent = held
-    ? held.progress === 1
-      ? 'Edges aligned'
-      : 'Edge held'
+    ? held.op === 'point'
+      ? 'Point held'
+      : held.progress === 1
+        ? 'Edges aligned'
+        : 'Edge held'
     : selection.count
       ? 'Layer locked'
       : b.anchors.length
         ? 'Pinned'
-        : 'Free';
+        : b.back
+          ? 'Back up'
+          : 'Free';
   element('keepRow').hidden = tool !== 'brush';
-  element('liftRow').hidden = tool !== 'grab';
+  element('liftRow').hidden = tool !== 'grab' && tool !== 'pull';
   for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-tool]')) {
     btn.setAttribute('aria-pressed', String(btn.dataset.tool === tool));
     btn.disabled = !!held && btn.dataset.tool !== 'brush';

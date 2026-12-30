@@ -12,7 +12,7 @@ using PrecompileTools: @compile_workload
 using StaticArrays: SMatrix, SVector
 
 export PaperPreset, SQUARE, A4, CUSTOM
-export CreaseKind, FLAT, MOUNTAIN, VALLEY, BOUNDARY
+export CreaseKind, FLAT, MOUNTAIN, VALLEY, BOUNDARY, PRESSED
 export PaperSpec, SheetMesh, paper_spec, create_rect_mesh, sheet_area
 export MaterialParams, SolverParams, GrabState, PhysicsData
 export build_physics_data, sync_pins!
@@ -32,9 +32,13 @@ include("contact.jl")
 include("quasistatic.jl")
 include("refine_score.jl")
 include("panel_guides.jl")
+include("imprint_panels.jl")
 include("bench_mesh.jl")
 include("bench_motion.jl")
 include("edge_grip.jl")
+include("adaptive.jl")
+include("point_grip.jl")
+include("spread.jl")
 include("pressure.jl")
 include("bench.jl")
 include("protocol.jl")

@@ -37,13 +37,18 @@ function _opposite_target(m, edges, i)
     throw(ArgumentError("The opposite edge does not span the selected boundary."))
 end
 
-function _check_edge_strain(m, work)
+function _edge_strain_ok(m, work)
     for (i, j) in work.contact.edges
         ref2 = sum(abs2, m.rest_uv[i]-m.rest_uv[j])
         len2 = sum(abs2, m.positions[i]-m.positions[j])
-        0.95^2*ref2 <= len2 <= 1.05^2*ref2 ||
-            throw(ArgumentError("Too much edge distortion. Release conflicting anchors first."))
+        0.95^2*ref2 <= len2 <= 1.05^2*ref2 || return false
     end
+    return true
+end
+function _check_edge_strain(m, work)
+    _edge_strain_ok(m, work) ||
+        throw(ArgumentError("Too much edge distortion. Release conflicting anchors first."))
+    return nothing
 end
 
 """
@@ -54,7 +59,7 @@ The targets describe the hand only. Interior nodes move under shell,
 table and self-contact forces. Leave the grip held without writing memory.
 """
 function edge_grip!(m::SheetMesh, work::ShellWork, at::PointUV, target::PointUV,
-        progress::Float64)::Nothing
+        progress::Float64; spread = false)::Nothing
     0 < progress <= 1 || throw(ArgumentError("Edge progress must be in (0, 1]."))
     edges = _grip_edges(m.rest_uv, at, target)
     source = edges.source
@@ -67,7 +72,9 @@ function edge_grip!(m::SheetMesh, work::ShellWork, at::PointUV, target::PointUV,
 
     # A strip under the supporting hand prevents rotation about an isolated
     # pinned line. Preserve any user restraints on the rest of the sheet.
-    width = min(0.04, edges.span/4)
+    # Spread paper needs continued support near old soft hinges until
+    # the hand has traversed them. Leave the central band free to bend.
+    width = spread ? 0.475edges.span : min(0.04, edges.span/4)
     for (i, p) in pairs(m.rest_uv)
         abs(p[edges.axis]-edges.dst) <= width+1e-12 && (m.pinned[i]=true)
     end
@@ -78,7 +85,7 @@ function edge_grip!(m::SheetMesh, work::ShellWork, at::PointUV, target::PointUV,
     for step in 1:ceil(Int, 32travel)
         t = min(travel, step/32)
         advance = (1-cospi(t))/2
-        lift = Offset3(0, 0, 0.33*edges.span*sinpi(t))
+        lift = Offset3(0, 0, (spread ? 0.49 : 0.33)*edges.span*sinpi(t))
         for (j, i) in pairs(source)
             position = start[j]+advance*(goal[j]-start[j])+lift
             springs[j] = GrabState(true, i, position, 300.0)

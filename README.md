@@ -1,6 +1,6 @@
 # OrigamiSim
 
-Fold a blank sheet by dragging an edge, pressing part of the bend and
+Fold a blank sheet by matching corners or edges, pressing part of the bend and
 letting go. Julia solves for the shape under the hand, table and paper
 contact forces. The Three.js viewport shows which parts spring back and
 which retain a crease.
@@ -34,14 +34,32 @@ available. You can start folding immediately.
    pressing to compare elastic recovery. To make several strokes before
    releasing the sheet, enable **Keep holding**, then use **Let go**.
 
-An edge grip moves a whole edge towards its opposite. For a point grip,
-drag a corner or the inside of the sheet. A point pull pauses on release
-so you can pick up a different part. Use **Pin** to steady the base first.
+## Fold a square into a four-layer triangular base
+
+1. Drag one corner onto the opposite corner. Sweep the long folded
+   rim from end to end, release, then choose **Unfold**.
+2. Repeat with the other pair of corners. Unfold and **Turn over**.
+3. Drag the middle of the top edge down to the bottom edge. Press
+   across the new bend, unfold and turn the white face up again.
+4. Choose **Clamp panel** and click inside the bottom triangle.
+   With **Pull**, draw the left and right ends of the horizontal
+   crease inwards and slightly down, one at a time. Keep the bottom
+   triangle still. Bring the top edge down towards the bottom edge.
+5. Click **Flatten**. Release the clamp from **Fixed points** and try
+   **Relax paper**. Click **Layer** inside either half of the stack to
+   inspect the four layers. If a corner is still outside, undo the last
+   pull and tuck it farther in before flattening.
+
+The same tools work on other layouts. Drag a corner to a blue dot to
+snap, or release it over another location on the sheet. **Pull** or
+Alt-drag lifts a single point without matching. Scroll during a pull to
+change depth. **U** spreads the sheet and **F** turns it over. Release
+pins and clamps before using either action.
 
 ## Work with overlapping layers
 
 - **Pin** holds a single mesh node. **Clamp** holds a region bounded by
-  scores. Small gold marks show constrained nodes, including the temporary
+  scores or continuous pressed creases after unfolding. Small gold marks show constrained nodes, including the temporary
   support during an edge grip. Hollow marks identify hidden locations.
 - **Layer** selects the front hit at the clicked spot. **Next** cycles
   through the stack. Turn the view to inspect a hidden flap before
@@ -62,8 +80,9 @@ imports version 1 A4 free-fold histories. Save before closing the tab.
 ## Model and limits
 
 Pressure leaves memory on individual mesh hinges within the brush
-footprint. The coarse mesh limits the length and direction of these
-marks. Other parts of the sheet remain mechanically coupled, so their
+footprint. The mesh refines at point registration and sharp bends on
+unfolding. The 180-node budget and 1 mm minimum triangle altitude
+limit repeated cuts. Other parts of the sheet remain mechanically coupled, so their
 recovery depends on nearby creases and restraints. The current model
 uses soft, frictionless contact and quasi-static motion. It omits gravity,
 inertia and material calibration.

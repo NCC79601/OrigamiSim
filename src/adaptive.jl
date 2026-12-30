@@ -1,0 +1,115 @@
+const ADAPT_LIMIT = 180
+const ADAPT_ALTITUDE = 0.001
+
+# Each shared edge has one interpolation point, reused on both sides. The
+# caller submits either straight cuts or isolated midpoint splits.
+function _adapt_edges(m, edges, splits)
+    isempty(splits) && return deepcopy(m)
+    length(m.rest_uv)+length(splits)<=ADAPT_LIMIT ||
+        throw(ArgumentError("This alignment would exceed the 180-node limit."))
+    uv, x, v, pins = copy(m.rest_uv), copy(m.positions), copy(m.velocities), copy(m.pinned)
+    chains = Dict{NTuple{2, Int}, Vector{Int}}()
+    for (i, j) in edges
+        chain = [i]
+        t = get(splits, (i, j), 0.0)
+        if t > 0
+            push!(uv, uv[i]+t*(uv[j]-uv[i]))
+            push!(x, x[i]+t*(x[j]-x[i]))
+            push!(v, v[i]+t*(v[j]-v[i]))
+            push!(pins, pins[i] && pins[j])
+            push!(chain, length(uv))
+        end
+        push!(chain, j)
+        chains[(i, j)] = chain
+    end
+    triangles = NTuple{3, Int}[]
+    for tri in m.triangles
+        _score_triangle!(triangles, uv, chains, tri)
+    end
+    _min_altitude((; rest_uv = uv, triangles)) >= ADAPT_ALTITUDE-eps(1.0) || return nothing
+    hinges = _extract_hinge_edges(triangles)
+    rest, kinds = _inherit_memory(m, chains, hinges)
+    return SheetMesh(uv, x, v, triangles, hinges, rest, kinds, pins)
+end
+
+function _split_long_hinges(m, metric, threshold, cap = ADAPT_LIMIT)
+    count = min(cap, ADAPT_LIMIT-length(m.rest_uv))
+    count <= 0 && return m
+    uv = m.rest_uv
+    candidates = Tuple{Float64, Int}[]
+    for (e, (i, j, k, l)) in pairs(m.hinge_edges)
+        len = sqrt(sum(abs2, uv[j]-uv[i]))
+        len > threshold || continue
+        weight = metric(i, j, k, l)
+        weight > 0 || continue
+        triangles = ((i, j, k), (j, i, l))
+        _min_altitude((; rest_uv = uv, triangles)) >= 2ADAPT_ALTITUDE || continue
+        push!(candidates, (-weight*len, e))
+    end
+    isempty(candidates) && return m
+    # Resolve competing bends by integrated angle. Allow only one midpoint
+    # per face so that each child's altitude is at least half the parent's.
+    splits = Dict{NTuple{2, Int}, Float64}()
+    for (_, e) in sort!(candidates)
+        i, j, k, l = m.hinge_edges[e]
+        sides=(minmax(i, k), minmax(j, k), minmax(i, l), minmax(j, l))
+        any(edge->haskey(splits, edge), sides) && continue
+        splits[(i, j)] = 0.5
+        length(splits) >= count && break
+    end
+    return something(_adapt_edges(m, ContactData(m).edges, splits), m)
+end
+
+"""
+    adapt_grip(m, at, target) -> SheetMesh
+
+Refine the material bisector of two distinct registration points (metres).
+Return a private mesh with the same piecewise linear state and hinge memory.
+Registration makes no assumption about the face currently on the table.
+"""
+function adapt_grip(m::SheetMesh, at::PointUV, target::PointUV)::SheetMesh
+    bench_node(m, at)
+    bench_node(m, target)
+    span = sqrt(sum(abs2, target-at))
+    span > PATTERN_ON_LINE ||
+        throw(ArgumentError("Choose two distinct points on the sheet."))
+    normal = (target-at)/span
+    centre = (at+target)/2
+    distance(p) = sum(normal .* (p-centre))
+    d = map(distance, m.rest_uv)
+    edges = ContactData(m).edges
+    # Try the exact bisector first. Each retry reuses nearby vertices only
+    # if the previous cut left sub-millimetre slivers. Previously refined
+    # faces can require up to 3 mm of clearance. Never move a UV point.
+    for tolerance in (PATTERN_ON_LINE, 2ADAPT_ALTITUDE, 3ADAPT_ALTITUDE)
+        splits = Dict{NTuple{2, Int}, Float64}()
+        for (i, j) in edges
+            if d[i]*d[j]<0 && min(abs(d[i]), abs(d[j]))>tolerance
+                splits[(i, j)] = d[i]/(d[i]-d[j])
+            end
+        end
+        cut = _adapt_edges(m, edges, splits)
+        isnothing(cut) && continue
+        on_line(i) = abs(distance(cut.rest_uv[i])) <= tolerance
+        # Existing long edges deserve the same resolution as transverse cuts.
+        return _split_long_hinges(cut, (i, j, k, l)->on_line(i)&&on_line(j), 0.032)
+    end
+    throw(ArgumentError("Alignment too close to a mesh vertex. Move the target slightly."))
+end
+
+"""
+    adapt_bend(m) -> SheetMesh
+
+Sample sharp bends on the deformed sheet before pressing or opening it.
+Split up to sixteen hinges above 25 degrees per pass. Halving only segments
+over 15 mm gives a local density bound under repeated calls.
+"""
+function adapt_bend(m::SheetMesh)::SheetMesh
+    x = m.positions
+    function bent(i, j, k, l)
+        angle = abs(dihedral_angle(x[i], x[j], x[k], x[l]))
+        return angle > deg2rad(25.0) ? angle : 0.0
+    end
+    result = _split_long_hinges(m, bent, 0.015, 16)
+    return result === m ? deepcopy(m) : result
+end

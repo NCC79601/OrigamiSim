@@ -29,7 +29,8 @@ end
 # release one half nor extend the clamp along a score on a different layer.
 function bind_anchor(m, scores, a)
     v=bench_node(m, a.at)
-    return a.panel ? Anchor(a.at, true, locate_panel(scores, a.at, stock(m))) :
+    return a.panel ?
+           Anchor(a.at, true, locate_panel(scores, a.at, stock(m); cells = bench_panels(scores, m))) :
            Anchor(m.rest_uv[v], false, PointUV[])
 end
 
@@ -63,11 +64,12 @@ function toggle_anchor(b, a)
     isnothing(old) || deleteat!(list, old)
     m=deepcopy(b.mesh)
     apply_anchors!(m, list)
-    return measure_sheet(b.scores, list, m, b.moved, ShellWork(m))
+    return measure_sheet(
+        b.scores, list, m, b.moved, ShellWork(m); back = b.back, spread = b.spread)
 end
 
 function add_score(b, s)
-    !b.moved && isempty(b.anchors) && !any(t->t.bounded, b.scores) ||
+    !b.moved && !b.back && isempty(b.anchors) && !any(t->t.bounded, b.scores) ||
         throw(ArgumentError("Use a panel guide to continue on this sheet."))
     length(b.scores)<6 || throw(ArgumentError("Use up to six scores"))
     spec=paper_spec(stock(b.mesh))

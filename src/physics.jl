@@ -205,9 +205,9 @@ end
 Precompute fixed-topology CST membrane stiffness/compliance matrices, Discrete Shells hinge
 bending stiffnesses, lumped vertex inverse masses, and scratch buffers from `mesh` and `mat`.
 
-When `hinge_stiffness_scales` is `nothing`, `MOUNTAIN` and `VALLEY` hinges use
+When `hinge_stiffness_scales` is `nothing`, `MOUNTAIN`, `VALLEY` and `PRESSED` hinges use
 `mat.crease_stiffness_scale` and other hinges use `1.0`. When provided, each `MOUNTAIN`,
-`VALLEY`, or `FLAT` hinge `e` uses `hinge_stiffness_scales[e]` (must be finite and positive
+`VALLEY`, `PRESSED`, or `FLAT` hinge `e` uses `hinge_stiffness_scales[e]` (must be finite and positive
 with length matching `mesh.hinge_edges`).
 
 Throws an `ArgumentError` if `mesh` or `hinge_stiffness_scales` array dimensions are
@@ -332,10 +332,12 @@ function build_physics_data(
 
         kind = mesh.crease_kinds[e]
         if hinge_stiffness_scales === nothing
-            scale_e = (kind === MOUNTAIN || kind === VALLEY) ? mat.crease_stiffness_scale :
+            scale_e = (kind === MOUNTAIN || kind === VALLEY || kind === PRESSED) ?
+                      mat.crease_stiffness_scale :
                       1.0
         else
-            scale_e = (kind === MOUNTAIN || kind === VALLEY || kind === FLAT) ?
+            scale_e = (kind === MOUNTAIN || kind === VALLEY || kind === PRESSED ||
+                       kind === FLAT) ?
                       hinge_stiffness_scales[e] : 1.0
         end
         hinge_stiffness[e] = flexural_D * scale_e * 3.0 * len2 / (a1 + a2)

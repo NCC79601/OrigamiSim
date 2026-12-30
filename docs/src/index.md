@@ -25,10 +25,31 @@ A stroke must compress material that bends enough to retain memory.
 If the stroke misses, move closer to the curved rim and try again.
 The studio keeps the previous committed shape when it rejects a stroke.
 
+## Fold a square into a four-layer triangular base
+
+1. Drag one corner onto the opposite corner. Sweep the long folded
+   rim from end to end, release, then choose **Unfold**.
+2. Repeat with the other pair of corners. Unfold and **Turn over**.
+3. Drag the middle of the top edge down to the bottom edge. Press
+   across the new bend, unfold and turn the white face up again.
+4. Choose **Clamp panel** and click inside the bottom triangle.
+   With **Pull**, draw the left and right ends of the horizontal
+   crease inwards and slightly down, one at a time. Keep the bottom
+   triangle still. Bring the top edge down towards the bottom edge.
+5. Click **Flatten**. Release the clamp from **Fixed points** and try
+   **Relax paper**. Click **Layer** inside either half of the stack to
+   inspect the four layers. If a corner is still outside, undo the last
+   pull and tuck it farther in before flattening.
+
+The same tools work on other layouts. Drag a corner to a blue dot to
+snap, or release it over another location on the sheet. **Pull** or
+Alt-drag lifts a single point without matching. Scroll during a pull to
+change depth. **U** spreads the sheet and **F** turns it over. Release
+pins and clamps before using either action.
+
 ### Point grips and supports
 
-With **Grab**, drag a corner or a point inside the sheet to pull a single
-node. Scroll during a point pull to change depth along the viewing ray.
+Choose **Pull** or hold Alt while grabbing to lift a single node. Scroll during a point pull to change depth along the viewing ray.
 Letting go pauses the shape at the last iteration so you can move your
 hand elsewhere. On an unsupported sheet a point pull can move the entire
 sheet. Use **Pin** to fix the nearest node at its current position.
@@ -83,10 +104,10 @@ reconstructs the guide from a point inside the panel and two material
 samples. A split clears the layer lock. If a line would produce a very
 narrow triangle, try a different location or snap to a corner.
 
-A pressure imprint changes individual hinge rest angles. It does not
-partition the sheet into new convex panels. A guide on an unscored,
-overlapping sheet can therefore extend across several visible regions
-of that same material panel.
+A pressure imprint changes individual hinge rest angles. After
+**Unfold**, a continuous straight run that reaches both sides of a cell
+divides that cell for clamping and construction. A gap leaves the two
+sides connected. The brush can add more memory on later passes.
 
 ## Replay the experiment
 
@@ -163,17 +184,25 @@ k_e = s_e \frac{Y h_b^3}{12(1-\nu^2)}
 The workbench uses an effective modulus of 2 MPa and bending thickness
 of 2 mm. A deliberate score uses a stiffness multiplier of 0.1 and an
 initial signed bias of 0.32 rad. Ordinary hinges use a multiplier of 1,
-including hinges that acquire pressure memory. These settings are
+including fresh pressure imprints until the sheet is spread. Opening
+softens an imprint to 0.1 and limits its signed rest bias to 0.32 rad. These settings are
 numerical approximations independent of the contact gap.
 
 ### Gripping and pressure
 
-A point grip attaches a 6 N/m spring to the closest material node.
+A corner grip follows a spring-driven fingertip patch around the
+pickup point. Material coordinates supply the destination and the hand
+rolls while lifting. A temporary support holds the far side and can
+retreat if the membrane distorts during the approach. Near closure
+a 1.6 mm platen holds the stack for the brush. A grip leaves the
+material rest angles unchanged.
+
+A free pull attaches a 6 N/m spring to the closest material node.
 The recorded path contains absolute target displacements from the initial
 grab position, each at most 400 mm. Each change is divided into nominal
 8 mm increments, capped at 24. Each increment allows up to six damped
-Gauss–Newton iterations. During point pulls an existing score remembers
-a stronger bend in its scored direction.
+Gauss–Newton iterations. During pulls an existing score or opened imprint remembers
+a stronger bend in its original direction.
 
 An edge grip uses springs at the entire moving boundary and temporary
 supports in a strip along the opposite boundary. Each spring aims for the
@@ -185,9 +214,13 @@ grip alone leaves rest angles unchanged. On release, the moving edge
 relaxes first, then the temporary supporting strip is removed.
 
 A pressure stroke sweeps a 21 mm radius in the original material chart.
-A local platen loads nodes inside that footprint. A hinge can retain
+A local platen loads nodes inside that footprint. On the narrow rim
+of a point grip, the brush preloads the table and platen penalty springs
+by 0.4 N per free node at full compression. Their combined target travel
+past first contact is 0.05 mm. A hinge can retain
 memory only when its midpoint lies in the footprint, at least one free
-node of its incident triangles experienced compression and its measured
+node of its incident triangles (or within 21 mm of a point-grip midpoint)
+experienced compression and its measured
 bend reaches 18° in magnitude. For a qualifying signed dihedral ``\theta``, the update is
 
 ```math
@@ -220,9 +253,8 @@ at shared edges. The contact contribution to the positive semidefinite
 search metric uses the current distance gradient. A damped dense
 Cholesky solve computes a direction on the free coordinates.
 
-The protocol also provides a whole-sheet `press` operation for a free
-sheet. It lowers the platen towards 3 mm in 24 increments and updates
-existing scores. A local `sweep` can create memory on previously unscored
+**Flatten** applies the whole-sheet `press` operation. It lowers the platen towards 3 mm in 24 increments and updates
+existing scores and opened imprints. A local `sweep` can create memory on previously unscored
 hinges. For a sheet without a held edge, the unloaded iteration budget
 is 20 for `settle` and 40 after `press`, increasing to 128 when local
 scores are present.
@@ -243,6 +275,23 @@ and velocities and passes existing hinge memory to the child edges.
 The piecewise-linear surface is preserved on insertion. Discrete bending
 stiffness and contact counts can change. Local refinement permits up to
 16 total scores, 180 nodes and a minimum triangle altitude of 1 mm.
+
+A point registration can split triangles along the material equidistance
+line of the two points. These neutral edges start with no added bend
+bias. When the exact cut would create a sliver, the topology pass tries
+reusing nodes within 2 mm and then 3 mm of the line. A failed cut or
+excessive strain rejects the action and preserves the previous state.
+On opening, hinges longer than 15 mm with a measured bend above 25°
+are candidates for subdivision. Each pass splits up to 16, ranked by
+length times absolute angle, subject to element quality and the node
+budget. Use **Show mesh** to inspect the local change.
+
+**Unfold** releases the bending moments and increases the tension
+towards the flat material coordinates. If contacts prevent registration
+to within 1 mm, separate the caught layers before trying again. A
+successful opening leaves the sheet held spread on the table. Turning
+over lifts and rotates that sheet rigidly. Both operations keep the UV
+identities and the signs of existing pressure imprints.
 
 Julia stores material samples and replays the operation sequence.
 Float32 display meshes and transient layer indices are derived data.

@@ -91,7 +91,10 @@ export class PaperCamera extends OrthographicCamera {
     this.canvasSize.set(w, h);
     // Leave a pointer-width margin around the marked corners on phones.
     const usable = w < 520 ? Math.min(0.76 * w, Math.max(0.48 * w, (w - 122) / 1.15)) : 0.76 * w;
-    this.fit = Math.min((0.8 * h) / (2 * this.center.y), usable / (2 * this.center.x));
+    // Keep both tips reachable below the toolbar and above the compass
+    // on short windows. Always leave some paper visible in a split pane.
+    const available = Math.min(0.8 * h, Math.max(0.48 * h, h - 140));
+    this.fit = Math.min(available / (2 * this.center.y), usable / (2 * this.center.x));
     this.right = w / (2 * this.fit);
     this.left = -this.right;
     this.top = h / (2 * this.fit);

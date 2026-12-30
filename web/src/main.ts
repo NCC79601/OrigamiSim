@@ -7,16 +7,20 @@ import {
   File,
   FilePlus,
   Fingerprint,
+  FlipHorizontal2,
   FolderOpen,
+  FoldVertical,
   Grid2x2,
   Hand,
   Layers,
   Lock,
+  Move,
   Pin,
   Redo2,
   Scan,
   Square,
   Undo2,
+  UnfoldHorizontal,
 } from 'lucide';
 import { describeTool, element, supports, timeline } from './bench';
 import { Bending } from './bending';
@@ -33,6 +37,10 @@ createIcons({
     File,
     FilePlus,
     Fingerprint,
+    FlipHorizontal2,
+    FoldVertical,
+    Move,
+    UnfoldHorizontal,
     FolderOpen,
     Grid2x2,
     Hand,
@@ -81,8 +89,9 @@ function show(state: FrameState, mesh: Mesh, start: number) {
   geometry = mesh;
   doc = state.document;
   const last = doc.ops[doc.cursor - 1]?.op;
-  if (last === 'bench' || !doc.cursor) scene.layers.clear();
+  if (last === 'bench' || last === 'flip' || last === 'unfold' || !doc.cursor) scene.layers.clear();
   if (b.held) choose('brush');
+  else if (last === 'anchor' && b.imprints.length && b.anchors.some((a) => a.panel)) choose('pull');
   else if (
     wasHeld ||
     last === 'bench' ||
@@ -90,13 +99,27 @@ function show(state: FrameState, mesh: Mesh, start: number) {
     last === 'settle' ||
     last === 'anchor' ||
     last === 'mark' ||
+    last === 'unfold' ||
+    last === 'flip' ||
     !doc.cursor
   )
     choose('grab');
   else describeTool(tool, b, scene.layers.selection);
   const operation = doc.ops[doc.cursor - 1];
   const relaxing = operation?.op === 'settle' || (operation?.op === 'sweep' && operation.release);
-  button('release').hidden = !b.held && (!b.moved || !!relaxing);
+  button('release').hidden = !b.held && (b.spread || !!relaxing);
+  element('handling').hidden = !!b.held;
+  button('unfold').hidden = b.spread;
+  button('flip').hidden = !b.spread;
+  button('press').hidden = b.spread;
+  for (const action of ['unfold', 'flip']) {
+    button(action).disabled = !!b.anchors.length;
+    button(action).title = b.anchors.length
+      ? 'Release your pins first'
+      : action === 'flip'
+        ? 'Turn the sheet over · F'
+        : 'Spread the sheet and keep its creases · U';
+  }
   const label = button('release').lastChild;
   if (label) label.textContent = b.held ? 'Let go' : 'Relax paper';
   element('size').textContent = b.paper === 'square' ? '200 × 200 mm' : '210 × 297 mm';
@@ -161,6 +184,14 @@ button('unlock').onclick = () => {
   scene.layers.clear();
   choose('grab');
 };
+for (const op of ['unfold', 'flip', 'press'] as const) {
+  button(op).onclick = () => {
+    if (current?.bench.held || button(op).hidden) return;
+    scene.cancelGesture();
+    hint('');
+    send({ type: 'commit', op: { op } });
+  };
+}
 button('release').onclick = () => {
   scene.cancelGesture();
   send({ type: 'commit', op: { op: 'settle' } });
@@ -249,9 +280,18 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (e.altKey || e.repeat) return;
-  const id = ({ g: 'grab', b: 'brush', p: 'pin', l: 'pick', r: 'reset' } as Record<string, string>)[
-    e.key.toLowerCase()
-  ];
+  const id = (
+    {
+      g: 'grab',
+      d: 'pull',
+      u: 'unfold',
+      f: 'flip',
+      b: 'brush',
+      p: 'pin',
+      l: 'pick',
+      r: 'reset',
+    } as Record<string, string>
+  )[e.key.toLowerCase()];
   if (id) button(id).click();
 });
 window.addEventListener('pagehide', (e) => {

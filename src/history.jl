@@ -46,7 +46,8 @@ end
 function read_op(raw)::Operation
     kind=field(raw, "op")
     kind in
-    ("bench", "score", "mark", "anchor", "pull", "press", "settle", "edge", "sweep") ||
+    ("bench", "score", "mark", "anchor", "pull", "press",
+        "settle", "edge", "sweep", "point", "unfold", "flip") ||
         throw(ArgumentError("This operation is unsupported. Open a free folding document."))
     return read_hand(raw, kind)
 end
@@ -91,11 +92,11 @@ function transition(h::History, cmd, motion = nothing)
     kind=field(cmd, "type")
     if kind=="preview"
         op=read_op(field(cmd, "op"))
-        op isa Union{EdgeGrip, Sweep} || throw(ArgumentError("Invalid preview"))
+        op isa Union{EdgeGrip, PointGrip, Sweep} || throw(ArgumentError("Invalid preview"))
         return h, advance(active(h), op), true
     elseif kind=="commit"
         op=read_op(field(cmd, "op"))
-        if !isnothing(motion) && op isa Union{Sweep, Settle}
+        if !isnothing(motion) && op isa Union{Sweep, Settle, Flip, Unfold, Press}
             next=push_state(h, op, advance(active(h), op, motion))
         else
             next=append_op(h, op)

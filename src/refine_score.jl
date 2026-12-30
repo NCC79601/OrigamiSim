@@ -85,10 +85,12 @@ function _score_triangle!(triangles, uv, chains, tri)
     return
 end
 
-function _score_hinges(m, s, uv, chains, hinges)
+# A signed dihedral is invariant to reversing both the edge and the face pair.
+function _inherit_memory(m, chains, hinges)
     kinds = fill(FLAT, length(hinges))
     rest = zeros(length(hinges))
     for (e, (i, j, _, _)) in pairs(m.hinge_edges)
+        m.crease_kinds[e] == FLAT && iszero(m.rest_angles[e]) && continue
         chain = chains[(i, j)]
         for h in 2:length(chain)
             a, b = minmax(chain[h - 1], chain[h])
@@ -97,6 +99,11 @@ function _score_hinges(m, s, uv, chains, hinges)
             rest[child] = m.rest_angles[e]
         end
     end
+    return rest, kinds
+end
+
+function _score_hinges(m, s, uv, chains, hinges)
+    rest, kinds = _inherit_memory(m, chains, hinges)
     covered = 0.0
     for (e, (i, j, _, _)) in pairs(hinges)
         _within_score(s, uv[i]) && _within_score(s, uv[j]) || continue

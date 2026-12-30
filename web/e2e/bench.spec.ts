@@ -252,3 +252,116 @@ test('explicit construction and clamp remain optional on a blank square', async 
   await step(4);
   expect(current().info.fixed).toHaveLength(0);
 });
+
+test('fold a blank sheet into four layers using only mouse gestures', async ({ page }) => {
+  test.slow();
+  const { current, step, drag, to, xy, actual } = await freeStudio(page);
+  const click = (name: string) => page.locator(`#${name}`).click();
+  const blank = current().mesh;
+  expect(current().info.imprints).toEqual([]);
+  await drag(to(1, 1), to(180, 185), true);
+  expect(current().mesh.positions).toEqual(blank.positions);
+  await drag(to(1, 1), to(198, 198));
+  await step(1);
+  expect(current().info.held).toMatchObject({
+    op: 'point',
+    at: [0, 0],
+    target: [0.2, 0.2],
+    progress: 1,
+  });
+  expect(current().mesh.positions.length).toBeGreaterThan(blank.positions.length);
+  expect(current().info.imprints).toEqual([]);
+  await drag(to(2, 198), to(198, 2));
+  await step(2);
+  await click('unfold');
+  await step(3);
+  expect(current().info.panels).toHaveLength(2);
+  expect(current().info.spread).toBe(true);
+  await drag(to(1, 199), to(199, 1));
+  await step(4);
+  await drag(to(1, 1), to(199, 199));
+  await step(5);
+  await click('unfold');
+  await step(6);
+  expect(current().info.panels).toHaveLength(4);
+  await click('flip');
+  await step(7);
+  expect(current().info.back).toBe(true);
+  await drag(to(100, 199), to(100, 1));
+  await step(8);
+  await drag(to(2, 100), to(198, 100));
+  await step(9);
+  await click('unfold');
+  await step(10);
+  await click('flip');
+  await step(11);
+  expect(current().info.panels).toHaveLength(6);
+  expect(current().info.imprints.some((s) => s.kind === 'mountain')).toBe(true);
+  await click('clamp');
+  await page.mouse.click(...to(100, 32));
+  await step(12);
+  await expect(page.locator('#pull')).toHaveAttribute('aria-pressed', 'true');
+  expect(current().info.fixed.length).toBeGreaterThan(1);
+  await drag(xy(actual(0, 100)), to(65, 30));
+  await step(13);
+  await drag(xy(actual(200, 100)), to(132, 25));
+  await step(14);
+  expect(actual(100, 200).z).toBeGreaterThan(0.05);
+  await drag(xy(actual(100, 200)), to(100, 2));
+  await step(15);
+  await click('press');
+  await step(16);
+  const folded = current();
+  expect(folded.info.scores).toEqual([]);
+  expect(folded.info.contacts).toBeGreaterThan(0);
+  expect(folded.state.document?.ops.map((o) => o.op)).toEqual([
+    'point',
+    'sweep',
+    'unfold',
+    'point',
+    'sweep',
+    'unfold',
+    'flip',
+    'edge',
+    'sweep',
+    'unfold',
+    'flip',
+    'anchor',
+    'pull',
+    'pull',
+    'pull',
+    'press',
+  ]);
+  expect(Math.max(...folded.mesh.positions.filter((_, i) => i % 3 === 2))).toBeLessThan(0.025);
+  await click('pick');
+  await page.mouse.click(...to(62, 22));
+  await expect(page.locator('#layer')).toHaveText('Layer 1 / 4');
+  await click('undo');
+  await expect(page.locator('#count')).toHaveText('15 / 16');
+  await click('redo');
+  await step(16);
+  expect(current().mesh.positions).toEqual(folded.mesh.positions);
+  const download = page.waitForEvent('download');
+  await click('save');
+  const path = await (await download).path();
+  await click('new');
+  await step(17);
+  await page.locator('#file').setInputFiles(path);
+  await step(16);
+  expect(current().mesh.positions).toEqual(folded.mesh.positions);
+});
+test('a compact desktop leaves the entire folded rim accessible', async ({ page }) => {
+  await page.setViewportSize({ width: 1156, height: 612 });
+  const { drag, to, step, current } = await freeStudio(page);
+  await drag(to(3, 2), to(195, 197));
+  await step(1);
+  await drag(to(0, 200), to(200, 0));
+  await step(2);
+  expect(current().info.imprints.length).toBeGreaterThan(0);
+  await page.locator('#unfold').click();
+  await step(3);
+  expect(current().info.panels).toHaveLength(2);
+  await drag(to(0, 200), to(200, 0));
+  await step(4);
+  expect(current().info.held?.op).toBe('point');
+});

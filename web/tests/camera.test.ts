@@ -294,3 +294,15 @@ it('rejects invalid dimensions without altering the camera projection', () => {
   expect(() => c.setPaper(0.2, Number.NaN)).toThrow(RangeError);
   expect(c.projectionMatrix.equals(before)).toBe(true);
 });
+it('keeps the top and bottom corners clear of tools on short canvases', () => {
+  const c = camera();
+  c.setPaper(0.2, 0.2);
+  for (const h of [410, 530, 610, 706]) {
+    c.resize(850, h);
+    for (const x of [0, 0.2])
+      for (const y of [0, 0.2]) {
+        const q = new Vector3(x, y, 0).project(c.active);
+        expect(((1 - Math.abs(q.y)) * h) / 2).toBeGreaterThan(69);
+      }
+  }
+});
