@@ -8,7 +8,19 @@ function bench_delta(x)
 end
 
 function read_hand(raw, kind)
-    kind=="bench" && return Bench()
+    kind=="bench" && return Bench(paper_name(get(raw, "paper", "a4")))
+    if kind=="edge"
+        progress=number(field(raw, "progress"))
+        0<progress<=1 || throw(ArgumentError("Invalid grip progress"))
+        return EdgeGrip(material_point(field(raw, "at")), material_point(field(raw, "target")), progress)
+    elseif kind=="sweep"
+        path=field(raw, "path")
+        path isa AbstractVector && 1<=length(path)<=MAX_SAMPLES ||
+            throw(ArgumentError("Invalid pressure path"))
+        release=get(raw, "release", false)
+        release isa Bool || throw(ArgumentError("Invalid release flag"))
+        return Sweep(PointUV[material_point(x) for x in path], release)
+    end
     kind=="press" && return Press()
     kind=="settle" && return Settle()
     if kind in ("score", "mark")
@@ -32,7 +44,11 @@ function read_hand(raw, kind)
         throw(ArgumentError("Invalid pull path length"))
     return Pull(at, Offset3[bench_delta(x) for x in path])
 end
-record(::Bench) = (; op = "bench")
+record(b::Bench) = (; op = "bench", paper = string(b.paper))
+function record(e::EdgeGrip)
+    (; op = "edge", at = Tuple(e.at), target = Tuple(e.target), e.progress)
+end
+record(s::Sweep) = (; op = "sweep", path = map(Tuple, s.path), s.release)
 record(::Press) = (; op = "press")
 record(::Settle) = (; op = "settle")
 record(a::Anchor) = (; op = "anchor", at = Tuple(a.at), a.panel)
@@ -46,38 +62,40 @@ function record(s::Score)
     return (; op = "score", a = Tuple(s.a), b = Tuple(s.b),
         kind = s.kind==VALLEY ? "valley" : "mountain")
 end
-active_crease(::BenchState) = nothing
-layout_state(::BenchState) = nothing
-bench_info(::Pattern) = nothing
 function bench_info(b::BenchState)
-    return (; scores = map(record, b.scores),
+    return (; paper = string(stock(b.mesh)), scores = map(record, b.scores),
+        imprints = imprints(b.mesh), held = isnothing(b.held) ? nothing : record(b.held),
         anchors = map(record, b.anchors), b.moved, b.contacts,
-        panels = material_panels(b.scores), fixed = map(Tuple, b.mesh.rest_uv[b.mesh.pinned]),
+        panels = material_panels(b.scores, stock(b.mesh)), fixed = map(Tuple, b.mesh.rest_uv[b.mesh.pinned]),
         var"local" = any(s->s.bounded, b.scores))
 end
 
-function advance(::Pattern, ::Bench)
-    return BenchState(Score[], Anchor[], scored_mesh(Score[]), false, 0, 0.0)
+function advance(_, op::Bench)
+    return BenchState(
+        Score[], Anchor[], scored_mesh(Score[], op.paper), false, 0, 0.0, nothing)
 end
-advance(::Pattern, ::HandAction) = throw(ArgumentError("Start free folding first"))
-advance(b::BenchState, a::Score) = add_score(b, a)
-advance(b::BenchState, a::Mark) = mark_panel(b, a)
-advance(b::BenchState, a::Anchor) = toggle_anchor(b, a)
-advance(b::BenchState, a::Pull) = replay_pull(b, a)
-advance(b::BenchState, ::Press) = compress(b, true)
-advance(b::BenchState, ::Settle) = compress(b, false)
-advance(::BenchState, ::Pins) = throw(ArgumentError("Use a free fold anchor"))
-advance(::BenchState, ::Fold) = throw(ArgumentError("Drag a point on the paper"))
-advance(::BenchState, ::Bend) = throw(ArgumentError("Use a free fold pull"))
-function start_bend(::BenchState, ::PointUV, pins = ())
-    throw(ArgumentError("Use a free fold pull"))
+function free_sheet(b)
+    isnothing(b.held) || throw(ArgumentError("Release the edge first."))
+    return b
 end
-bend_issue(::BenchState, mesh) = nothing
+advance(b::BenchState, a::Score) = add_score(free_sheet(b), a)
+advance(b::BenchState, a::Mark) = mark_panel(free_sheet(b), a)
+advance(b::BenchState, a::Anchor) = toggle_anchor(free_sheet(b), a)
+advance(b::BenchState, a::Pull) = replay_pull(free_sheet(b), a)
+advance(b::BenchState, ::Press) = compress(free_sheet(b), true)
+function advance(b::BenchState, ::Settle, motion = nothing)
+    isnothing(b.held) ? compress(b, false) : unload_edge(b, b.held, motion)
+end
+advance(b::BenchState, a::EdgeGrip) = hold_edge(free_sheet(b), a)
+function advance(b::BenchState, a::Sweep, motion = nothing)
+    state=sweep(b, a)
+    return a.release ? advance(state, Settle(), motion) : state
+end
 
 function pull_frame(h, draft, cmd, id)
     start=time_ns()
     b=active(h)
-    b isa BenchState || throw(ArgumentError("Start free folding first"))
+    free_sheet(b)
     if haskey(cmd, "at")
         draft=begin_pull(b, material_point(cmd["at"]))
     end

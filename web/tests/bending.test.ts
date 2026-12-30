@@ -38,25 +38,6 @@ function fixture() {
 }
 afterEach(() => vi.unstubAllGlobals());
 
-it('records free pulls as one ordered edit without an automatic reset', () => {
-  const { controls, sent, tick, reply } = fixture();
-  controls.start([0.04, 0.06], true);
-  controls.move([0, 0.09, 0.025]);
-  tick();
-  controls.move([0.01, 0.1, 0.032]);
-  controls.end(true);
-  reply();
-  tick();
-  expect(sent).toEqual([
-    { type: 'pull', at: [0.04, 0.06], delta: [0, 0.09, 0.025], finish: false },
-    { type: 'pull', delta: [0.01, 0.1, 0.032], finish: true },
-  ]);
-  controls.start([0.05, 0.1]);
-  controls.move([0, 0.01, 0]);
-  tick();
-  expect(sent.at(-1)?.type).toBe('bend');
-});
-
 it('coalesces movement and sends the final displacement even while waiting', () => {
   const { controls, sent, tick, reply } = fixture();
   controls.start([0.1, 0.2]);
@@ -65,39 +46,22 @@ it('coalesces movement and sends the final displacement even while waiting', () 
   tick();
   controls.move([0, 0, -0.01]);
   tick();
-  expect(sent).toEqual([{ type: 'bend', at: [0.1, 0.2], delta: [0, 0, 0.02], hold: false }]);
-  controls.end(true);
+  expect(sent).toEqual([{ type: 'pull', at: [0.1, 0.2], delta: [0, 0, 0.02], finish: false }]);
+  controls.end();
   reply();
   tick();
   expect(sent).toHaveLength(2);
-  expect(sent[1]).toEqual({ type: 'bend', delta: [0, 0, -0.01], hold: true });
-  expect(stepName({ op: 'bend', at: [0.1, 0.2], path: [[0, 0, 0.01]] })).toBe('Hold bend');
-  expect(stepName({ op: 'release' })).toBe('Release');
+  expect(sent[1]).toEqual({ type: 'pull', delta: [0, 0, -0.01], finish: true });
+  expect(stepName({ op: 'pull', at: [0.1, 0.2], path: [[0, 0, 0.03]] })).toBe('Lift paper');
 });
-
-it('stops animation on acknowledgement, cancellation or a new grab', () => {
-  const { controls, sent, tick, reply } = fixture();
-  controls.start([0.1, 0.2]);
+it('discards pending animation callbacks on cancellation', () => {
+  const { controls, tick, sent } = fixture();
+  controls.start([0.1, 0.1]);
   controls.move([0, 0, 0.03]);
-  controls.end(false);
-  reply();
-  tick();
-  expect(controls.releasing).toBe(true);
-  expect(sent.at(-1)).toEqual({ type: 'relax' });
-  controls.settled();
-  reply();
-  tick();
-  expect(controls.releasing).toBe(false);
-  controls.release();
-  controls.start([0.2, 0.1]);
-  reply();
-  tick();
-  controls.move([0.001, 0, 0]);
   controls.stop();
   tick();
-  expect(sent).toHaveLength(2);
+  expect(sent).toHaveLength(0);
 });
-
 it('leaves one final step at the limit and never silently drops a hold', () => {
   const { controls, tick, reply, limit, sent } = fixture();
   controls.start([0.1, 0.2]);
@@ -107,7 +71,7 @@ it('leaves one final step at the limit and never silently drops a hold', () => {
     reply();
   }
   expect(limit).toHaveBeenCalledOnce();
-  controls.end(true);
+  controls.end();
   expect(sent).toHaveLength(600);
-  expect(sent.at(-1)).toMatchObject({ hold: true });
+  expect(sent.at(-1)).toMatchObject({ finish: true });
 });

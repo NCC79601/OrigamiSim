@@ -32,14 +32,30 @@ it('aligns adjacent sides and opposite parallel sides on an unmarked sheet', () 
   const left = nearestEdge(sheet, [0.004, 0.18]);
   const first = alignEdges(sheet, top, left);
   expect(first?.a).toEqual([0, HEIGHT]);
-  point(first?.b, [WIDTH, 0.087]);
+  point(first?.b, [WIDTH, HEIGHT - WIDTH]);
   expect(alignEdges(sheet, left, top)).toEqual(first);
   if (!first) throw new Error('No first crease');
-  point(reflect(first, [WIDTH, HEIGHT]), [0, 0.087]);
+  point(reflect(first, [WIDTH, HEIGHT]), [0, HEIGHT - WIDTH]);
   const other = alignEdges(sheet, 1, 2);
   expect(other?.a).toEqual([WIDTH, HEIGHT]);
-  point(other?.b, [0, 0.087]);
+  point(other?.b, [0, HEIGHT - WIDTH]);
   expect(alignEdges(sheet, 1, 3)).toEqual({ a: [WIDTH / 2, 0], b: [WIDTH / 2, HEIGHT] });
+});
+
+it('constructs a guide only from the chosen edges or material points on a square', () => {
+  const square: UV[] = [
+    [0, 0],
+    [0.2, 0],
+    [0.2, 0.2],
+    [0, 0.2],
+  ];
+  expect(alignEdges(square, 1, 3)).toEqual({ a: [0.1, 0], b: [0.1, 0.2] });
+  expect(alignEdges(square, 0, 2)).toEqual({ a: [0.2, 0.1], b: [0, 0.1] });
+  const line = through(square, [0.037, 0.095], [0.189, 0.136], 0.008);
+  if (!line) throw new Error('Expected a non-centred crease');
+  point(line.a, [0, 0.095 - (0.037 * 0.041) / 0.152]);
+  point(line.b, [0.2, 0.136 + (0.011 * 0.041) / 0.152]);
+  expect(snapPoint(square, [0.097, 0.199], 0.005)).toEqual([0.1, 0.2]);
 });
 
 it('finds the internal bisector of a scalene triangle with either winding', () => {

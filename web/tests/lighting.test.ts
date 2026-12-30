@@ -2,14 +2,13 @@ import * as THREE from 'three';
 import { expect, it, vi } from 'vitest';
 import { PaperDepth } from '../src/depth';
 import { Sheet } from '../src/paper';
-import type { Crease, Layout, Mesh } from '../src/protocol';
+import type { Mesh, UV } from '../src/protocol';
+import type { Score } from '../src/scoring';
 
-// Six triangles around P, each with a different slope. Render copies must
+// Six triangles around a material vertex, each with a different slope. Render copies must
 // follow the same deformed point while preserving their own face normals.
 function fan(): Mesh {
-  const uvs = new Float32Array([
-    0.105, 0.192, 0.21, 0.192, 0.21, 0.297, 0, 0.297, 0, 0.192, 0, 0.087, 0.21, 0.087,
-  ]);
+  const uvs = new Float32Array([0.08, 0.14, 0.2, 0.14, 0.2, 0.2, 0, 0.2, 0, 0.14, 0, 0, 0.2, 0]);
   const heights = [0.01, 0.04, 0, 0.01, 0.03, 0, 0.005];
   return {
     id: 1,
@@ -21,24 +20,19 @@ function fan(): Mesh {
   };
 }
 
-const line: Crease = { a: [0, 0.297], b: [0.21, 0.087], angle: 0, side: 1 };
-const layout: Layout = {
-  op: 'waterbomb',
-  right: 0.087,
-  horizontal: null,
-  line: 'A',
-  angle: 0,
-  height: 0.192,
-  intersection: [0.105, 0.192],
-};
-
-it('splits all six sectors only during collapse and updates the copies on a moving mesh', () => {
+it('updates all copies of a moving vertex shared by several imprints', () => {
   const sheet = new Sheet();
   const mesh = fan();
-  sheet.update(mesh, line, layout);
-  expect(sheet.material.uniforms.traceMask?.value).toBe(7);
-  expect(sheet.geometry.getAttribute('normal').count).toBe(10);
-  sheet.update(mesh, line, { ...layout, closure: 0.3 });
+  const points: UV[] = [
+    [0.2, 0.14],
+    [0.2, 0.2],
+    [0, 0.2],
+    [0, 0.14],
+    [0, 0],
+    [0.2, 0],
+  ];
+  const lines: Score[] = points.map((b) => ({ a: [0.08, 0.14], b, kind: 'valley', pressed: true }));
+  sheet.update(mesh, lines);
   const geometry = sheet.geometry;
   const index = geometry.getIndex();
   if (!index) throw new Error('Missing triangles');
@@ -47,7 +41,7 @@ it('splits all six sectors only during collapse and updates the copies on a movi
   expect(geometry.getAttribute('normal').count).toBe(18);
   const next = fan();
   next.positions[2] = 0.02;
-  sheet.update(next, line, { ...layout, closure: 0.55 });
+  sheet.update(next, lines);
   expect(sheet.geometry).toBe(geometry);
   const pos = geometry.getAttribute('position');
   const normals = geometry.getAttribute('normal');
@@ -65,11 +59,7 @@ it('splits all six sectors only during collapse and updates the copies on a movi
         .dot(new THREE.Vector3().fromBufferAttribute(normals, v)),
     ).toBeCloseTo(1);
   });
-  sheet.update(mesh, line, { ...layout, mask: 1, closure: 0 });
-  expect(sheet.geometry.getAttribute('normal').count).toBe(10);
-  expect(sheet.material.uniforms.traceMask?.value).toBe(1);
-  sheet.update(mesh, null);
-  expect(sheet.material.uniforms.traceMask?.value).toBe(0);
+  sheet.update(mesh);
   expect(sheet.geometry.getAttribute('normal').count).toBe(7);
   sheet.dispose();
 });
@@ -78,7 +68,7 @@ it('reuses the light pass across lenses, keeps metric depth and moves the receiv
   const sheet = new Sheet();
   const depth = new PaperDepth(sheet);
   const mesh = fan();
-  sheet.update(mesh, line);
+  sheet.update(mesh);
   const render = vi.fn();
   const setRenderTarget = vi.fn();
   const renderer = {
@@ -102,7 +92,7 @@ it('reuses the light pass across lenses, keeps metric depth and moves the receiv
   expect(range.toArray()).toEqual([0.05, 1.05]);
   expect(ground?.visible).toBe(false);
   mesh.positions[2] = -0.021;
-  sheet.update(mesh, line);
+  sheet.update(mesh);
   depth.render(renderer, top);
   expect(ground?.position.z).toBeCloseTo(-0.025);
   expect(render).toHaveBeenCalledTimes(5);

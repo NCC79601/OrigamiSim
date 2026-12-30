@@ -43,8 +43,7 @@ function _cut_panels!(uv, panels, line)
     return next
 end
 
-function _panel_mesh(lines)
-    spec = paper_spec(:a4)
+function _panel_mesh(lines, spec = paper_spec(:a4))
     w, h = spec.width, spec.height
     uv = PointUV[(0, 0), (w, 0), (w, h), (0, h)]
     panels = [[1, 2, 3, 4]]
@@ -67,34 +66,4 @@ function _panel_mesh(lines)
     _min_altitude(mesh) >= 1e-4 - eps(h) ||
         throw(ArgumentError("Intersections are too close. Move the line farther from the crossing."))
     return mesh
-end
-
-function _pattern_coarse(lines, active)
-    mesh = _panel_mesh(lines)
-    uv = mesh.rest_uv
-    angle = active.angle
-    for (e, (i, j, _, _)) in pairs(mesh.hinge_edges)
-        if iszero(_pattern_distance(active, uv[i])) &&
-           iszero(_pattern_distance(active, uv[j]))
-            mesh.rest_angles[e] = angle
-            mesh.crease_kinds[e] = angle < 0 ? MOUNTAIN : angle > 0 ? VALLEY : FLAT
-        end
-    end
-    _rotate_panel!(mesh, active.a, active.b, angle)
-    return mesh
-end
-
-"""Build a conforming A4 precrease mesh with one selected fold and two flat seams."""
-function flex_sheet(w::Waterbomb)
-    w.mask != 0x07 && return partial_mesh(w.mask, w.line, w.angle)
-    !iszero(w.closure) && return collapse_mesh(w.closure)
-    return _refine_pattern(_pattern_coarse(pattern_lines(w), active_crease(w)))
-end
-
-function _refine_pattern(coarse)
-    # Keep the same frame budget as the single fold. Five subdivisions
-    # retain a clamped support patch when bending is geometrically valid.
-    budget = isqrt(576 ÷ length(coarse.triangles))
-    n = clamp(floor(Int, _min_altitude(coarse)/BEND_MIN_ALTITUDE), 5, budget)
-    return _subdivide(coarse, n)
 end

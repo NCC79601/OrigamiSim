@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { creaseVertices } from './geometry';
-import type { Crease, Mesh } from './protocol';
+import type { Mesh } from './protocol';
 import type { Score } from './scoring';
 
 function next(i: number) {
@@ -14,7 +14,7 @@ function connect(
   index: Uint32Array,
   vertices: number,
   cuts: Map<number, number>,
-  marks: Int8Array | null,
+  marks: Int8Array,
 ) {
   const parent = new Uint32Array(index.length);
   for (let i = 0; i < index.length; i++) parent[i] = i;
@@ -33,13 +33,11 @@ function connect(
     const edge = edgeKey(u, v, vertices);
     const kind = cuts.get(edge);
     if (kind !== undefined) {
-      if (marks) {
-        // The barycentric coordinate opposite this edge vanishes on it.
-        // All three corners receive the same triplet of signed edge kinds.
-        const first = i - (i % 3);
-        const opposite = next(j) - first;
-        for (let k = first; k < first + 3; k++) marks[3 * k + opposite] = kind;
-      }
+      // The barycentric coordinate opposite this edge vanishes on it.
+      // All three corners receive the same triplet of signed edge kinds.
+      const first = i - (i % 3);
+      const opposite = next(j) - first;
+      for (let k = first; k < first + 3; k++) marks[3 * k + opposite] = kind;
       continue;
     }
     const other = pending.get(edge);
@@ -59,22 +57,25 @@ function edgeKey(u: number, v: number, vertices: number) {
 
 /** Split only along conforming crease edges. Keep a map from each extra
  * render vertex to its simulation vertex for position updates during bending.
- * Scored edges also carry a signed colour label for the depth-tested overlay.
+ * Signed edge labels distinguish deliberate scores (±1) from pressure
+ * imprints (±2) for the depth-tested overlay. Positive labels are valleys.
  */
-export function splitPanels(mesh: Mesh, hinges: readonly Crease[], scores: readonly Score[]) {
+export function splitPanels(mesh: Mesh, scores: readonly Score[]) {
   const vertices = mesh.uvs.length / 2;
   const index = mesh.indices.slice();
   const cuts = new Map<number, number>();
   const marks = scores.length ? new Int8Array(index.length * 3) : null;
-  for (const axis of scores.length ? scores : hinges) {
-    const line = creaseVertices(mesh.uvs, { a: axis.a, b: axis.b, side: 1, angle: 0 });
-    const kind = 'kind' in axis ? (axis.kind === 'valley' ? 1 : -1) : 0;
+  for (const score of scores) {
+    const line = creaseVertices(mesh.uvs, score);
+    const kind = (score.kind === 'valley' ? 1 : -1) * (score.pressed ? 2 : 1);
     for (let i = 1; i < line.length; i++) {
-      cuts.set(edgeKey(line[i - 1] ?? 0, line[i] ?? 0, vertices), kind);
+      const key = edgeKey(line[i - 1] ?? 0, line[i] ?? 0, vertices);
+      // Preserve a user-drawn score even if the same hinge acquired memory.
+      if (!score.pressed || !cuts.has(key)) cuts.set(key, kind);
     }
   }
   const copies: number[] = [];
-  if (cuts.size) {
+  if (marks && cuts.size) {
     const root = connect(index, vertices, cuts, marks);
     const render = new Int32Array(index.length).fill(-1);
     const used = new Uint8Array(vertices);

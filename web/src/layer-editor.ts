@@ -1,5 +1,4 @@
 import type { Ray, Scene } from 'three';
-import { HEIGHT, WIDTH } from './geometry';
 import { LayerPick } from './layer-pick';
 import { LayerView } from './layer-view';
 import { alignEdges, nearestEdge, snapPoint, through } from './panel-guides';
@@ -24,7 +23,7 @@ export class LayerEditor {
   private mesh: Mesh | null = null;
   private panels: UV[][] = [];
   private signature = '';
-  private stack: number[] = [];
+  private stack: Sample[] = [];
   private index = 0;
   private mode: LayerMode = null;
   private mountain = false;
@@ -44,7 +43,7 @@ export class LayerEditor {
     this.view = new LayerView(world);
   }
   /** Change input interpretation without dropping a selection on a pull. */
-  configurePanels(b: Bench | null) {
+  configurePanels(b: Pick<Bench, 'panels'> | null) {
     const sig = JSON.stringify(b?.panels ?? []);
     if (sig !== this.signature) {
       this.signature = sig;
@@ -72,7 +71,25 @@ export class LayerEditor {
   }
   /** Selected material panel, if any. */
   get locked() {
-    return this.stack[this.index];
+    return this.stack[this.index]?.panel;
+  }
+  // A single unscored panel may fold back over itself. Preserve its
+  // selected material location even when the camera reverses depth order.
+  private get focus(): UV | undefined {
+    const selected = this.stack[this.index];
+    if (!selected) return undefined;
+    return this.stack.some((s) => s !== selected && s.panel === selected.panel)
+      ? selected.at
+      : undefined;
+  }
+  // If the chosen flap has moved away, a new ray may hit only the
+  // opposite side. Do not silently reassign that grab to another layer.
+  private onSelection(at: UV) {
+    const focus = this.focus;
+    if (!focus) return true;
+    const distance = (p: UV) => Math.hypot(at[0] - p[0], at[1] - p[1]);
+    const selected = distance(focus);
+    return !this.stack.some((s) => s.panel === this.locked && distance(s.at) < selected);
   }
   /** Position in the stack sampled at the last explicit pick. */
   get selection() {
@@ -96,7 +113,7 @@ export class LayerEditor {
     this.index = 0;
     this.reset();
   }
-  /** Cycle through the panels at the selected spot, nearest first. */
+  /** Cycle through the layers at the selected spot, nearest first. */
   next() {
     this.reset();
     if (this.stack.length) this.index = (this.index + 1) % this.stack.length;
@@ -106,8 +123,9 @@ export class LayerEditor {
     if (!this.mode || !this.mesh || !this.panels.length) return null;
     const panel = this.start?.panel ?? (this.mode === 'pick' ? undefined : this.locked);
     if (panel === undefined) return this.pick.hits(ray)[0] ?? null;
-    const at = this.pick.trace(panel, ray);
+    const at = this.pick.trace(panel, ray, this.start?.at ?? this.focus);
     if (!this.start || press) {
+      if (!this.onSelection(at)) return null;
       const point = this.pick.path(panel, at, at)[0];
       if (!point || ray.distanceToPoint(point) > tol) return null;
     }
@@ -118,23 +136,25 @@ export class LayerEditor {
   target(ray: Ray, tol: number, node: boolean): UV | null {
     const i = this.locked;
     if (i === undefined || !this.mesh) return null;
-    const at = this.pick.trace(i, ray),
+    const at = this.pick.trace(i, ray, this.focus),
       pos = this.pick.path(i, at, at)[0];
-    if (!pos || ray.distanceToPoint(pos) > tol) return null;
+    if (!pos || ray.distanceToPoint(pos) > tol || !this.onSelection(at)) return null;
     // Restore exact corner and midpoint UVs after the Float32 mesh trip.
-    const [u, v] = node ? snapPoint(this.panels[i] ?? [], this.pick.node(i, at), 5e-8) : at;
-    return [Math.max(0, Math.min(WIDTH, u)), Math.max(0, Math.min(HEIGHT, v))];
+    return node ? snapPoint(this.panels[i] ?? [], this.pick.node(i, at), 5e-8) : at;
   }
   /** Capture a panel and the first construction point at pointer down. */
   down(ray: Ray, tol: number) {
-    const hit = this.sample(ray, tol, true);
-    if (!hit) return false;
     if (this.mode === 'pick') {
-      this.stack = this.pick.hits(ray).map((h) => h.panel);
+      if (!this.mesh || !this.panels.length) return false;
+      const hits = this.pick.hits(ray);
+      if (!hits.length) return false;
+      this.stack = hits.map(({ panel, at }) => ({ panel, at }));
       this.index = 0;
       this.selected();
       return true;
     }
+    const hit = this.sample(ray, tol, true);
+    if (!hit) return false;
     this.cursor = hit;
     this.second = !!this.start;
     this.start ??= hit;
@@ -193,7 +213,8 @@ export class LayerEditor {
     const p = this.panels[i];
     if (!p) return;
     const pick = this.pick;
-    v.panel(pick, i, p);
+    const focus = this.mode === 'pick' ? this.cursor?.at : this.focus;
+    v.panel(pick, i, p, focus, 24 / scale);
     if (!this.mode || this.mode === 'pick') return;
     const dot = (u: UV, active = false) =>
       v.dot(pick.path(i, u, u)[0], (active ? 14 : 9) / scale, active);

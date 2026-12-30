@@ -247,3 +247,50 @@ it('tests perspective marker occlusion along the ray through the eye', () => {
   blocker.geometry.dispose();
   blocker.material.dispose();
 });
+
+for (const perspective of [false, true]) {
+  it(`frames square and A4 paper without changing the ${perspective ? 'perspective' : 'parallel'} view direction`, () => {
+    const c = camera();
+    const other = camera();
+    c.setPerspective(perspective);
+    c.orbit(34, -67);
+    c.pan(101, -98);
+    c.magnify(-230);
+    const direction = c.quaternion.clone();
+    c.setPaper(0.2, 0.2);
+    expect(c.quaternion.equals(direction)).toBe(true);
+    expect(c.perspective).toBe(perspective);
+    expect(c.zoom).toBe(1);
+    expect(c.pixelsPerMeter).toBeCloseTo(3200, 8);
+    const center = new Vector3(0.1, 0.1, 0);
+    const projected = center.clone().project(c.active);
+    expect(Math.hypot(projected.x, projected.y)).toBeLessThan(1e-12);
+    c.pan(25, -87);
+    c.magnify(-300);
+    const before = center.clone().project(c.active),
+      zoom = c.zoom;
+    c.setPaper(Math.fround(0.2), Math.fround(0.2));
+    expect(center.clone().project(c.active).distanceTo(before)).toBeLessThan(1e-12);
+    expect(c.zoom).toBe(zoom);
+    c.resize(390, 844);
+    c.reset();
+    expect(center.clone().project(c).length()).toBeLessThan(1e-12);
+    for (const x of [0, 0.2])
+      for (const y of [0, 0.2]) {
+        const corner = new Vector3(x, y, 0).project(c.active);
+        expect(Math.max(Math.abs(corner.x), Math.abs(corner.y))).toBeLessThan(1);
+      }
+    c.setPaper(0.21, 0.297);
+    c.resize(1000, 800);
+    expect(c.position.distanceTo(other.position)).toBeLessThan(1e-12);
+    expect(c.pixelsPerMeter).toBeCloseTo(other.pixelsPerMeter, 8);
+  });
+}
+
+it('rejects invalid dimensions without altering the camera projection', () => {
+  const c = camera(),
+    before = c.projectionMatrix.clone();
+  expect(() => c.setPaper(0, 0.2)).toThrow(RangeError);
+  expect(() => c.setPaper(0.2, Number.NaN)).toThrow(RangeError);
+  expect(c.projectionMatrix.equals(before)).toBe(true);
+});

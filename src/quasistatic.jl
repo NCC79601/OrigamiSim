@@ -78,7 +78,7 @@ function table!(g, H, x, ceiling)
     E=0.0
     @inbounds for i in eachindex(x)
         z=x[i][3]
-        depth=z-clamp(z, 0.0, ceiling)
+        depth=z-clamp(z, 0.0, ceiling isa Real ? ceiling : ceiling[i])
         if !iszero(depth)
             E+=0.5*TABLE_K*depth^2
             g[i]+=Offset3(0, 0, TABLE_K*depth)
@@ -88,11 +88,30 @@ function table!(g, H, x, ceiling)
     return E
 end
 
-function shell_terms!(g, H, x, w, grip, ceiling)
+# Superpose hand contacts in the same energy, gradient and search metric.
+function springs!(g, H, x, springs)
+    cost=0.0
+    @inbounds for s in springs
+        s.active || continue
+        i=s.vertex
+        d=x[i]-s.target
+        cost+=0.5*s.stiffness*_dot3(d, d)
+        g[i]+=s.stiffness*d
+        if H!==nothing
+            for k in (3i - 2):(3i)
+                H[k, k]+=s.stiffness
+            end
+        end
+    end
+    return cost
+end
+
+function shell_terms!(g, H, x, w, grip, ceiling, springs = ())
     p=w.p
     H===nothing || shell_metric!(H, x, p, grip)
     residual!(g, x, p; grab = grip)
     E=energy(x, p; grab = grip)
+    E+=springs!(g, H, x, springs)
     E+=table!(g, H, x, ceiling)
     cost, count, gap=contact!(g, H, x, w.contact, CONTACT_GAP, CONTACT_K)
     @inbounds for i in eachindex(x)
@@ -142,9 +161,28 @@ function hinge_safe(x, y, edges)
     return true
 end
 
-function minimize!(x, w, grip, n; ceiling = Inf, damping = 0.12)
+# Optional view samples of accepted iterates. Allocate the fixed buffers only
+# at the transport boundary. Sampling never changes the line search.
+mutable struct Motion
+    frames::Vector{Vector{Offset3}}
+    used::Int
+end
+Motion(x) = Motion([similar(x) for _ in 1:24], 0)
+function sample_motion!(motion::Motion, x)
+    motion.used==length(motion.frames) && return
+    if motion.used>0
+        prev=motion.frames[motion.used]
+        maximum(i->_normsq(x[i]-prev[i]), eachindex(x))<0.009^2 && return
+    end
+    motion.used+=1
+    copyto!(motion.frames[motion.used], x)
+    return
+end
+
+function minimize!(
+        x, w, grip, n; ceiling = Inf, damping = 0.12, springs = (), motion = nothing)
     for _ in 1:n
-        E, _, _=shell_terms!(w.gradient, w.H, x, w, grip, ceiling)
+        E, _, _=shell_terms!(w.gradient, w.H, x, w, grip, ceiling, springs)
         isfinite(E) ||
             throw(ArgumentError("The sheet became unstable. Try a shorter pull."))
         maximum(_normsq, w.gradient)<1e-14 && break
@@ -160,9 +198,11 @@ function minimize!(x, w, grip, n; ceiling = Inf, damping = 0.12)
                 w.trial[i]=x[i]+alpha*w.step[i]
             end
             if hinge_safe(x, w.trial, w.p.hinge_edges)
-                trial, _, _=shell_terms!(w.gradient, nothing, w.trial, w, grip, ceiling)
+                trial, _, _=shell_terms!(
+                    w.gradient, nothing, w.trial, w, grip, ceiling, springs)
                 if trial<=E+1e-4*alpha*slope
                     copyto!(x, w.trial)
+                    isnothing(motion) || sample_motion!(motion, x)
                     accepted=true
                     break
                 end

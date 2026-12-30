@@ -9,7 +9,6 @@ import {
 } from 'three';
 import { HEIGHT, WIDTH } from './geometry';
 
-const center = new Vector3(WIDTH / 2, HEIGHT / 2, 0);
 const homeTilt = 0.43;
 const home = new Quaternion()
   .setFromAxisAngle(new Vector3(0, 0, 1), 0.105)
@@ -24,6 +23,8 @@ export type AxisView = 'front' | 'back' | 'left' | 'right' | 'top' | 'bottom';
  * Use active when rendering or raycasting. The inherited camera is the parallel lens.
  */
 export class PaperCamera extends OrthographicCamera {
+  private readonly center = new Vector3(WIDTH / 2, HEIGHT / 2, 0);
+  private readonly canvasSize = new Vector2(1, 1);
   private readonly lens = new PerspectiveCamera(42, 1, 0.05, 1.05);
   private usePerspective = false;
   private readonly axis = new Vector3();
@@ -67,13 +68,30 @@ export class PaperCamera extends OrthographicCamera {
     return (this.pixelsPerMeter * perspectiveRadius) / Math.max(depth, this.lens.near);
   }
 
+  /** Fit a new paper size in metres. Keep the lens and viewing direction.
+   * Repeat snapshots of the same size must preserve pan and zoom.
+   */
+  setPaper(width: number, height: number) {
+    if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+      throw new RangeError('Paper dimensions must be positive and finite');
+    }
+    if (Math.abs(width - 2 * this.center.x) < 5e-8 && Math.abs(height - 2 * this.center.y) < 5e-8)
+      return;
+    this.center.set(width / 2, height / 2, 0);
+    this.zoom = 1;
+    this.shift.set(0, 0);
+    this.resize(this.canvasSize.x, this.canvasSize.y);
+    this.place();
+  }
+
   /** Preserve magnification and orientation when resizing the canvas. */
   resize(width: number, height: number) {
     const w = Math.max(1, width),
       h = Math.max(1, height);
+    this.canvasSize.set(w, h);
     // Leave a pointer-width margin around the marked corners on phones.
     const usable = w < 520 ? Math.min(0.76 * w, Math.max(0.48 * w, (w - 122) / 1.15)) : 0.76 * w;
-    this.fit = Math.min((0.8 * h) / HEIGHT, usable / WIDTH);
+    this.fit = Math.min((0.8 * h) / (2 * this.center.y), usable / (2 * this.center.x));
     this.right = w / (2 * this.fit);
     this.left = -this.right;
     this.top = h / (2 * this.fit);
@@ -89,7 +107,7 @@ export class PaperCamera extends OrthographicCamera {
     this.lens.updateProjectionMatrix();
   }
 
-  /** Restore the initial A4 framing, projection and orientation. */
+  /** Restore the current sheet’s initial framing, projection and orientation. */
   reset() {
     this.usePerspective = false;
     this.shift.set(0, 0);
@@ -129,10 +147,13 @@ export class PaperCamera extends OrthographicCamera {
 
   private place() {
     const { x, y } = this.shift;
-    this.position.set(x, y, 1).applyQuaternion(this.quaternion).add(center);
+    this.position.set(x, y, 1).applyQuaternion(this.quaternion).add(this.center);
     this.up.set(0, 1, 0).applyQuaternion(this.quaternion);
     this.updateMatrixWorld();
-    this.lens.position.set(x, y, perspectiveRadius).applyQuaternion(this.quaternion).add(center);
+    this.lens.position
+      .set(x, y, perspectiveRadius)
+      .applyQuaternion(this.quaternion)
+      .add(this.center);
     this.lens.quaternion.copy(this.quaternion);
     this.lens.up.copy(this.up);
     this.lens.updateMatrixWorld();
@@ -197,7 +218,12 @@ export class PaperCamera extends OrthographicCamera {
   }
 
   /** Convert a screen drag to an absolute world offset in metres, bounded by the grip radius. */
-  bendDelta(right: number, upward: number, anchor = center, depth = 0): [number, number, number] {
+  bendDelta(
+    right: number,
+    upward: number,
+    anchor = this.center,
+    depth = 0,
+  ): [number, number, number] {
     return new Vector3(...this.planeDelta(right, upward, anchor, depth))
       .clampLength(0, 0.06 - Number.EPSILON)
       .toArray();

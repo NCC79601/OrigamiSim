@@ -44,7 +44,7 @@ function overlay(sheet: Sheet) {
 it('keeps normals smooth within panels and splits the four sectors of a crossing', () => {
   const sheet = new Sheet();
   const mesh = fan();
-  sheet.update(mesh, null, null, [horizontal, vertical]);
+  sheet.update(mesh, [horizontal, vertical]);
   const index = sheet.geometry.getIndex();
   if (!index) throw new Error('Missing sheet triangles');
   const centers = Array.from({ length: 8 }, (_, i) => index.getX(i * 3));
@@ -69,7 +69,7 @@ it('colours each incident edge on the visible triangle with or without grid line
   const sheet = new Sheet();
   const mesh = fan();
   const scores = [{ ...horizontal }, vertical];
-  sheet.update(mesh, null, null, scores);
+  sheet.update(mesh, scores);
   const layer = overlay(sheet);
   expect(layer.visible).toBe(true);
   expect(layer.material.depthTest).toBe(true);
@@ -86,16 +86,16 @@ it('colours each incident edge on the visible triangle with or without grid line
   const next = fan();
   next.positions[2] = 0.025;
   sheet.setWireframe(true);
-  sheet.update(next, null, null, structuredClone(scores));
+  sheet.update(next, structuredClone(scores));
   expect(layer.geometry.getAttribute('position')).toBe(corners);
   expect(layer.geometry.getAttribute('scoreEdges')).toBe(marks);
   for (let i = 0; i < corners.count; i += 3) expect(corners.getZ(i)).toBeCloseTo(0.025);
   sheet.setWireframe(false);
   expect(layer.visible).toBe(true);
   if (scores[0]) scores[0].kind = 'mountain';
-  sheet.update(next, null, null, scores);
+  sheet.update(next, scores);
   expect(layer.geometry.getAttribute('scoreEdges').getZ(0)).toBe(-1);
-  sheet.update(next, null);
+  sheet.update(next);
   expect(layer.visible).toBe(false);
   sheet.setWireframe(true);
   expect(layer.geometry.getAttribute('scoreEdges').array.every((m: number) => m === 0)).toBe(true);
@@ -104,7 +104,7 @@ it('colours each incident edge on the visible triangle with or without grid line
 
 it('does not extend a segment or split around its interior tip', () => {
   const sheet = new Sheet();
-  sheet.update(fan(), null, null, [{ ...horizontal, a: [x, y] }]);
+  sheet.update(fan(), [{ ...horizontal, a: [x, y] }]);
   const index = sheet.geometry.getIndex();
   if (!index) throw new Error('Missing sheet triangles');
   const marks = overlay(sheet).geometry.getAttribute('scoreEdges');
@@ -123,12 +123,50 @@ it('resolves twelve independent sectors at the intersection of six diagonal scor
   const sheet = new Sheet();
   sheet.update(
     mesh,
-    null,
-    null,
     left.map((a, i) => ({ a, b: right[i] ?? [0, 0], kind: i % 2 ? 'valley' : 'mountain' })),
   );
   const index = sheet.geometry.getIndex();
   if (!index) throw new Error('Missing sheet triangles');
   expect(new Set(Array.from({ length: 12 }, (_, i) => index.getX(3 * i))).size).toBe(12);
+  sheet.dispose();
+});
+
+it('shows only the pressed edges of a bent trace alongside deliberate scores', () => {
+  const mesh = fan();
+  const sheet = new Sheet();
+  const right: Score = { a: [WIDTH, y], b: [x, y], kind: 'valley', pressed: true };
+  const bend: Score = { a: [x, y], b: [WIDTH, HEIGHT], kind: 'mountain', pressed: true };
+  const lines = [vertical, right, bend];
+  sheet.update(mesh, lines);
+  const marks = overlay(sheet).geometry.getAttribute('scoreEdges');
+  // The middle face touches both imprints. The opposite half of the sheet is clean.
+  expect([marks.getX(12), marks.getY(12), marks.getZ(12)]).toEqual([0, -2, 2]);
+  expect(marks.getY(9)).toBe(2);
+  expect(marks.getZ(15)).toBe(-2);
+  expect(marks.getZ(0)).toBe(0);
+  expect(marks.getY(21)).toBe(0);
+  expect(marks.getZ(18)).toBe(-1);
+  right.pressed = false;
+  sheet.update(mesh, lines);
+  expect(overlay(sheet).geometry.getAttribute('scoreEdges').getZ(12)).toBe(1);
+  sheet.update(mesh);
+  expect(overlay(sheet).visible).toBe(false);
+  expect(sheet.geometry.getAttribute('normal').count).toBe(mesh.positions.length / 3);
+  sheet.dispose();
+});
+
+it('preserves an explicit score when pressure also affected part of the same edge', () => {
+  const mesh = fan();
+  const sheet = new Sheet();
+  const partial: Score = { a: [x, y], b: [WIDTH, y], kind: 'mountain', pressed: true };
+  for (const lines of [
+    [partial, horizontal],
+    [horizontal, partial],
+  ]) {
+    sheet.update(mesh, lines);
+    const marks = overlay(sheet).geometry.getAttribute('scoreEdges');
+    expect(marks.getZ(12)).toBe(1);
+    expect(marks.getY(9)).toBe(1);
+  }
   sheet.dispose();
 });

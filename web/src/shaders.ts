@@ -1,5 +1,3 @@
-import { HEIGHT, WIDTH } from './geometry';
-
 // Smooth vertex normals stop at the material boundary of each folded sector.
 // The paper grain is anchored to the material so it follows the moving panel.
 /** Pass panel normals and world positions for two-sided paper lighting. */
@@ -18,17 +16,11 @@ export const vertexShader = `
 export const fragmentShader = `
   uniform highp sampler2D surfaceDepth;
   uniform float screenScale;
-  uniform vec3 axis;
-  uniform float bend;
+  uniform vec2 sheetSize;
   uniform vec2 depthRange;
   uniform vec3 keyLight;
   uniform mat4 lightMatrix;
   uniform highp sampler2D lightDepth;
-  uniform int traceMask;
-  uniform float closure;
-  uniform bool hasCrease;
-  // A endpoint, C height and selected precrease (1..3, zero for a single fold).
-  uniform vec3 pattern;
   varying vec2 materialUV;
   varying vec3 surfaceNormal;
   varying vec3 worldPoint;
@@ -36,10 +28,6 @@ export const fragmentShader = `
     vec3 q = fract(vec3(p.xyx) * vec3(.1031,.1030,.0973));
     q += dot(q,q.yzx + 33.33);
     return fract((q.x + q.y) * q.z);
-  }
-  float stroke(float distanceUV, float radius) {
-    float pixels=abs(distanceUV)/max(length(vec2(dFdx(distanceUV),dFdy(distanceUV))),1.e-8);
-    return 1.-smoothstep(radius*screenScale-.5,radius*screenScale+.5,pixels);
   }
   // Window depth is affine across a triangle, even in perspective. Convert
   // after extrapolation so the proximity thresholds remain in metres.
@@ -108,45 +96,16 @@ export const fragmentShader = `
     float rim = pow(1.-clamp(dot(n,viewDir),0.,1.),3.);
     float ambient = .365 + .112*dot(n,normalize(vec3(-1.,.59,.42)));
     float shade = ambient + .662*key*(1.-.775*shadow()) + .395*fill + .13*rim;
-    float d = dot(axis,vec3(materialUV,1.));
-    float fold = abs(sin(bend*.5));
-    float distanceToFold = abs(d);
-    vec3 paths = vec3(
-      materialUV.y - mix(${HEIGHT}, pattern.x, materialUV.x / ${WIDTH}),
-      materialUV.y - (materialUV.x + .087),
-      materialUV.y - pattern.y
-    );
-    if (closure > 0.) {
-      vec3 dist = abs(paths) * vec3(.7071,.7071,1.);
-      distanceToFold = min(dist.x,min(dist.y,dist.z));
-      fold = sin(closure*1.5707963);
-    }
-    float creaseShade = fold * exp(-distanceToFold * 116.);
     float fibers = grain(floor(materialUV * 3900.)) - .5;
-    float tone = (materialUV.y / ${HEIGHT} - materialUV.x / ${WIDTH}) * .035;
-    vec3 color = base * (shade + tone + .032 * fibers - .135 * creaseShade);
+    vec2 sheetUV = materialUV / max(sheetSize, vec2(1.e-8));
+    float tone = (sheetUV.y - sheetUV.x) * .035;
+    vec3 color = base * (shade + tone + .032 * fibers);
     color += (1.-shade)*vec3(-.026,-.004,.047);
-    vec2 boundary = min(materialUV,vec2(${WIDTH},${HEIGHT})-materialUV);
+    vec2 boundary = min(materialUV,sheetSize-materialUV);
     vec2 edgePx = boundary / max(fwidth(materialUV),vec2(1.e-8));
     float edge = 1.-smoothstep(0.,.95*screenScale,min(edgePx.x,edgePx.y));
     color *= 1.-.84*overlap();
     color = mix(color,vec3(.085,.13,.21),edge*.7);
-    // UV interpolation follows the actual subdivided hinge on each triangle.
-    vec3 blue = vec3(.0185,.1095,.7835);
-    vec3 red = vec3(.75,.045,.065);
-    if (pattern.z > 0.) {
-      float a = (traceMask & 1)!=0 ? stroke(paths.x,.85) : 0.;
-      float b = (traceMask & 2)!=0 ? stroke(paths.y,.85) : 0.;
-      float c = (traceMask & 4)!=0 ? stroke(paths.z,.85) : 0.;
-      color = mix(color,blue,.72*max(a,b));
-      color = mix(color,red,.72*c);
-      // In a simultaneous closure all three folds carry an angle.
-      int selected = 1 << (int(pattern.z)-1);
-      if (hasCrease && (traceMask & selected)!=0 && closure==0.)
-        color = mix(color,pattern.z == 3. ? red : blue,stroke(d,1.5));
-    } else if (hasCrease) {
-      color = mix(color,blue,stroke(d,1.));
-    }
     gl_FragColor = vec4(color,1.);
     #include <colorspace_fragment>
   }
@@ -177,10 +136,13 @@ export const gridFragment = `
     float grid = showGrid ? .35*(1.-smoothstep(0.,.95*screenScale,d)) : 0.;
     // Restrict each score to triangles incident to that material edge. This
     // preserves the visible segment through bends without a depth bias.
-    float width = 1.15*screenScale;
-    vec3 ink = 1.-smoothstep(vec3(width-.5),vec3(width+.5),pixels);
-    float valley = clamp(dot(ink,max(marks,0.)),0.,1.);
-    float mountain = clamp(dot(ink,max(-marks,0.)),0.,1.);
+    // A measured imprint is a finer, translucent stroke. Evaluate each
+    // side independently, including triangles with both kinds of line.
+    vec3 imprint = step(vec3(1.5), abs(marks));
+    vec3 width = mix(vec3(1.15),vec3(.82),imprint)*screenScale;
+    vec3 ink = (1.-smoothstep(width-.5,width+.5,pixels)) * (1.-.35*imprint);
+    float valley = clamp(dot(ink,step(vec3(.5),marks)),0.,1.);
+    float mountain = clamp(dot(ink,step(vec3(.5),-marks)),0.,1.);
     float opacity = max(grid,max(valley,mountain));
     vec3 color = valley >= mountain ? vec3(.0185,.1095,.7835) : vec3(.75,.045,.065);
     if (valley+mountain==0.) color=vec3(.015,.065,.19);

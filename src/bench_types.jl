@@ -1,6 +1,19 @@
 # Persistent operations carry material inputs only. A BenchState is derived
 # from one prefix and treated as immutable after publishing it to History.
-struct Bench end
+struct Bench
+    paper::Symbol
+end
+Bench() = Bench(:a4)
+struct EdgeGrip
+    at::PointUV
+    target::PointUV
+    progress::Float64
+end
+struct Sweep
+    path::Vector{PointUV}
+    release::Bool
+end
+Sweep(path) = Sweep(path, false)
 struct Score
     a::PointUV
     b::PointUV
@@ -34,5 +47,6 @@ struct BenchState
     moved::Bool
     contacts::Int
     residual::Float64
+    held::Union{Nothing, EdgeGrip}
 end
-const HandAction = Union{Score, Mark, Anchor, Pull, Press, Settle}
+const HandAction = Union{Score, Mark, Anchor, Pull, Press, Settle, EdgeGrip, Sweep}
