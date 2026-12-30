@@ -53,11 +53,17 @@ function relax_frame(h, draft, id)
     return h, draft, render_pair(h, c, true, id, draft.state.mesh, draft.residual, start)
 end
 
-function respond(h::History, draft::Union{Nothing, GrabDraft}, cmd, id::UInt32)
+function respond(h::History, draft::Union{Nothing, GrabDraft, PullDraft}, cmd, id::UInt32)
     kind = field(cmd, "type")
+    kind=="pull" && return pull_frame(h, draft, cmd, id)
+    draft isa PullDraft && (draft=nothing)
     kind == "bend" && return grab_frame(h, draft, cmd, id)
     kind == "relax" && return relax_frame(h, draft, id)
+    start=time_ns()
     next, c, preview = transition(h, cmd)
+    if c isa BenchState
+        return next, nothing, render_pair(next, c, preview, id, c.mesh, c.residual, start)
+    end
     # Reuse the reconstructed velocity state when releasing a loaded hold.
     if !preview && held(next)
         start = time_ns()

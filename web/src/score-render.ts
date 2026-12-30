@@ -1,0 +1,108 @@
+import * as THREE from 'three';
+import { creaseVertices } from './geometry';
+import type { Crease, Mesh } from './protocol';
+import type { Score } from './scoring';
+
+function next(i: number) {
+  return i % 3 === 2 ? i - 2 : i + 1;
+}
+
+// Triangles in the wire mesh are CCW in material space. For each uncut
+// edge, join the two corners at each end of the edge. Connected corners
+// share a normal, including around the tip of a finite interior score.
+function connect(
+  index: Uint32Array,
+  vertices: number,
+  cuts: Map<number, number>,
+  marks: Int8Array | null,
+) {
+  const parent = new Uint32Array(index.length);
+  for (let i = 0; i < index.length; i++) parent[i] = i;
+  function root(i: number): number {
+    while (true) {
+      const p = parent[i] ?? i;
+      if (p === i) return i;
+      i = parent[i] = parent[p] ?? p;
+    }
+  }
+  const pending = new Map<number, number>();
+  for (let i = 0; i < index.length; i++) {
+    const j = next(i);
+    const u = index[i] ?? 0,
+      v = index[j] ?? 0;
+    const edge = edgeKey(u, v, vertices);
+    const kind = cuts.get(edge);
+    if (kind !== undefined) {
+      if (marks) {
+        // The barycentric coordinate opposite this edge vanishes on it.
+        // All three corners receive the same triplet of signed edge kinds.
+        const first = i - (i % 3);
+        const opposite = next(j) - first;
+        for (let k = first; k < first + 3; k++) marks[3 * k + opposite] = kind;
+      }
+      continue;
+    }
+    const other = pending.get(edge);
+    if (other === undefined) pending.set(edge, i);
+    else {
+      parent[root(i)] = root(next(other));
+      parent[root(j)] = root(other);
+      pending.delete(edge);
+    }
+  }
+  return root;
+}
+
+function edgeKey(u: number, v: number, vertices: number) {
+  return Math.min(u, v) * vertices + Math.max(u, v);
+}
+
+/** Split only along conforming crease edges. Keep a map from each extra
+ * render vertex to its simulation vertex for position updates during bending.
+ * Scored edges also carry a signed colour label for the depth-tested overlay.
+ */
+export function splitPanels(mesh: Mesh, hinges: readonly Crease[], scores: readonly Score[]) {
+  const vertices = mesh.uvs.length / 2;
+  const index = mesh.indices.slice();
+  const cuts = new Map<number, number>();
+  const marks = scores.length ? new Int8Array(index.length * 3) : null;
+  for (const axis of scores.length ? scores : hinges) {
+    const line = creaseVertices(mesh.uvs, { a: axis.a, b: axis.b, side: 1, angle: 0 });
+    const kind = 'kind' in axis ? (axis.kind === 'valley' ? 1 : -1) : 0;
+    for (let i = 1; i < line.length; i++) {
+      cuts.set(edgeKey(line[i - 1] ?? 0, line[i] ?? 0, vertices), kind);
+    }
+  }
+  const copies: number[] = [];
+  if (cuts.size) {
+    const root = connect(index, vertices, cuts, marks);
+    const render = new Int32Array(index.length).fill(-1);
+    const used = new Uint8Array(vertices);
+    for (let i = 0; i < index.length; i++) {
+      const sector = root(i);
+      const v = index[i] ?? 0;
+      let id = render[sector] ?? -1;
+      if (id < 0) {
+        id = used[v] ? vertices + copies.length : v;
+        if (id !== v) copies.push(v);
+        used[v] = 1;
+        render[sector] = id;
+      }
+      index[i] = id;
+    }
+  }
+  const count = vertices + copies.length;
+  const geometry = new THREE.BufferGeometry();
+  const uv = new Float32Array(count * 2);
+  uv.set(mesh.uvs);
+  copies.forEach((v, i) => {
+    uv.set(mesh.uvs.subarray(2 * v, 2 * v + 2), 2 * (vertices + i));
+  });
+  geometry.setAttribute(
+    'position',
+    new THREE.BufferAttribute(new Float32Array(count * 3), 3).setUsage(THREE.DynamicDrawUsage),
+  );
+  geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  geometry.setIndex(new THREE.BufferAttribute(index, 1));
+  return { geometry, copies, marks };
+}

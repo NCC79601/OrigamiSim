@@ -19,6 +19,12 @@ export const example: FoldDocument = {
 /** History entries are indexed by the number of operations already applied. */
 export function stepName(op?: Op, previous?: Op): string {
   if (!op) return 'A4 sheet';
+  if (op.op === 'bench') return 'Free fold';
+  if (op.op === 'score') return op.kind === 'mountain' ? 'Score mountain' : 'Score valley';
+  if (op.op === 'anchor') return op.panel ? 'Toggle clamp' : 'Toggle pin';
+  if (op.op === 'pull') return 'Pull paper';
+  if (op.op === 'press') return 'Press layers';
+  if (op.op === 'settle') return 'Relax paper';
   if (op.op === 'bend') return 'Hold bend';
   if (op.op === 'pins') return op.points.length ? 'Fix paper' : 'Remove pins';
   if (op.op === 'trace') return `Draw ${'ABC'[strokeIndex(op.a, op.b)]}`;
@@ -34,6 +40,7 @@ export function stepName(op?: Op, previous?: Op): string {
     if (op.right !== previous.right) return 'Move A';
     return `Pre-fold ${op.line}`;
   }
+  if (!('angle' in op)) return 'Edit';
   return op.angle > 0 ? 'Valley fold' : op.angle < 0 ? 'Mountain fold' : 'Unfold';
 }
 
@@ -55,6 +62,8 @@ export function renderHistory(container: HTMLElement, doc: FoldDocument) {
         display = op.horizontal === null ? 'A × B' : `${Math.round(op.horizontal * 1e6) / 1000} mm`;
     }
     if (op?.op === 'collapse') display = `${Math.round(100 * op.progress)}%`;
+    if (op?.op === 'pull')
+      display = `${Math.round(Math.hypot(...(op.path.at(-1) ?? [0, 0, 0])) * 1000)} mm`;
     if (op?.op === 'pins' && op.points.length) display = `${op.points.length} fixed`;
     const key = label + display;
     if (op && (op.op === 'waterbomb' || op.op === 'crease' || op.op === 'clear')) previous = op;

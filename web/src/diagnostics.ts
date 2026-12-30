@@ -3,14 +3,15 @@ import type { FrameState } from './protocol';
 
 /** Time from input to a completed renderer submission, distinct from Julia solve time. */
 export class Diagnostics {
-  private readonly data = { solve: '—', residual: '—', submitted: '—', updates: 0 };
+  private readonly data = { contacts: '—', solve: '—', residual: '—', submitted: '—', updates: 0 };
   private readonly pane: Pane;
   private readonly pending = new Map<number, number>();
   private times: number[] = [];
   /** Attach a collapsible local metrics display. */
   constructor(container: HTMLElement) {
-    this.pane = new Pane({ container, title: 'Paper mesh · no contact' });
+    this.pane = new Pane({ container, title: 'Paper mesh' });
     for (const [key, label] of [
+      ['contacts', 'Self-contact pairs'],
       ['solve', 'Julia solve'],
       ['residual', 'Residual'],
       ['submitted', 'Input to draw'],
@@ -28,6 +29,7 @@ export class Diagnostics {
   /** Track all inputs even when rendering multiple responses in one frame. */
   accept(state: FrameState, start: number) {
     this.pending.set(state.id, start);
+    this.data.contacts = state.bench ? String(state.bench.contacts) : 'Off';
     this.data.solve = `${state.solveMs.toFixed(3)} ms`;
     this.data.residual = `${state.residual.toExponential(2)} N`;
   }

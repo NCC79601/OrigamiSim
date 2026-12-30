@@ -1,0 +1,80 @@
+# A published BenchState belongs to exactly one operation prefix. A draft
+# owns a private mesh, including its evolving plastic rest angles.
+function bench_delta(x)
+    x isa AbstractVector && length(x)==3 || throw(ArgumentError("Expected a 3D pull"))
+    v=Offset3(number(x[1]), number(x[2]), number(x[3]))
+    sum(abs2, v)<=(0.4+1e-12)^2 || throw(ArgumentError("Pull exceeds 400 mm"))
+    return v
+end
+
+function read_hand(raw, kind)
+    kind=="bench" && return Bench()
+    kind=="press" && return Press()
+    kind=="settle" && return Settle()
+    if kind=="score"
+        sign=field(raw, "kind")
+        sign in ("valley", "mountain") || throw(ArgumentError("Select valley or mountain"))
+        return Score(material_point(field(raw, "a")), material_point(field(raw, "b")),
+            sign=="valley" ? VALLEY : MOUNTAIN)
+    end
+    at=material_point(field(raw, "at"))
+    if kind=="anchor"
+        panel=field(raw, "panel")
+        panel isa Bool || throw(ArgumentError("Expected a panel flag"))
+        return Anchor(at, panel)
+    end
+    path=field(raw, "path")
+    path isa AbstractVector && 1<=length(path)<=MAX_SAMPLES ||
+        throw(ArgumentError("Invalid pull path length"))
+    return Pull(at, Offset3[bench_delta(x) for x in path])
+end
+record(::Bench) = (; op = "bench")
+record(::Press) = (; op = "press")
+record(::Settle) = (; op = "settle")
+record(a::Anchor) = (; op = "anchor", at = Tuple(a.at), a.panel)
+record(p::Pull) = (; op = "pull", at = Tuple(p.at), path = map(Tuple, p.path))
+function record(s::Score)
+    return (; op = "score", a = Tuple(s.a), b = Tuple(s.b),
+        kind = s.kind==VALLEY ? "valley" : "mountain")
+end
+active_crease(::BenchState) = nothing
+layout_state(::BenchState) = nothing
+bench_info(::Pattern) = nothing
+function bench_info(b::BenchState)
+    return (; scores = map(record, b.scores),
+        anchors = map(record, b.anchors), b.moved, b.contacts)
+end
+
+function advance(::Pattern, ::Bench)
+    return BenchState(Score[], Anchor[], scored_mesh(Score[]), false, 0, 0.0)
+end
+advance(::Pattern, ::HandAction) = throw(ArgumentError("Start free folding first"))
+advance(b::BenchState, a::Score) = add_score(b, a)
+advance(b::BenchState, a::Anchor) = toggle_anchor(b, a)
+advance(b::BenchState, a::Pull) = replay_pull(b, a)
+advance(b::BenchState, ::Press) = compress(b, true)
+advance(b::BenchState, ::Settle) = compress(b, false)
+advance(::BenchState, ::Pins) = throw(ArgumentError("Use a free fold anchor"))
+advance(::BenchState, ::Fold) = throw(ArgumentError("Drag a point on the paper"))
+advance(::BenchState, ::Bend) = throw(ArgumentError("Use a free fold pull"))
+function start_bend(::BenchState, ::PointUV, pins = ())
+    throw(ArgumentError("Use a free fold pull"))
+end
+bend_issue(::BenchState, mesh) = nothing
+
+function pull_frame(h, draft, cmd, id)
+    start=time_ns()
+    b=active(h)
+    b isa BenchState || throw(ArgumentError("Start free folding first"))
+    if haskey(cmd, "at")
+        draft=begin_pull(b, material_point(cmd["at"]))
+    end
+    draft isa PullDraft || throw(ArgumentError("Start a new pull"))
+    finish=get(cmd, "finish", false)
+    finish isa Bool || throw(ArgumentError("Invalid finish flag"))
+    pull_sample!(draft, bench_delta(field(cmd, "delta")))
+    state=bench_result(b, draft.mesh, draft.work)
+    next=finish ? push_state(h, draft.op, state) : h
+    pair=render_pair(next, state, !finish, id, state.mesh, state.residual, start)
+    return next, finish ? nothing : draft, pair
+end

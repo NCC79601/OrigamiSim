@@ -183,6 +183,19 @@ export class PaperCamera extends OrthographicCamera {
       .toArray();
   }
 
+  /** Slide the grip along its viewing ray to provide finger clearance above
+   * the work surface. The projected target remains under the pointer. The
+   * wheel offsets this starting depth. No material crease enters this map. */
+  pullDelta(right: number, upward: number, anchor: Vector3, depth: number, lift: boolean) {
+    const flat = new Vector3(...this.planeDelta(right, upward, anchor));
+    const ray = new Vector3(...this.planeDelta(right, upward, anchor, 1)).sub(flat);
+    if (lift && ray.z > 0.35) {
+      const height = Math.min(0.04, 0.72 * flat.length());
+      depth += Math.max(0, (height - anchor.z - flat.z) / ray.z);
+    }
+    return flat.addScaledVector(ray, depth).clampLength(0, 0.4).toArray();
+  }
+
   /** Convert a screen drag to an absolute world offset in metres, bounded by the grip radius. */
   bendDelta(right: number, upward: number, anchor = center, depth = 0): [number, number, number] {
     return new Vector3(...this.planeDelta(right, upward, anchor, depth))

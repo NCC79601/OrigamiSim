@@ -43,9 +43,11 @@ struct Bend
     path::Vector{Offset3}
 end
 struct Release end
+include("bench_types.jl")
 const Operation = Union{
-    Crease, Fold, Clear, Bend, Release, Waterbomb, Trace, SelectLine, Collapse, Pins}
-const Pattern = Union{Nothing, Crease, Waterbomb}
+    Crease, Fold, Clear, Bend, Release, Waterbomb, Trace,
+    SelectLine, Collapse, Pins, Bench, HandAction}
+const Pattern = Union{Nothing, Crease, Waterbomb, BenchState}
 
 struct History
     ops::Vector{Operation}
@@ -91,6 +93,8 @@ end
 
 function read_op(raw)::Operation
     kind = field(raw, "op")
+    kind in ("bench", "score", "anchor", "pull", "press", "settle") &&
+        return read_hand(raw, kind)
     kind == "waterbomb" && return read_layout(raw)
     kind == "pins" && return read_pins(field(raw, "points"))
     kind == "trace" &&
@@ -144,6 +148,10 @@ function append_op(h::History, op::Operation)
            (!(op isa Clear) || isempty(pinned_points(h)))
         return h
     end
+    return push_state(h, op, state)
+end
+
+function push_state(h, op, state)
     h.cursor < MAX_OPS || throw(ArgumentError("History limit reached"))
     return History(push!(h.ops[1:h.cursor], op), push!(h.states[1:h.cursor], state), h.cursor+1)
 end

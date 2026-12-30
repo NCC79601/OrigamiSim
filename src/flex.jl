@@ -107,7 +107,7 @@ end
 Prepare a transient XPBD grab near A4 material point `at` (m), preserving
 the unloaded crease shape and storing the initial position of the grabbed node.
 """
-function start_bend(c::Pattern, at::PointUV, pins = ())
+function start_bend(c::Union{Nothing, Crease, Waterbomb}, at::PointUV, pins = ())
     spec = paper_spec(:a4)
     (0 <= at[1] <= spec.width && 0 <= at[2] <= spec.height) ||
         throw(ArgumentError("grab outside the A4 sheet"))

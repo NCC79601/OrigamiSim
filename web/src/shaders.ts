@@ -154,8 +154,11 @@ export const fragmentShader = `
 
 /** Draw only the visible triangle edges, using the same rasterization as the sheet. */
 export const gridVertex = `
+  attribute vec3 scoreEdges;
+  varying vec3 marks;
   varying vec3 bary;
   void main(){
+    marks=scoreEdges;
     int corner=gl_VertexID%3;
     bary=corner==0?vec3(1.,0.,0.):corner==1?vec3(0.,1.,0.):vec3(0.,0.,1.);
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
@@ -165,12 +168,23 @@ export const gridVertex = `
 /** Use screen-space distances to keep a consistent line width under rotation. */
 export const gridFragment = `
   uniform float screenScale;
+  uniform bool showGrid;
+  varying vec3 marks;
   varying vec3 bary;
   void main(){
     vec3 pixels = bary / max(sqrt(dFdx(bary)*dFdx(bary)+dFdy(bary)*dFdy(bary)),vec3(1.e-8));
     float d = min(pixels.x,min(pixels.y,pixels.z));
-    float opacity = 1. - smoothstep(0.,.95*screenScale,d);
-    gl_FragColor = vec4(.015,.065,.19,.35*opacity);
+    float grid = showGrid ? .35*(1.-smoothstep(0.,.95*screenScale,d)) : 0.;
+    // Restrict each score to triangles incident to that material edge. This
+    // preserves the visible segment through bends without a depth bias.
+    float width = 1.15*screenScale;
+    vec3 ink = 1.-smoothstep(vec3(width-.5),vec3(width+.5),pixels);
+    float valley = clamp(dot(ink,max(marks,0.)),0.,1.);
+    float mountain = clamp(dot(ink,max(-marks,0.)),0.,1.);
+    float opacity = max(grid,max(valley,mountain));
+    vec3 color = valley >= mountain ? vec3(.0185,.1095,.7835) : vec3(.75,.045,.065);
+    if (valley+mountain==0.) color=vec3(.015,.065,.19);
+    gl_FragColor = vec4(color,opacity);
     #include <colorspace_fragment>
   }
 `;

@@ -1,6 +1,6 @@
-# OrigamiSim protocol 1.3.0
+# OrigamiSim protocol 1.4.0
 
-A localhost WebSocket at `/ws` carries UTF-8 JSON and little-endian binary mesh snapshots. Each connection owns a separate history. Reconnect by loading the last acknowledged document. A flat A4 sheet occupies [0, 0.210] × [0, 0.297] m with its origin at lower left, front normal +Z. Geometry uses SI units. A positive angle in radians is a valley, a negative angle a mountain. No self-contact in v1. The single-crease range is ±175 degrees.
+A localhost WebSocket at `/ws` carries UTF-8 JSON and little-endian binary mesh snapshots. Each connection owns a separate history. Reconnect by loading the last acknowledged document. A flat A4 sheet occupies [0, 0.210] × [0, 0.297] m with its origin at lower left, front normal +Z. Geometry uses SI units. A positive angle in radians is a valley, a negative angle a mountain. Self-contact is active on the free folding bench. The single-crease range is ±175 degrees.
 
 ## Document and commands
 
@@ -24,7 +24,7 @@ The `waterbomb` field of the state contains the operation fields plus the resolv
 
 For the precrease layout, the crossing is at (x, 0.087 + x) with x = 0.210² / (0.507 − right). Insert cuts in descending order of the first endpoint's height, breaking ties by increasing horizontal coordinate. Vertices within 10⁻¹² m of a cut belong to it. A coarse triangle altitude below 0.1 mm rejects the edit, including during validation of the redo suffix. A rejected draft may be skipped as the pointer crosses this range. A rejected commit restores the previous state.
 
-The server sends `{"type":"hello","version":"1.3.0"}` and an initial snapshot with request id 0. Every client command has a positive integer `id` in the uint32 range, increasing within a connection, and a `type`. Commands are applied in order.
+The server sends `{"type":"hello","version":"1.4.0"}` and an initial snapshot with request id 0. Every client command has a positive integer `id` in the uint32 range, increasing within a connection, and a `type`. Commands are applied in order.
 
 | type | additional fields | result |
 | --- | --- | --- |
@@ -43,6 +43,18 @@ A successful command produces one JSON `state` followed by one binary mesh. Stat
 ## Flexible preview
 
 Each connection owns one temporary grab. Each accepted bend sample advances the same refined discrete shell (explicit pins or a default support near the farthest corner, soft grab at the closest material vertex). No time values or mesh indices enter the document. Supplying a new starting point replaces any uncommitted gesture. Once relaxation starts the grab cannot resume. Other commands discard temporary motion. An ordinary drag followed by relaxation leaves history and redo intact. Cancelling restores the committed state, including a previous hold. Failed requests discard transient state. Loading or stepping back to a held bend replays the recorded displacements on the same unloaded material pattern. The final unloaded solution uses the exact single-fold geometry. Residuals on free vertices include the grab spring while active. Reactions at pinned nodes are excluded. Intermediate values do not imply convergence. A refined triangle altitude below 5 mm precludes bending. Unstable steps with nonfinite values or edge length ratios outside [0.5, 1.5] are rejected.
+
+## Free folding on a table
+
+The following operations use a separate general shell state. The old template commands remain available for replay. A bench never calls the template or a prescribed folding trajectory.
+
+- `{"op":"bench"}` starts a new flat A4 workspace with a table at z = 0. A new bench resets its scores, restraints and deformation. A clear exits to the ordinary blank sheet.
+- `{"op":"score","a":[0,0.25],"b":[0.21,0.04],"kind":"valley"}` adds a boundary-to-boundary chord. Kind is valley or mountain. Up to six distinct scores are allowed before manipulation. Reject cuts that leave sliver elements. Scores split triangles, soften hinges and give a signed initial rest bias. They do not prescribe the motion.
+- `{"op":"anchor","at":[0.1,0.04],"panel":true}` toggles a clamp at a material point. A panel clamp fixes all mesh nodes of the cell bounded by scores around that point. A point pin fixes just the closest node. Restraints fix the current 3D position and remain in subsequent solves.
+- `{"op":"pull","at":[0.001,0.19],"path":[[0.04,0,0.025]]}` applies a spring at the nearest material node selected by the hit. Reject the pull if that node is fixed. Each world displacement in metres is relative to its initial position, at most 0.4 m. Up to 600 samples. Ending a pull pauses the current shape and allows another grab. Plastic rest angles on scores derive from the measured dihedrals.
+- `{"op":"press"}` lowers a horizontal platen onto the current shape. `{"op":"settle"}` removes hand and platen forces and performs a fixed number of relaxation iterations. These operations have no pattern parameters.
+- The streaming command `{"type":"pull","id":5,"at":[0.07,0.1],"delta":[0.001,0,0.01],"finish":false}` starts on at, then continues without at. Finish commits all samples as one operation. Other commands discard the draft. Preview and replay use the same solver.
+- State field `bench` is null outside this workspace. Otherwise it reports scores, anchors, whether the mesh has moved, and the active self-contact count. Every binary snapshot uses the usual mesh format. See the manual for the contact tolerance, discretization and quantitative limits.
 
 ## Mesh snapshot
 

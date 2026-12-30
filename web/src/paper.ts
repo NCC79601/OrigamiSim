@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { creaseVertices, HEIGHT, WIDTH } from './geometry';
 import type { Crease, Layout, Mesh } from './protocol';
+import { splitPanels } from './score-render';
+import type { Score } from './scoring';
 import { fragmentShader, gridFragment, gridVertex, vertexShader } from './shaders';
 
 // Only active hinges are sharp. During a simultaneous collapse all three
@@ -21,61 +23,20 @@ function hinges(
   return axes.filter((_, i) => mask & (1 << i) && (closing || selected === 1 << i));
 }
 
-// Each cut divides the triangles into two material half-planes. A corner
-// needs a distinct render vertex for each occupied sector of its incident
-// cuts, including the six sectors at the waterbomb centre.
-function splitPanels(mesh: Mesh, axes: Crease[]) {
-  const vertices = mesh.uvs.length / 2;
-  const index = mesh.indices.slice();
-  const sectors = new Map<number, Map<number, number>>();
-  const incident = new Uint8Array(vertices);
-  const copies: number[] = [];
-  axes.forEach((axis, i) => {
-    for (const v of creaseVertices(mesh.uvs, axis)) {
-      incident[v] = (incident[v] ?? 0) | (1 << i);
-      if (!sectors.has(v)) sectors.set(v, new Map());
-    }
-  });
-  for (let i = 0; i < index.length && axes.length; i += 3) {
-    let x = 0,
-      y = 0;
-    for (let j = i; j < i + 3; j++) {
-      const k = 2 * (index[j] ?? 0);
-      x += mesh.uvs[k] ?? 0;
-      y += mesh.uvs[k + 1] ?? 0;
-    }
-    let region = 0;
-    axes.forEach(({ a, b }, k) => {
-      if ((b[0] - a[0]) * (y - 3 * a[1]) > (b[1] - a[1]) * (x - 3 * a[0])) region |= 1 << k;
-    });
-    for (let j = i; j < i + 3; j++) {
-      const v = index[j] ?? 0;
-      const mapping = sectors.get(v);
-      if (!mapping) continue;
-      const key = region & (incident[v] ?? 0);
-      let render = mapping.get(key);
-      if (render === undefined) {
-        render = mapping.size ? vertices + copies.length : v;
-        if (render !== v) copies.push(v);
-        mapping.set(key, render);
-      }
-      index[j] = render;
-    }
-  }
-  const count = vertices + copies.length;
-  const geometry = new THREE.BufferGeometry();
-  const uv = new Float32Array(count * 2);
-  uv.set(mesh.uvs);
-  copies.forEach((v, i) => {
-    uv.set(mesh.uvs.subarray(2 * v, 2 * v + 2), 2 * (vertices + i));
-  });
-  geometry.setAttribute(
-    'position',
-    new THREE.BufferAttribute(new Float32Array(count * 3), 3).setUsage(THREE.DynamicDrawUsage),
+function sameScores(previous: readonly Score[], current: readonly Score[]) {
+  return (
+    previous.length === current.length &&
+    current.every(({ a, b, kind }, i) => {
+      const old = previous[i];
+      return (
+        old?.kind === kind &&
+        old.a[0] === a[0] &&
+        old.a[1] === a[1] &&
+        old.b[0] === b[0] &&
+        old.b[1] === b[1]
+      );
+    })
   );
-  geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-  geometry.setIndex(new THREE.BufferAttribute(index, 1));
-  return { geometry, copies };
 }
 
 /** Two-sided sheet with smooth panel shading and an optional simulation grid. */
@@ -86,6 +47,8 @@ export class Sheet extends THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial
   private readonly traceMask = { value: 0 };
   private readonly closure = { value: 0 };
   private readonly hasCrease = { value: false };
+  private readonly showGrid = { value: false };
+  private marks: Int8Array | null = null;
   private readonly grid: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
   private readonly screenScale = { value: 1 };
   private readonly surfaceDepth: { value: THREE.Texture | null } = { value: null };
@@ -96,6 +59,7 @@ export class Sheet extends THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial
     layout: Layout | null;
     mask: number;
     closing: boolean;
+    scores: readonly Score[];
   } | null = null;
   private seam: number[] = [];
   private copies: number[] = [];
@@ -129,7 +93,7 @@ export class Sheet extends THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial
       new THREE.ShaderMaterial({
         vertexShader: gridVertex,
         fragmentShader: gridFragment,
-        uniforms: { screenScale: this.screenScale },
+        uniforms: { screenScale: this.screenScale, showGrid: this.showGrid },
         side: THREE.DoubleSide,
         transparent: true,
         forceSinglePass: true,
@@ -146,8 +110,9 @@ export class Sheet extends THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial
 
   /** Toggle a depth-tested overlay of the actual simulation triangles. */
   setWireframe(enabled: boolean) {
-    this.grid.visible = enabled;
-    if (enabled && this.visible) this.updateGrid();
+    this.showGrid.value = enabled;
+    if (enabled && !this.grid.visible && this.visible) this.updateGrid();
+    this.grid.visible = enabled || !!this.marks;
   }
 
   /** Supply the matching opaque depth before drawing the current view. */
@@ -163,9 +128,11 @@ export class Sheet extends THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial
     if (!index) return;
     const pos = this.geometry.getAttribute('position');
     let corners = this.grid.geometry.getAttribute('position');
-    if (!corners || corners.count !== index.count) {
-      this.grid.geometry.dispose();
-      this.grid.geometry = new THREE.BufferGeometry();
+    if (!corners) {
+      this.grid.geometry.setAttribute(
+        'scoreEdges',
+        new THREE.BufferAttribute(this.marks ?? new Int8Array(3 * index.count), 3),
+      );
       corners = new THREE.BufferAttribute(new Float32Array(3 * index.count), 3).setUsage(
         THREE.DynamicDrawUsage,
       );
@@ -184,10 +151,12 @@ export class Sheet extends THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial
     layout: Layout | null,
     mask: number,
     closing: boolean,
+    scores: readonly Score[],
   ) {
     const old = this.topology;
     return (
       old &&
+      sameScores(old.scores, scores) &&
       old.mask === mask &&
       old.closing === closing &&
       old.layout?.line === layout?.line &&
@@ -204,8 +173,16 @@ export class Sheet extends THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial
     );
   }
 
-  /** Update the deformed sheet while retaining buffers for unchanged topology. */
-  update(mesh: Mesh, crease: Crease | null, layout: Layout | null = null) {
+  /** Update positions while reusing unchanged topology. Free scores provide
+   * the full crease pattern and supersede single-line and layout colouring.
+   */
+  update(
+    mesh: Mesh,
+    crease: Crease | null,
+    layout: Layout | null = null,
+    scores: readonly Score[] = [],
+  ) {
+    if (scores.length) layout = null;
     // Resolved coordinates come from Julia, including an unlinked C coincident with P.
     if (layout) this.pattern.set(layout.right, layout.height, { A: 1, B: 2, C: 3 }[layout.line]);
     else this.pattern.set(0, 0, 0);
@@ -213,15 +190,27 @@ export class Sheet extends THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial
     this.traceMask.value = mask;
     this.closure.value = layout?.closure ?? 0;
     const closing = this.closure.value > 0;
-    if (!this.matches(mesh, crease, layout, mask, closing)) {
+    if (!this.matches(mesh, crease, layout, mask, closing, scores)) {
       this.seam = crease ? creaseVertices(mesh.uvs, crease) : [];
       this.path.length = 0;
       for (const _ of this.seam) this.path.push(new THREE.Vector3());
       this.geometry.dispose();
-      const split = splitPanels(mesh, hinges(crease, layout, mask, closing));
+      const split = splitPanels(mesh, hinges(crease, layout, mask, closing), scores);
+      this.grid.geometry.dispose();
+      this.grid.geometry = new THREE.BufferGeometry();
+      this.marks = split.marks;
+      this.grid.visible = this.showGrid.value || !!this.marks;
       this.geometry = split.geometry;
       this.copies = split.copies;
-      this.topology = { uvs: mesh.uvs, indices: mesh.indices, crease, layout, mask, closing };
+      this.topology = {
+        uvs: mesh.uvs,
+        indices: mesh.indices,
+        crease,
+        layout,
+        mask,
+        closing,
+        scores: scores.map(({ a, b, kind }) => ({ a: [...a], b: [...b], kind })),
+      };
     }
     const pos = this.geometry.getAttribute('position');
     pos.array.set(mesh.positions);
@@ -238,7 +227,7 @@ export class Sheet extends THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial
     this.geometry.computeBoundingSphere();
     if (this.grid.visible) this.updateGrid();
     this.visible = true;
-    this.hasCrease.value = !!crease;
+    this.hasCrease.value = !!crease && !this.marks;
     this.bend.value = crease?.angle ?? 0;
     if (crease) {
       const { a, b } = crease;

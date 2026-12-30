@@ -23,6 +23,8 @@ import {
   Undo2,
   Waves,
 } from 'lucide';
+import './bench.css';
+import { FreeTools } from './bench';
 import { Bending } from './bending';
 import { StudioClient } from './client';
 import { Diagnostics } from './diagnostics';
@@ -129,6 +131,7 @@ function updateTools() {
   const tucking = isTucking(),
     guided = drawing && manual;
   const available = online && !!current?.crease && !drawing && !held;
+  button('free').disabled = !online;
   button('make').disabled = !online || held;
   button('fix').hidden = button('unfix').hidden = !bendMode || held || drawing;
   button('unfix').hidden ||= !current?.pins.length;
@@ -184,6 +187,7 @@ function updateTools() {
                   : current.waterbomb && current.crease.angle === 0
                     ? 'Drag the square to move A · circle to fold'
                     : 'Drag the round handle up or down to fold';
+  free.sync(current?.bench ?? null, online);
 }
 function restore() {
   if (committed && current) {
@@ -227,6 +231,7 @@ function showDrawing() {
   } else scene.show(blank, null);
 }
 function mode(bend: boolean) {
+  if (current?.bench) return;
   if (!online || heldPoint()) return;
   if (bend && current?.waterbomb?.closure) {
     hint('Reopen the base before bending.');
@@ -274,6 +279,7 @@ const scene = new PaperScene(canvas, {
     tuck(p, final);
   },
   pin(at, index) {
+    if (current?.bench) return free.anchor(at, index);
     if (!current || !committed || heldPoint()) return;
     const points = current.pins.slice();
     if (index >= 0) points.splice(index, 1);
@@ -295,19 +301,20 @@ const scene = new PaperScene(canvas, {
     if (p) send({ type: 'commit', op: editLayout(p, { right }) });
   },
   bendStart(at) {
-    if (online) bending.start(at);
+    if (online) bending.start(at, !!current?.bench);
   },
   bendMove(delta) {
     bending.move(delta);
   },
   bendEnd() {
-    bending.end(keep);
+    bending.end(!!current?.bench || keep);
   },
   commit,
   cancel,
   hint,
   rendered: (id) => stats.rendered(id),
   draw(a, b) {
+    if (current?.bench) return free.score(a, b);
     const index = strokeIndex(a, b);
     const prior =
       current?.crease && !current.waterbomb ? strokeIndex(current.crease.a, current.crease.b) : -1;
@@ -328,6 +335,7 @@ const scene = new PaperScene(canvas, {
   },
 });
 scene.setBendMode(true);
+const free = new FreeTools(scene, (op) => send({ type: 'commit', op }));
 const client = new StudioClient({
   ready(on) {
     online = on;
@@ -347,12 +355,24 @@ const client = new StudioClient({
   frame(state, mesh, start) {
     if (state.id === 0) {
       blank = mesh;
-      send({ type: 'load', document: example });
+      const first: FoldDocument = new URLSearchParams(location.search).has('free')
+        ? { version: 1, paper: 'a4', ops: [{ op: 'bench' }], cursor: 1 }
+        : example;
+      send({ type: 'load', document: first });
       return;
     }
     if (state.document) {
       bending.settled();
       doc = state.document;
+      if (state.bench || current?.bench) {
+        drawing = manual = closing = keep = pinMode = false;
+        bendMode = false;
+        if (!state.bench) {
+          scene.freeFold(null);
+          scene.setDrawMode(false);
+          scene.setBendMode(false);
+        }
+      }
       const at = heldPoint();
       if (at) {
         drawing = false;
@@ -411,6 +431,7 @@ const client = new StudioClient({
     }
     if (!drawing) {
       stats.accept(state, start);
+      if (state.bench) free.report(state.bench);
       scene.show(mesh, state.crease, state.waterbomb, !state.bendIssue);
       if (state.preview && state.waterbomb) {
         if (isTucking()) showClosure(state.waterbomb.closure ?? 0);
@@ -431,7 +452,7 @@ const client = new StudioClient({
 });
 
 const bending = new Bending(client, () => {
-  bending.end(keep);
+  bending.end(!!current?.bench || keep);
   hint('Reached 600 steps. Start a new drag to continue.');
 });
 
@@ -484,6 +505,7 @@ button('release').onclick = () => {
   updateTools();
 };
 function drawNext() {
+  if (current?.bench) return;
   manual = !!mask();
   closing = false;
   drawMode(true);
@@ -500,7 +522,22 @@ button('unfix').onclick = () => {
   pinMode = false;
   send({ type: 'commit', op: { op: 'pins', points: [] } });
 };
+button('free').onclick = () => {
+  scene.cancelGesture();
+  scene.resetCamera();
+  send({ type: 'commit', op: { op: 'bench' } });
+};
 button('make').onclick = () => {
+  if (current?.bench) {
+    scene.cancelGesture();
+    scene.resetCamera();
+    send({ type: 'commit', op: { op: 'clear' } });
+    client.afterEdits(() => {
+      manual = true;
+      drawMode(true);
+    });
+    return;
+  }
   if (!online || heldPoint()) return;
   scene.cancelGesture();
   closing = false;
@@ -645,6 +682,14 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault();
     navigate(e.shiftKey ? 'redo' : 'undo');
   } else if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+    if (current?.bench) {
+      if (key === 'p') free.choose('point');
+      if (key === 'b' || key === 'f') free.choose('pull');
+      if (key === 'c') free.choose('valley');
+      if (key === 'm') button('wire').click();
+      if (key === 'r') scene.resetCamera();
+      return;
+    }
     if (key === 'f' || key === 'b') mode(key === 'b');
     if (key === 'c') drawNext();
     if (key === 'p' && !heldPoint()) {

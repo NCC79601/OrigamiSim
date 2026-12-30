@@ -7,6 +7,7 @@ module OrigamiSim
 
 using HTTP: HTTP
 using JSON: JSON
+using LinearAlgebra: Symmetric, cholesky!, ldiv!
 using PrecompileTools: @compile_workload
 using StaticArrays: SMatrix, SVector
 
@@ -30,6 +31,11 @@ include("handfold.jl")
 include("flex.jl")
 include("pattern_mesh.jl")
 include("collapse.jl")
+include("contact.jl")
+include("quasistatic.jl")
+include("bench_mesh.jl")
+include("bench_motion.jl")
+include("bench.jl")
 include("protocol.jl")
 include("gestures.jl")
 include("server.jl")
@@ -48,6 +54,14 @@ export start_server, serve
     first=append_op(h, Trace(PointUV(0, 0.297), PointUV(0.210, 0.087)))
     second=append_op(first, Trace(PointUV(0, 0.087), PointUV(0.210, 0.297)))
     snapshot(second, active(second), false, UInt32(4))
+    bench=append_op(h, Bench())
+    marked=append_op(bench, Score(PointUV(0, 0.14), PointUV(0.21, 0.17), VALLEY))
+    anchored=append_op(marked, Anchor(PointUV(0.1, 0.02), true))
+    pull=parse_command("""{"type":"pull","at":[0.11,0.23],"delta":[0.0,-0.002,0.004],"finish":true}""")
+    moved, _, _=respond(anchored, nothing, pull, UInt32(5))
+    respond(
+        moved, nothing, parse_command(JSON.json((;
+            type = "load", document = document(moved)))), UInt32(6))
     # Warm the topologies and exact request shapes used by pointer events.
     grab = parse_command("""{"type":"bend","at":[0.16,0.23],"delta":[0.01,0.01,0.02],"hold":false}""")
     hold = parse_command("""{"type":"bend","delta":[0.01,0.01,0.03],"hold":true}""")

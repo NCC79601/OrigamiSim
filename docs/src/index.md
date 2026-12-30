@@ -2,7 +2,7 @@
 
 Run `make setup` once at the repository root, then `make demo` and open
 [the local studio](http://127.0.0.1:8765). Draw a single straight crease,
-choose **Fold by hand** for blank A4, or start with the **Waterbomb** preset.
+choose **Free fold** for a blank flexible sheet, or open the **Guided demo**.
 
 ## Inspect overlapping panels
 
@@ -20,7 +20,88 @@ A depth pass darkens edges of the more distant surface. Mesh lines are drawn
 only at the visible triangle depth. Markers are hidden when a nearer layer
 covers their centre. These visual cues do not enforce physical self-contact.
 
-## Pull on the paper
+## Free folding with self-contact
+
+Use [Free fold](http://127.0.0.1:8765/?free) to start with flat A4. Score
+up to six edge-to-edge straight lines, choosing valley or mountain for
+each stroke. The drawing tools snap to nearby corners, bisectors, edge
+marks, axis alignments and existing intersections. The solver receives
+only the final material endpoints and polarity.
+
+For example, draw the two valley diagonals of the upper square, then a
+horizontal mountain through their crossing. Clamp the lower panel. Pull
+one end of the mountain inward and diagonally down, release it and pull
+the other end. Drag the upper edge toward the lower panel. When the layers
+are tucked, press them against the table. Try swapping the first two pulls,
+or inspect the intermediate shape after one pull. The history contains
+the grip samples and clamp locations. There is no progress parameter,
+opposite-wing constraint, panel target pose or final triangle snap.
+
+### Material and hand model
+
+Each chord splits convex material cells. Triangulation and shared edge
+subdivision result in up to 128 triangles for the current input limits.
+Reject triangles with a rest altitude below 3 mm. The standard three
+scores yield 81 vertices and 128 triangles. Anchor a region by fixing all
+its nodes, including boundary nodes, at their current positions. A point
+pin fixes the nearest material vertex. Remove all restraints before
+adding a line to an unmoved sheet. Topology stays fixed after the first pull.
+
+The table solver uses the same constant-strain membrane and dihedral
+energy and exact gradient as Bend [Grinspun2003](@cite). For tractability
+on a coarse mesh the effective Young's modulus is 2 MPa and the effective
+bending thickness is 2 mm. These numerical parameters are independent of
+the contact gap. Scored hinges have one tenth of the original bending
+stiffness and an initial signed rest bias of 0.32 rad. The work surface
+holds the initial scoring diagram flat until manipulation starts. After
+each pull increment and each platen increment, update a scored rest angle
+only when its measured dihedral has advanced beyond its previous maximum
+in the scored direction. This simple rate-independent crease memory is
+uncalibrated. Ordinary panel hinges retain elastic bending.
+
+A grip is a 6 N/m spring attached to one node. A green marker shows the
+target and the blue marker follows the material. Optional automatic lift
+slides the target up its viewing ray, keeping it under the cursor. The
+clearance grows with pointer travel up to 40 mm where the ray has enough
+vertical component. The wheel adds a depth offset. Only the resulting
+3D target displacements enter replay. Motion is subdivided in nominal
+8 mm increments, capped at 24 per sample. Each increment has up to six
+damped Gauss–Newton iterations. Releasing the grip pauses at the last
+iterate. The reported residual is measured without the hand force.
+
+### Collision handling and pressing
+
+The table at zero and the descending upper platen each penalize intrusion
+with a unilateral quadratic potential of stiffness 16,000 N/m per vertex.
+Press layers starts at the highest point and reaches 3 mm in 24 increments
+with up to five iterations per increment. It removes the platen and runs
+up to 40 relaxation iterations. Relax alone runs up to 20. A press does
+not determine fold direction. Pressing before a flap is tucked can flatten
+it on the wrong side.
+
+For every vertex and nonincident triangle, and every two edges without a
+common endpoint, let d be their closest distance. The potential per pair
+is 0.5 k max(0, g − d)² with k = 12,000 N/m and g = 1 mm. Barycentric
+weights distribute the normal force. A swept bounding-box test and
+conservative advancement along separating planes limit the step before
+energy backtracking. Each plane is checked over the whole proposed linear
+motion using all endpoint pairs. A separate dihedral check rejects foldovers
+at shared edges. The positive semidefinite contact metric uses the current
+distance gradient. A damped dense Cholesky solve computes the search direction
+on the free coordinates. Contact changes and plastic updates are discrete.
+
+The displayed count measures active primitive pairs. Several pairs can
+describe one contact patch. The gap is a soft tolerance, especially near
+a common apex. This model omits friction, gravity, a solid thickness
+volume and continuous time dynamics. Near-parallel contacts may have
+multiple closest points. Short iteration budgets, the damping term and
+line search can leave a residual. A low residual alone does not prove
+that a fold has the intended layer order. The tests cast rays into each
+wing, check the material labels of the four hits and compare mirrored
+pulls. Tests also cover contact gradients, swept crossings, fixed anchors,
+a different pattern and exact replay of saved browser gestures.
+
+## Pull on the paper with Bend
 
 In **Bend** mode, drag a point on either panel. Press **M** to show
 the simulation mesh. The ray hit becomes a material point, and a spring pulls
@@ -53,9 +134,9 @@ targets in meters, one per solver frame. Undo or open the saved file to
 reconstruct the frozen motion state, including velocities. **Release** adds
 a history step after unloading. Holding does not create plastic curvature.
 
-## Fold from a blank sheet
+## Guided geometric demo
 
-**Fold by hand** starts with blank A4. Join the six marked endpoints in
+**Guided demo** starts with blank A4. Join the six marked endpoints in
 three pairs. Trace A, B and C in any order and either direction. The server
 checks each segment, adds only its edges and stores the two UV positions.
 After the last stroke, slide either wing inward, then bring down the upper
@@ -170,8 +251,8 @@ and bending terms. The studio evaluates the discrete shell residual in
 newtons to check this equilibrium [Grinspun2003](@cite).
 
 The [Julia API](api.md) exposes the energy, residual and XPBD step.
-The single-fold calculation above uses the direct rotation. The studio limits an individual pre-fold to ±175° and does not
-model self-contact. A small residual cannot certify that layers stay apart.
+In the separate single-fold tool, the studio uses the direct rotation and
+limits a pre-fold to ±175°. This tool omits self-contact.
 
 The following example checks the area of the initial sheet and evaluates
 its unloaded elastic energy in joules.
