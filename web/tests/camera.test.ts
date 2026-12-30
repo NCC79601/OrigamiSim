@@ -16,6 +16,26 @@ function camera() {
   return c;
 }
 
+it('keeps a projecting flap clear of controls without overriding a manual view', () => {
+  const cam = camera();
+  cam.setPaper(0.2, 0.2);
+  const tip = new Vector3(0.1, -0.043, 0.008);
+  const positions = new Float32Array([...tip.toArray(), 0.05, 0.1, 0.003, 0.15, 0.1, 0.003]);
+  const initial = tip.clone().project(cam).y;
+  expect(initial).toBeLessThan(-0.94);
+  cam.protectEdges(positions);
+  const seated = tip.clone().project(cam).y;
+  expect(seated).toBeGreaterThan(-0.84);
+  cam.protectEdges(positions);
+  expect(tip.clone().project(cam).y).toBeCloseTo(seated);
+  cam.pan(0, 40);
+  const moved = tip.clone().project(cam).y;
+  cam.protectEdges(positions);
+  expect(tip.clone().project(cam).y).toBeCloseTo(moved);
+  cam.reset();
+  expect(tip.clone().project(cam).y).toBeCloseTo(initial);
+});
+
 it('lifts a free grip along the viewing ray without reversing the screen drag', () => {
   const cam = camera();
   const p = new Vector3(0.018, 0.187, 0);

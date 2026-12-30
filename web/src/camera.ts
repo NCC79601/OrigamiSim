@@ -34,6 +34,7 @@ export class PaperCamera extends OrthographicCamera {
   // Panning moves the view in camera coordinates. Orbit still turns about
   // the paper centre, even when that centre is no longer under the crosshair.
   private readonly shift = new Vector2();
+  private readonly follow = new Vector2();
 
   /** Frame the A4 sheet with the parallel lens and the original orientation. */
   constructor() {
@@ -80,6 +81,7 @@ export class PaperCamera extends OrthographicCamera {
     this.center.set(width / 2, height / 2, 0);
     this.zoom = 1;
     this.shift.set(0, 0);
+    this.follow.set(0, 0);
     this.resize(this.canvasSize.x, this.canvasSize.y);
     this.place();
   }
@@ -114,6 +116,7 @@ export class PaperCamera extends OrthographicCamera {
   reset() {
     this.usePerspective = false;
     this.shift.set(0, 0);
+    this.follow.set(0, 0);
     this.zoom = 1;
     this.quaternion.copy(home);
     this.updateLenses();
@@ -127,6 +130,7 @@ export class PaperCamera extends OrthographicCamera {
     const quarterTurns = { front: 0, back: 2, left: -1, right: 1, top: -1, bottom: 1 };
     this.quaternion.setFromAxisAngle(axis, (quarterTurns[view] * Math.PI) / 2);
     this.shift.set(0, 0);
+    this.follow.set(0, 0);
     this.place();
   }
 
@@ -145,6 +149,41 @@ export class PaperCamera extends OrthographicCamera {
   pan(dx: number, dy: number) {
     this.shift.x -= dx / this.pixelsPerMeter;
     this.shift.y += dy / this.pixelsPerMeter;
+    this.place();
+  }
+
+  /** Keep newly seated edges clear of the controls in the untouched home view.
+   * Stop following as soon as the user takes control of the camera. */
+  protectEdges(positions: Float32Array) {
+    if (
+      this.perspective ||
+      this.zoom !== 1 ||
+      !this.quaternion.equals(home) ||
+      !this.shift.equals(this.follow) ||
+      !positions.length
+    )
+      return;
+    const low = new Vector2(Infinity, Infinity);
+    const high = new Vector2(-Infinity, -Infinity);
+    const p = new Vector3();
+    for (let i = 0; i < positions.length; i += 3) {
+      p.fromArray(positions, i).project(this);
+      const x = (p.x * this.canvasSize.x) / 2 + this.follow.x * this.fit;
+      const y = (p.y * this.canvasSize.y) / 2 + this.follow.y * this.fit;
+      low.x = Math.min(low.x, x);
+      low.y = Math.min(low.y, y);
+      high.x = Math.max(high.x, x);
+      high.y = Math.max(high.y, y);
+    }
+    const clearance = (min: number, max: number, size: number) => {
+      const span = Math.max(size * 0.32, size / 2 - 68);
+      if (max - min > 2 * span || Math.max(max, -min) <= size / 2 - 48) return 0;
+      return Math.min(min + span, Math.max(0, max - span));
+    };
+    this.follow
+      .set(clearance(low.x, high.x, this.canvasSize.x), clearance(low.y, high.y, this.canvasSize.y))
+      .divideScalar(this.fit);
+    this.shift.copy(this.follow);
     this.place();
   }
 

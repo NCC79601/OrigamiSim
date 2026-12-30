@@ -129,7 +129,8 @@ function refine_score(m::SheetMesh, s::Score)::SheetMesh
         throw(ArgumentError("Choose a mountain or valley between distinct points."))
     uv, x, v, pins = copy(m.rest_uv), copy(m.positions), copy(m.velocities), copy(m.pinned)
     chains = _score_chains!((uv, x, v, pins), m, s)
-    length(uv)<=180 || throw(ArgumentError("This score would exceed the 180-node limit."))
+    length(uv)<=DENSE_LIMIT ||
+        throw(ArgumentError("This score would exceed the mesh budget."))
     triangles = NTuple{3, Int}[]
     for tri in m.triangles
         _score_triangle!(triangles, uv, chains, tri)

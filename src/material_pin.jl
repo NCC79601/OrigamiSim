@@ -43,7 +43,7 @@ function _pin_across_edge(m, face, at, edge, t)
     for field in (m.positions, m.velocities)
         maximum(abs, _pin_sample(uv, field, face, uv[p])-field[p])<=1e-12 || return nothing
     end
-    r=_adapt_edges(m, ContactData(m).edges, Dict(edge=>t))
+    r=_adapt_edges(m, ContactData(m).edges, Dict(edge=>t); limit = DENSE_LIMIT)
     isnothing(r) && return nothing
     r.rest_uv[end]=at
     _min_altitude(r)>=ADAPT_ALTITUDE-eps(1.0) || return nothing
@@ -64,7 +64,7 @@ function pin_mesh(b, at::PointUV)::SheetMesh
     uv=m.rest_uv
     v=bench_node(m, at)
     sum(abs2, uv[v]-at)<=PIN_EPSILON^2 && return deepcopy(m)
-    length(uv)<ADAPT_LIMIT ||
+    length(uv)<DENSE_LIMIT ||
         throw(ArgumentError("A new pin would exceed the mesh budget."))
     face=_hit_face(m, at)
     function candidate(q)
@@ -75,7 +75,7 @@ function pin_mesh(b, at::PointUV)::SheetMesh
     end
     d, edge, t=minimum(candidate, 1:3)
     if d<=PIN_EPSILON^2
-        out=_adapt_edges(m, ContactData(m).edges, Dict(edge=>t))
+        out=_adapt_edges(m, ContactData(m).edges, Dict(edge=>t); limit = DENSE_LIMIT)
     else
         out=_insert_face_pin(m, face, at)
         if isnothing(out) && 0<t<1

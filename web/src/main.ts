@@ -1,7 +1,7 @@
+import 'bootstrap/dist/css/bootstrap.min.css';
 import './style.css';
 import {
   Activity,
-  ChevronDown,
   CircleHelp,
   createIcons,
   Download,
@@ -26,7 +26,6 @@ import {
   Square,
   Undo2,
   UnfoldHorizontal,
-  X,
 } from 'lucide';
 import { bonds, describeTool, element, supports, timeline } from './bench';
 import { Bending } from './bending';
@@ -39,11 +38,9 @@ import { PaperScene, type Tool } from './scene';
 
 createIcons({
   icons: {
-    ChevronDown,
     History,
     PencilLine,
     PinOff,
-    X,
     Activity,
     DraftingCompass,
     CircleHelp,
@@ -87,20 +84,27 @@ function hint(message: string) {
 }
 function choose(next: Tool) {
   if (current?.bench.held && next !== 'brush') return;
-  if (scene.layers.pairing && next !== 'pick') scene.layers.clear();
+  if (current?.bench.hand && next !== 'grab' && next !== 'brush') return;
   tool = next;
   scene.configure(tool, input('mountain').checked);
-  if (current) describeTool(tool, current.bench, scene.layers);
+  if (current) describeTool(tool, current.bench, scene.layers, !!scene.flapTip);
 }
 function show(state: FrameState, mesh: Mesh, start: number) {
   diagnostics.accept(state, start);
-  scene.show(mesh, state.bench, state.motion, state.preview);
+  const lastAction = state.document?.ops[state.document.cursor - 1]?.op;
+  scene.show(
+    mesh,
+    state.bench,
+    state.motion,
+    state.preview,
+    lastAction === 'lower' || lastAction === 'press',
+  );
   const b = state.bench;
   element('mesh').textContent =
     `${mesh.positions.length / 3} vertices · ${mesh.indices.length / 3} triangles`;
   element('memory').textContent = b.imprints.length ? `${b.imprints.length} pressed segments` : '';
   if (!state.document) return;
-  const wasHeld = current?.bench.held;
+  const wasHeld = current?.bench.held || current?.bench.hand;
   const previous = geometry;
   const before = doc?.cursor;
   current = state;
@@ -131,24 +135,34 @@ function show(state: FrameState, mesh: Mesh, start: number) {
   if (!b.anchors.length && !element('fixedMenu').hidden) closeInspector();
   if ((b.bonds?.length ?? 0) < 2 && !element('bondMenu').hidden) closeInspector();
   const last = operation?.op;
-  if (last === 'bench' || last === 'flip' || last === 'unfold' || !doc.cursor) scene.layers.clear();
-  if (b.held) choose('brush');
+  const clearSelection =
+    !!b.hand ||
+    last === 'bench' ||
+    last === 'flip' ||
+    last === 'unfold' ||
+    last === 'merge' ||
+    last === 'lower' ||
+    last === 'press' ||
+    !doc.cursor;
+  if (clearSelection) {
+    scene.layers.clear();
+    if (!element('selectionMenu').hidden) closeInspector();
+  }
+  if (b.hand) choose('grab');
+  else if (b.held) choose('brush');
   else if ((last === 'anchor' || last === 'unpin') && (tool === 'pin' || tool === 'clamp'))
     choose(tool === 'clamp' && b.panels.length === 1 ? 'pin' : tool);
   else if (
     wasHeld ||
-    last === 'bench' ||
+    clearSelection ||
     last === 'sweep' ||
     last === 'settle' ||
     last === 'anchor' ||
     last === 'unpin' ||
-    last === 'mark' ||
-    last === 'unfold' ||
-    last === 'flip' ||
-    !doc.cursor
+    last === 'mark'
   )
     choose('grab');
-  else describeTool(tool, b, scene.layers);
+  else describeTool(tool, b, scene.layers, !!scene.flapTip);
   button('resume').hidden = !state.canResume;
   const whole = button('fullBend');
   whole.hidden = !b.held || !scene.fullBend || !b.ridge?.some((s) => !s.pressed);
@@ -172,7 +186,7 @@ function show(state: FrameState, mesh: Mesh, start: number) {
           : 'Spread the sheet and keep its creases · U';
   }
   const label = button('release').querySelector('span');
-  if (label) label.textContent = b.held ? 'Let go' : 'Relax paper';
+  if (label) label.textContent = b.held || b.hand ? 'Let go' : 'Relax paper';
   element('size').textContent = b.paper === 'square' ? '200 × 200 mm' : '210 × 297 mm';
   for (const p of ['square', 'a4']) button(p).setAttribute('aria-pressed', String(b.paper === p));
   supports(
@@ -189,7 +203,7 @@ function show(state: FrameState, mesh: Mesh, start: number) {
     (i) => scene.highlightBond(i),
     (i) => {
       const pair = b.bonds?.[i];
-      if (!pair || b.held) return;
+      if (!pair || b.held || b.hand) return;
       scene.cancelGesture();
       scene.highlightBond();
       closeInspector();
@@ -239,7 +253,7 @@ const scene = new PaperScene(document.querySelector('canvas') as HTMLCanvasEleme
   send,
   pull,
   hint,
-  selected: () => choose(scene.layers.pairing ? 'pick' : 'grab'),
+  selected: () => choose('pick'),
   rendered: (id) => diagnostics.rendered(id),
 });
 for (const item of document.querySelectorAll<HTMLButtonElement>('[data-tool]')) {
@@ -250,25 +264,41 @@ for (const item of document.querySelectorAll<HTMLButtonElement>('[data-tool]')) 
     choose(item.dataset.tool as Tool);
   };
 }
+button('toggleFace').onclick = () => {
+  scene.layers.toggle();
+  choose('pick');
+};
+element('selectionList').onclick = (event) => {
+  if (!(event.target instanceof Element)) return;
+  const index = event.target.closest('button')?.dataset.index;
+  if (index === undefined) return;
+  scene.layers.remove(Number(index));
+  if (!scene.layers.selected.length) closeInspector();
+  choose('pick');
+};
 button('merge').onclick = () => {
+  const points = scene.layers.selected;
+  if (points.length < 2) return;
   scene.cancelGesture();
   hint('');
-  if (!scene.layers.pairing) {
-    if (scene.layers.beginPair()) choose('pick');
-    return;
-  }
-  const pair = scene.layers.pair;
-  if (pair && client.send({ type: 'commit', op: { op: 'merge', ...pair } })) {
-    scene.layers.clear();
-    choose('grab');
-  }
+  send({ type: 'commit', op: { op: 'merge', points } });
 };
+for (const action of ['lift', 'spread'] as const) {
+  button(action === 'lift' ? 'liftFlap' : 'spread').onclick = () => {
+    const at = current?.bench.hand?.at ?? scene.flapTip;
+    if (!at) return;
+    scene.cancelGesture();
+    hint('');
+    send({ type: 'commit', op: { op: action, at, progress: 1 } });
+  };
+}
 button('lower').onclick = () => {
-  const points = scene.pressurePoints();
+  const hand = current?.bench.hand;
+  const points = hand ? [hand.at] : scene.pressurePoints();
   if (!points.length) return;
   scene.cancelGesture();
   hint('');
-  send({ type: 'commit', op: { op: 'lower', points, adaptive: true } });
+  send({ type: 'commit', op: { op: 'lower', points, adaptive: true, dense: true } });
 };
 button('next').onclick = () => {
   scene.layers.next();
@@ -292,14 +322,14 @@ button('clearPins').onclick = () => {
 };
 for (const op of ['unfold', 'flip', 'press', 'resume'] as const) {
   button(op).onclick = () => {
-    if (current?.bench.held || button(op).hidden) return;
+    if (current?.bench.held || current?.bench.hand || button(op).hidden) return;
     scene.cancelGesture();
     hint('');
     send({
       type: 'commit',
       op:
         op === 'press'
-          ? { op, refine: true, adaptive: true }
+          ? { op, refine: true, adaptive: true, dense: true }
           : op === 'unfold'
             ? { op, quality: true }
             : { op },
@@ -347,6 +377,11 @@ button('wire').onclick = () => {
   const v = button('wire').getAttribute('aria-pressed') !== 'true';
   button('wire').setAttribute('aria-pressed', String(v));
   scene.setWireframe(v);
+  button('refine').hidden = !v;
+};
+button('refine').onclick = () => {
+  scene.cancelGesture();
+  send({ type: 'commit', op: { op: 'refine', points: scene.layers.points() } });
 };
 button('save').onclick = () => {
   scene.angles.flush();
@@ -415,6 +450,7 @@ window.addEventListener('keydown', (e) => {
 });
 window.addEventListener('pagehide', (e) => {
   if (!e.persisted) {
+    diagnostics.dispose();
     scene.dispose();
     client.dispose();
   }

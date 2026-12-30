@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { PaperNormals } from './paper-normals';
 import type { Mesh, UV } from './protocol';
 import { clampMasks, splitPanels } from './score-render';
 import type { Score } from './scoring';
@@ -30,6 +31,7 @@ function sameScores(previous: readonly Score[], current: readonly Score[]) {
 
 /** Two-sided sheet with smooth panel shading and an optional simulation grid. */
 export class Sheet extends THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> {
+  private readonly normals = new PaperNormals();
   private readonly extent = new THREE.Vector2();
   private readonly flatSheet = { value: false };
   private readonly showGrid = { value: false };
@@ -225,7 +227,7 @@ export class Sheet extends THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial
       pos.setXYZ(mesh.positions.length / 3 + i, pos.getX(v), pos.getY(v), pos.getZ(v));
     });
     pos.needsUpdate = true;
-    this.geometry.computeVertexNormals();
+    this.normals.update(this.geometry);
     this.geometry.computeBoundingSphere();
     if (this.grid.visible) this.updateGrid();
     this.visible = true;

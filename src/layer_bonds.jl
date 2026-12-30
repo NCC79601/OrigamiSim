@@ -27,7 +27,12 @@ end
 """Rebuild the bond stencils in the current material triangulation."""
 function bond_work(m, bonds)::BondWork
     work=BondWork(BondSample[], m.rest_uv, bonds, 1, BOND_STIFFNESS)
-    for bond in bonds, (a, b) in bond.samples
+    return _bond_stencils!(m, work)
+end
+
+function _bond_stencils!(m, work)
+    empty!(work.samples)
+    for bond in work.bonds, (a, b) in bond.samples
 
         ta, tb=_hit_face(m, a), _hit_face(m, b)
         wa, wb=_bond_weights(m, ta, a), _bond_weights(m, tb, b)
@@ -156,22 +161,32 @@ function _bond_project(x, t, p, n)
     return Offset3(1-s-r, s, r)
 end
 
+# A blocked-layer test clips one overlap against many other triangles.
+# Keep two independent pairs of scratch polygons: the first intersection
+# must remain intact while checking a possible obstruction in the second.
+struct BondClip
+    input::Vector{Tuple{Offset3, Offset3}}
+    scratch::Vector{Tuple{Offset3, Offset3}}
+end
+BondClip() = BondClip(Tuple{Offset3, Offset3}[], Tuple{Offset3, Offset3}[])
+
 # Clip two projected triangles by the three barycentric half-planes of
 # the second. Each polygon vertex stores weights on both triangles.
-function _bond_overlap(x, ta, tb, n)
-    poly=Tuple{Offset3, Offset3}[]
+function _bond_overlap!(buffers, x, ta, tb, n)
+    poly=empty!(buffers.input)
     for j in 1:3
         w=_bond_project(x, tb, x[ta[j]], n)
         isnothing(w) && return empty!(poly)
         push!(poly, (Offset3(j==1, j==2, j==3), w))
     end
-    return _clip_bond(poly)
+    return _clip_bond!(buffers)
 end
 
-function _clip_bond(poly)
+function _clip_bond!(buffers)
+    poly, next=buffers.input, buffers.scratch
     for k in 1:3
         all(p->p[2][k]>=0, poly) && continue
-        next=Tuple{Offset3, Offset3}[]
+        empty!(next)
         u, v=last(poly)
         for (a, b) in poly
             if (v[k]<0)!=(b[k]<0)
@@ -182,7 +197,7 @@ function _clip_bond(poly)
             u, v=a, b
         end
         length(next)<3 && return empty!(next)
-        poly=next
+        poly, next=next, poly
     end
     return poly
 end
@@ -190,8 +205,8 @@ end
 # On a separated sheet the ordering is constant over each common triangle
 # footprint. Test the intersection with each third triangle, including thin
 # occluders that would not cover the centroid of either selected triangle.
-function _bond_blocked(x, other, poly, ta, tb, n)
-    trial=Tuple{Offset3, Offset3}[]
+function _bond_blocked!(buffers, x, other, poly, ta, tb, n)
+    trial=buffers.input
     for t in other
         empty!(trial)
         for (wa, _) in poly
@@ -200,7 +215,7 @@ function _bond_blocked(x, other, poly, ta, tb, n)
             push!(trial, (wa, w))
         end
         length(trial)==length(poly) || continue
-        clip=_clip_bond(trial)
+        clip=_clip_bond!(buffers)
         length(clip)>=3 || continue
         wa=sum(first, clip)/length(clip)
         _bond_fraction(clip, wa)>1e-9 || continue
@@ -224,12 +239,19 @@ end
 
 function _bond_register(m, pa, pb, a, b)
     pa==pb && throw(ArgumentError("Choose two distinct overlapping faces."))
-    uv, x=m.rest_uv, m.positions
+    x=m.positions
     na, nb=_bond_normal(x, _hit_face(m, a)), _bond_normal(x, _hit_face(m, b))
     dot=_dot3(na, nb)
     abs(dot)>cosd(35.0) || throw(ArgumentError("Press the faces closer to parallel first."))
     n=na+sign(dot)*nb
     n/=sqrt(_normsq(n))
+    result=_bond_region(m, pa, pb, a, b, n, 0.035)
+    result isa ArgumentError && throw(result)
+    return result
+end
+
+function _bond_region(m, pa, pb, a, b, n, reach)
+    uv, x=m.rest_uv, m.positions
     left, right, other=NTuple{3, Int}[], NTuple{3, Int}[], NTuple{3, Int}[]
     for t in m.triangles
         p=(uv[t[1]]+uv[t[2]]+uv[t[3]])/3
@@ -238,9 +260,10 @@ function _bond_register(m, pa, pb, a, b)
     samples=Tuple{PointUV, PointUV}[]
     lpatch, rpatch=PointUV[], PointUV[]
     area=0.0
+    overlap, blocker=BondClip(), BondClip()
     for ta in left, tb in right
 
-        poly=_bond_overlap(x, ta, tb, n)
+        poly=_bond_overlap!(overlap, x, ta, tb, n)
         length(poly)>=3 || continue
         centre=sum(first, poly)/length(poly)
         body=sum(last, poly)/length(poly)
@@ -253,10 +276,10 @@ function _bond_register(m, pa, pb, a, b)
         _bond_patch!(lpatch, poly, 1, ta, uv)
         _bond_patch!(rpatch, poly, 2, tb, uv)
         p, q=_bond_interp(x, ta, centre), _bond_interp(x, tb, body)
-        _bond_blocked(x, other, poly, ta, tb, n) &&
-            throw(ArgumentError("Another layer lies between the chosen faces."))
-        sqrt(_normsq(p-q)) < 0.035 ||
-            throw(ArgumentError("Press the selected faces closer first."))
+        _bond_blocked!(blocker, x, other, poly, ta, tb, n) &&
+            return ArgumentError("Another layer lies between the chosen faces.")
+        sqrt(_normsq(p-q)) < reach ||
+            return ArgumentError("Press the selected faces closer first.")
         for (wa, wb) in poly
             s, t=_bond_interp(uv, ta, wa), _bond_interp(uv, tb, wb)
             sum(abs2, s-t)<1e-12 && continue
@@ -265,8 +288,13 @@ function _bond_register(m, pa, pb, a, b)
         end
     end
     area>1e-5 && length(samples)>=2 ||
-        throw(ArgumentError("The faces do not overlap enough to merge."))
+        return ArgumentError("The faces do not overlap enough to merge.")
     return FaceBond(a, b, samples, pa, pb, lpatch, rpatch)
+end
+
+function _bond_matches(old, a, b)
+    return (in_panel(old.left, a) && in_panel(old.right, b)) ||
+           (in_panel(old.left, b) && in_panel(old.right, a))
 end
 
 """
@@ -281,8 +309,7 @@ function apply_bond(b, a, bpoint, motion = nothing)
     pa=locate_panel(b.scores, a, stock(b.mesh); cells)
     pb=locate_panel(b.scores, bpoint, stock(b.mesh); cells)
     for old in b.bonds
-        if (in_panel(old.left, a)&&in_panel(old.right, bpoint)) ||
-           (in_panel(old.left, bpoint)&&in_panel(old.right, a))
+        if _bond_matches(old, a, bpoint)
             throw(ArgumentError("These two faces are already merged."))
         end
     end
@@ -293,14 +320,26 @@ function apply_bond(b, a, bpoint, motion = nothing)
     work=w.bonds
     work.start=length(work.samples)-length(bond.samples)+1
     isnothing(motion) || sample_motion!(motion, m.positions)
-    for k in (2.0, 20.0, 100.0, BOND_STIFFNESS)
-        work.stiffness=k
+    _close_bonds!(m, w, motion, (2.0, 20.0, 100.0, BOND_STIFFNESS))
+    _check_bonds(m, work)
+    return m, bonds
+end
+
+function _close_bonds!(m, w, motion, stages)
+    for k in stages
+        w.bonds.stiffness=k
         minimize!(m.positions, w, GrabState(), 48; damping = 0.03, motion)
         _check_edge_strain(m, w)
     end
+    return nothing
+end
+
+function _check_bonds(m, work)
     for sample in work.samples
         _normsq(_bond_delta(m.positions, sample))<0.001^2 ||
             throw(ArgumentError("The faces cannot close. Release conflicting pins or press them closer."))
     end
-    return m, bonds
+    return nothing
 end
+
+include("layer_stack.jl")

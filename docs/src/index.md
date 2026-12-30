@@ -50,9 +50,9 @@ The studio keeps the previous committed shape when it rejects a stroke.
    triangle still. Draw each side well inside the base. Orbit if the
    lifted triangle appears edge-on.
 5. With **Press**, click the upper triangle once. Or choose **Layer**,
-   select the flap and click **Press down**. Choose **Release all** and try
-   **Relax paper**. Click **Layer** inside either half of the stack to
-   inspect the four layers. If a corner is still outside, undo the last
+   select the flap and click **Press down**. Keep the base clamped for
+   the next fold. Click **Layer** inside either half of the stack to
+   inspect the four layers. Clear the selection with **Esc**. If a corner is still outside, undo the last
    pull and tuck it farther in before flattening.
 
 The same tools work on other layouts. Drag a corner to a blue dot to
@@ -66,22 +66,29 @@ pins and clamps before using either action.
 Start with the four-layer base above, apex away from you. Keep the bottom
 triangle clamped. Use **Split** first if the pocket is merged shut.
 
-1. Pick the upper triangle in **Layer**. With **Guide → Through points**
-   and **Mountain** checked, drag from the apex to the midpoint of the
-   long rim. Press **Esc** to clear the selection.
-2. Clamp the upper right half with **Pin → Clamp panel**. Use **Pull** to
-   lift the left tip a little towards the middle. Press **A**, click
-   the new central crease and scroll towards −90° to stand the flap up.
-   Orbit to see the two sides.
-3. Choose one standing face with **Layer**. In **Guide → Align edges**,
-   clear **Mountain**. Pick the raised outside fold and the centre edge,
-   both starting at the apex. Repeat on the other face of the pocket.
-   **Next** reaches the hidden face. Clear each selection with **Esc**.
-4. With **Angle**, click the shared raised fold between the two new
-   creases. Roll it towards zero or click **Flat** to open the pocket.
-   Clear the selection, release the supports and click **Flatten**.
-   The two sides should spread into a kite. Pan if the tip reaches
-   the edge of the viewport.
+1. Choose **Grab**. Drag a free end of the long rim up towards the
+   middle. The grip follows the two overlapping raw edges. Release
+   the mouse to pause at any height. Continue the motion or click
+   **Lift** to finish raising it.
+2. Drag the raised tip again to separate the two edges. Orbit to see
+   the opening. You can also select the flap near its tip with **Layer**
+   and choose **Lift**, then **Spread**.
+3. Click **Press down**. The press moves towards the table even in a side
+   view. Under load, sharp bends acquire a rest angle. You can inspect
+   the new creases by undoing and redoing this step. Choose **Let go**
+   before pressing to release the paper without writing new creases.
+
+This is an assisted pinch. Travel controls how far the grip moves.
+The solver finds a pair of overlapping free edges beside a strongly
+folded run, supports the paper outside that region and distributes
+springs along the rim. As the fingers separate, temporary torque
+relaxes the existing hinge. Angular subdivision at the junction adds
+elastic hinges. It can influence where a bend localizes. No operation
+sets a target outline. The grip checks the space above each leaf. A
+layer hidden under another fold has to be uncovered before it can
+rise. A grip can fail if the rim is pinned, the edges
+are offset, a bond crosses the opening or the paper buckles under load.
+Use **Pull** for a freely directed single-point drag.
 
 **Angle** acts on one straight run up to a corner or junction. The number
 field sets the target. The text beside it shows the measured angle.
@@ -135,33 +142,34 @@ identifies exposed material and hatching shows hidden parts. The lock
 uses material coordinates so you can orbit before pulling. If the sheet
 moves substantially, clear the selection and pick again.
 
-Click **Merge** to keep the first face and then click the second.
-Use **Next** for a hidden neighbour. Confirm with **Merge pair**.
-The overlap stays clamped during pulls, pressure, tool changes and
-save/load. **Split** removes the chosen pair in place. To open the gap,
-pull one flap after splitting. Release all pairs before unfolding.
+Click another face to add it. For a hidden neighbour, use **Next** to
+inspect it and **Add** to include it. The selection count opens a list
+where individual faces can be removed. Choose **Merge** to close two
+to eight overlapping faces, including intervening layers. **Split**
+removes one chosen pair in place. To open the gap, pull one flap after
+splitting. Release all pairs before unfolding.
 
-Each pair covers the intersection of the two faces projected along their
-average normal. Material samples on the overlap are coupled by springs
-using barycentric weights on both meshes. Registration requires nearly
-parallel faces (within 35°), less than 35 mm initial separation at patch
-centres, more than 10 square millimetres of overlap and no intervening
-layer. The solver ramps the new springs to 500 N/m. A pair is rejected
-if any registered sample still has a gap of 1 mm or more. During later
-motion the springs allow small deflections. Up to 16 pairs can coexist.
+The solver looks for unobstructed overlap in a common projection and
+joins adjacent pairs in order of estimated travel. Temporary springs
+bring the faces together under contact. A second registration on the
+seated overlap tightens permanent springs to 500 N/m. The entire
+operation rolls back if the selected faces cannot connect or a sampled
+gap reaches 1 mm after tightening. The old two-point command retains its
+35° and 35 mm checks for replay. Up to 16 pairs can coexist across
+pulls, pressure, tool changes and save/load. Springs allow small
+deflections during later motion.
 
 To push down from any camera angle, click a free flap with **Press**.
 Dragging still traces a crease. For a hidden flap, select it first and
 choose **Press down**. A descending platen loads that panel. Contact and
 any active bonds transmit forces to other layers. On stock without a complete dividing crease,
 the footprint is the picked face plus nodes within 35 mm in material
-space. A vertical push has little leverage on an upright flap. Within
-20° of vertical a temporary grip first nudges the picked face toward
-the centre of the table-level supports by up to 25 mm. It acts along
-the horizontal component of the face normal to avoid sliding sideways. With no low
-supports the platen acts alone. Try tucking the sides farther in if
-the flap springs back. The tool unloads after pressing, so the stack can spring
-back. It can deepen an existing fold. Use a stroke to make a new one.
+space. A raised flap gets temporary distributed support that carries it
+towards nearby table-level pins. The platen retries blocked steps with
+less travel and higher membrane stiffness. The grip and platen unload
+after pressing, so some springback is normal. An ordinary press deepens
+existing folds. To create new creases, trace a bend or press a pocket
+while holding it open.
 **Flatten** presses the entire stack.
 
 ## Add a straight score
@@ -409,7 +417,7 @@ split edge. It preserves old node positions, interpolates new positions
 and velocities and passes existing hinge memory to the child edges.
 The piecewise-linear surface is preserved on insertion. Discrete bending
 stiffness and contact counts can change. Local refinement permits up to
-16 total scores, 180 nodes and a minimum triangle altitude of 1 mm.
+16 total scores, 640 nodes and a minimum triangle altitude of 1 mm.
 
 A point registration can split triangles along the material equidistance
 line of the two points. These neutral edges start with no added bend
@@ -430,12 +438,23 @@ triangle. A held grip retains its topology until release.
 divided by the transverse span between adjacent face centroids. They rank
 edges by curvature weighted by the squared projection of the edge
 direction across the bend. Before loading and again halfway down, each
-pass can split up to six eligible edges longer than 18 mm near bends over
+dense pass can split up to 16 eligible edges longer than 12 mm near bends over
 15°. The restriction to original, unsplit face pairs keeps the refinement
 reversible. After unloading, a new midpoint within 0.025 mm of its linear
 position can be removed if its neighbourhood is clear of contact,
 restraints, bonds and crease memory. Other vertices survive. Use
 **Show mesh** to inspect the local change.
+
+**Refine** subdivides long material edges in up to three passes of 32
+midpoints each. A selection limits refinement to the chosen panels.
+In a run of these subdivisions the parent has exactly the same linear
+surface. Lift and spread use that parent to avoid locking the grip with
+extra in-plane constraints. Each accepted motion frame is interpolated
+to the requested resolution. Pressing and unloading solve on the full
+mesh. Above 180 free vertices the solver factors the free block with
+sparse Cholesky. Mesh quality or the 640-node limit can stop refinement
+early. Smoothing uses corner-angle weighted normals within each crease
+sector and preserves geometric depth.
 
 **Unfold** releases the bending moments and increases the tension
 towards the flat material coordinates. If contacts prevent registration

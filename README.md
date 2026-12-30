@@ -51,9 +51,9 @@ Choose **Let go** at any time to see the unpressed part spring back.
    triangle still. Draw each side well inside the base. Orbit if the
    lifted triangle appears edge-on.
 5. With **Press**, click the upper triangle once. Or choose **Layer**,
-   select the flap and click **Press down**. Choose **Release all** and try
-   **Relax paper**. Click **Layer** inside either half of the stack to
-   inspect the four layers. If a corner is still outside, undo the last
+   select the flap and click **Press down**. Keep the base clamped for
+   the next fold. Click **Layer** inside either half of the stack to
+   inspect the four layers. Clear the selection with **Esc**. If a corner is still outside, undo the last
    pull and tuck it farther in before flattening.
 
 The same tools work on other layouts. Drag a corner to a blue dot to
@@ -75,8 +75,8 @@ pins and clamps before using either action.
   Use point pins until a crease divides that panel.
 - **Layer** selects the front hit at the clicked spot. **Next** cycles
   through the stack. Turn the view to inspect a hidden flap before
-  pulling it. Click **Merge**, pick a second face or choose **Next**,
-  then click **Merge pair**. The overlap stays clamped across other
+  pulling it. Select another face or use **Next** and **Add** for
+  a hidden layer. Choose **Merge** for two to eight overlapping faces. The overlap stays clamped across other
   operations and save/load. **Split** releases one pair in place.
 - Press **A** for **Angle**. Click a crease and scroll to turn it.
   Hold **Shift** for finer steps. **Reverse** changes the target sign.
@@ -98,13 +98,23 @@ Press **R** to reset the camera. Camera changes leave history untouched.
 replays it, including any operations available for redo. Version 2 also
 imports version 1 A4 free-fold histories. Save before closing the tab.
 
+## Continue folding the stack
+
+With **Grab**, drag an exposed folded tip up and inwards. Drag the
+raised tip again to open the pocket. Choose **Press down** to set the
+new bends or **Let go** to release it without pressing. The same grip
+is available through **Layer → Lift → Spread**. See the
+[studio controls](docs/src/studio.md) for selection and camera gestures.
+
 ## Model and limits
 
 Pressure leaves memory on individual mesh hinges within the brush
 footprint. Sweeps follow the local stroke direction at crossings.
 The mesh refines at point registration, near a free pull and at sharp
 bends during pressing or unfolding. During a press, the mesh prioritizes
-edges across the bend and frees redundant new points after unloading. The 180-node budget and 1 mm minimum triangle altitude
+edges across the bend and frees redundant new points after unloading.
+Use **Show mesh → Refine** to add samples on selected faces or the whole
+sheet. The 640-node budget and 1 mm minimum triangle altitude
 limit repeated cuts. Other parts of the sheet remain mechanically coupled, so their
 recovery depends on nearby creases and restraints. The current model
 uses soft, frictionless contact and quasi-static motion. It omits gravity,

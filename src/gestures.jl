@@ -1,6 +1,6 @@
 # A snapped grip's last preview often has exactly the same material
 # input as the release event. Keep one private result per connection.
-const ReusableGrip=Union{PointGrip, EdgeGrip, SetAngle}
+const ReusableGrip=Union{PointGrip, EdgeGrip, SetAngle, LipGrip}
 struct GripPreview
     base::BenchState
     state::BenchState
@@ -14,7 +14,7 @@ function respond(h::History, draft::Union{Nothing, PullDraft, GripPreview}, cmd,
     commit=kind=="commit"
     action=commit ? field(field(cmd, "op"), "op") : nothing
     if draft isa GripPreview && draft.base===active(h) &&
-       action in ("point", "edge", "angle")
+       action in ("point", "edge", "angle", "lift", "spread")
         op=read_op(field(cmd, "op"))
         if draft.op===op
             c=draft.state
@@ -24,11 +24,13 @@ function respond(h::History, draft::Union{Nothing, PullDraft, GripPreview}, cmd,
     end
     motion=commit &&
            (!isnothing(active(h).held) ||
-            action in ("unfold", "flip", "press", "lower", "merge", "angle")) ?
+            action in
+            ("unfold", "flip", "press", "lower", "merge", "angle", "lift", "spread")) ?
            Motion(active(h).mesh.positions) : nothing
     next, c, preview=transition(h, cmd, motion)
     cached=nothing
-    if preview && field(field(cmd, "op"), "op") in ("point", "edge", "angle")
+    if preview &&
+       field(field(cmd, "op"), "op") in ("point", "edge", "angle", "lift", "spread")
         trial=read_op(field(cmd, "op"))::ReusableGrip
         cached=GripPreview(active(h), c, trial)
     end

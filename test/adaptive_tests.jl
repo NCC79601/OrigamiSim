@@ -128,7 +128,9 @@ end
     dense = create_rect_mesh(paper_spec(:square); nx = 11, ny = 14)
     @test length(dense.rest_uv)==180
     @test adapt_bend(bend!(dense, pi/2)).triangles==dense.triangles
-    @test_throws ArgumentError adapt_grip(dense, PointUV(0, 0), PointUV(0.2, 0.2))
+    @test length(adapt_grip(dense, PointUV(0, 0), PointUV(0.2, 0.2)).rest_uv)>180
+    cap=create_rect_mesh(paper_spec(:square); nx = 19, ny = 31)
+    @test_throws ArgumentError adapt_grip(cap, PointUV(0, 0), PointUV(0.2, 0.2))
 end
 
 @testitem "Near-coincident vertices and unsafe successive cuts" tags=[:unit] begin

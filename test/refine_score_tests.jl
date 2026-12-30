@@ -139,5 +139,8 @@ end
     @test m.crease_kinds == before.crease_kinds
     full = create_rect_mesh(paper_spec(:a4); nx = 14, ny = 11)
     @test length(full.rest_uv)==180
-    @test_throws ArgumentError refine_score(full, Score(PointUV(0, 0.1485), PointUV(0.21, 0.1485), VALLEY))
+    middle=Score(PointUV(0, 0.1485), PointUV(0.21, 0.1485), VALLEY)
+    @test length(refine_score(full, middle).rest_uv)>180
+    cap=create_rect_mesh(paper_spec(:a4); nx = 19, ny = 31)
+    @test_throws ArgumentError refine_score(cap, middle)
 end

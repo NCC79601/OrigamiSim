@@ -11,6 +11,7 @@ makedocs(;
     remotes = nothing,
     format = Documenter.HTML(; prettyurls = false, edit_link = nothing, repolink = ""),
     plugins = [bibliography],
-    pages = ["Free folding" => "index.md", "Julia API" => "api.md"],
+    pages = [
+        "Free folding" => "index.md", "Studio controls" => "studio.md", "Julia API" => "api.md"],
     checkdocs = :exports
 )

@@ -66,8 +66,11 @@ function tip_upright!(m, w, points, motion)
     return nothing
 end
 
-function lower_layers(b, points, motion; adaptive = false)
-    m=adaptive ? adaptive_pressure(b, points) : deepcopy(b.mesh)
+include("dense_pressure.jl")
+
+function lower_layers(b, points, motion; adaptive = false, dense = false)
+    adaptive=adaptive||dense
+    m=adaptive ? adaptive_pressure(b, points; dense, motion) : deepcopy(b.mesh)
     if !isnothing(motion)
         for frame in motion.frames
             resize!(frame, length(m.positions))
@@ -83,9 +86,13 @@ function lower_layers(b, points, motion; adaptive = false)
         throw(ArgumentError("This layer is already down. Select a raised layer."))
     # Use the thinner physical contact range after seating. Keep the
     # conservative CCD sweep independent of the penalty range.
-    gap=adaptive ? SEATED_GAP : b.gap
+    gap=dense ? min(SEATED_GAP, b.gap) : adaptive ? SEATED_GAP : b.gap
     w=ShellWork(m, b; gap)
-    tip_upright!(m, w, points, motion)
+    if dense
+        _carry_flap!(m, w, ids, motion)
+    else
+        tip_upright!(m, w, points, motion)
+    end
     height=maximum(i->last(x[i]), ids)
     lid=fill(Inf, length(x))
     saved=similar(x)
@@ -93,7 +100,7 @@ function lower_layers(b, points, motion; adaptive = false)
         # Re-evaluate curvature half way through the load. Rebuild the
         # fixed-size workspace only after a topology change.
         if adaptive && i==13
-            refined=pressure_pass(b, m, points; motion)
+            refined=pressure_pass(b, m, points; motion, dense)
             if refined!==m
                 m=refined
                 w=ShellWork(m, b; gap)
@@ -102,6 +109,13 @@ function lower_layers(b, points, motion; adaptive = false)
                 lid=fill(Inf, length(x))
                 saved=similar(x)
             end
+        end
+        if dense
+            from=height+(top-height)*(i-1)/24
+            to=height+(top-height)*i/24
+            _pressure_interval!(m, w, saved, lid, ids, from, to, (), motion)
+            imprint!(m, w.p)
+            continue
         end
         lid[ids].=height+(top-height)*i/24
         # If the platen catches a ridge, reduce its travel before writing

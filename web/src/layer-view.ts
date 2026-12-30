@@ -197,9 +197,13 @@ export class LayerView {
     this.marker(b, 0.67 * size, this.partner);
   }
 
-  /** Point or edge midpoint with an optional active handle. */
-  dot(p: THREE.Vector3 | undefined, radius: number, active = false) {
-    this.marker(p, radius, active ? this.active : this.material);
+  /** A guide, focused material point or an earlier member of the selection. */
+  dot(p: THREE.Vector3 | undefined, radius: number, role: 'active' | 'member' | 'guide' = 'guide') {
+    this.marker(
+      p,
+      radius,
+      role === 'active' ? this.active : role === 'member' ? this.partner : this.material,
+    );
   }
 
   private marker(p: THREE.Vector3 | undefined, radius: number, material: THREE.SpriteMaterial) {

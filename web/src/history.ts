@@ -12,8 +12,14 @@ export function stepName(op: Op): string {
       return op.panel ? 'Toggle clamp' : 'Toggle pin';
     case 'pull':
       return op.others?.length ? `Pull ${op.others.length + 1} layers` : 'Lift paper';
+    case 'lift':
+      return 'Lift flap';
+    case 'spread':
+      return 'Open layers';
+    case 'refine':
+      return 'Refine mesh';
     case 'merge':
-      return 'Merge two faces';
+      return 'points' in op ? `Merge ${op.points.length} faces` : 'Merge two faces';
     case 'split':
       return 'Split faces';
     case 'angle':

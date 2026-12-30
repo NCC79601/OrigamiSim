@@ -20,6 +20,27 @@
         clamp=O.Anchor(V(0.1, 0.032), true)
         h=O.append_op(h, clamp)
         tuck(at, d) = O.Pull(at, [d*t for t in 0.1:0.1:1.0], true)
+        # A reversed lean at the top makes vertical loading alone
+        # unfold the sheet. Check both ends of the same free flap.
+        leaning=O.active(h)
+        for (u, x) in ((0.0, 0.065), (0.2, -0.065))
+            leaning=O.advance(leaning, tuck(V(u, 0.1), X(x, -0.030, 0.018)))
+        end
+        @test maximum(last, leaning.mesh.positions)>0.09
+        for u in (0.06, 0.14)
+            motion=O.Motion(leaning.mesh.positions)
+            O.sample_motion!(motion, leaning.mesh.positions)
+            seated=O.lower_layers(
+                leaning, [V(u, 0.19)], motion; adaptive = true, dense = true)
+            @test maximum(last, seated.mesh.positions)<0.010
+            @test seated.gap==O.SEATED_GAP
+            @test seated.residual<1e-5
+            @test O._edge_strain_ok(seated.mesh, O.ShellWork(seated.mesh, seated))
+            @test all(f->length(f)==length(seated.mesh.positions), motion.frames)
+            @test motion.frames[1][eachindex(leaning.mesh.positions)]==leaning.mesh.positions
+            pins=findall(leaning.mesh.pinned)
+            @test seated.mesh.positions[pins]==leaning.mesh.positions[pins]
+        end
         h=O.append_op(h, tuck(V(0, 0.1), X(0.065, -0.055, 0.04)))
         upright=O.active(O.append_op(h, tuck(V(0.2, 0.1), X(-0.065, -0.055, 0.04))))
         # The same upright flap should tip over the base from either end.

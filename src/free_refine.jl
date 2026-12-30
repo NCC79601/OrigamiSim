@@ -15,7 +15,7 @@ end
 # midpoint on the hit triangle, subject to the regular altitude check.
 function _sample_pickup(m, at, v)
     uv=m.rest_uv
-    length(uv)>=ADAPT_LIMIT && return m
+    length(uv)>=_auto_limit(m) && return m
     extent=PointUV(maximum(first, uv), maximum(last, uv))
     radius=0.01
     near_rim=min(minimum(at), minimum(extent-at))<=radius
@@ -39,7 +39,7 @@ function _sample_pickup(m, at, v)
         chosen=minmax(i, j)
     end
     isnothing(chosen) && return m
-    return something(_adapt_edges(m, ContactData(m).edges, Dict(chosen=>0.5)), m)
+    return something(_adapt_edges(m, ContactData(m).edges, Dict(chosen=>0.5); limit = _auto_limit(m)), m)
 end
 
 # Point restraints are discrete, whereas clamps cover a material polygon.

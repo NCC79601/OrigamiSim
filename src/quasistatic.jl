@@ -1,3 +1,6 @@
+using SparseArrays: SparseMatrixCSC
+using LinearAlgebra: cholesky
+
 # The existing CST and dihedral energies also drive the interactive, damped
 # quasi-static solve. J' K J is a descent metric, not the exact tangent.
 const BENCH_MATERIAL = MaterialParams(; youngs_modulus = 2.0e6,
@@ -7,12 +10,26 @@ const SEATED_GAP=0.00020
 const CONTACT_K = 12000.0
 const TABLE_K = 16000.0
 
+# Reuse the CSC storage across load steps. Contact can add or remove
+# entries on each step, so the sparsity pattern itself is not cached.
+struct SparseStep
+    columns::Vector{Int}
+    rows::Vector{Int}
+    values::Vector{Float64}
+end
+function SparseStep(n)
+    capacity=n>ADAPT_LIMIT ? 3n : 0
+    return SparseStep(Vector{Int}(undef, capacity+1), sizehint!(Int[], 32capacity),
+        sizehint!(Float64[], 32capacity))
+end
+
 struct ShellWork
     p::PhysicsData
     contact::ContactData
     cache::ContactCache
     free::Vector{Int}
     H::Matrix{Float64}
+    sparse::SparseStep
     rhs::Vector{Float64}
     step::Vector{Offset3}
     trial::Vector{Offset3}
@@ -26,7 +43,7 @@ function ShellWork(m::SheetMesh, bonds::Vector{FaceBond} = FaceBond[], gap = CON
     n=length(m.positions)
     data=ContactData(m)
     return ShellWork(build_physics_data(m, BENCH_MATERIAL), data,
-        ContactCache(m.positions, data), zeros(Int, 3n), zeros(3n, 3n),
+        ContactCache(m.positions, data), zeros(Int, 3n), zeros(3n, 3n), SparseStep(n),
         zeros(3n), zeros(Offset3, n), zeros(Offset3, n), zeros(Offset3, n), bond_work(m, bonds), gap)
 end
 
@@ -135,6 +152,33 @@ function shell_terms!(g, H, x, w, grip, ceiling, springs = (), cache = nothing)
     return E+cost, count, gap
 end
 
+# The free-free block of a sheet is sparse. Its contact graph changes
+# during a drag, so rebuild the lower triangle in sorted index order.
+# Reserve space for the shell neighbours and grow on demand for contacts.
+function _sparse_step!(w, n, damping)
+    H, free, rhs=w.H, w.free, w.rhs
+    cols = resize!(w.sparse.columns, n+1)
+    rows = empty!(w.sparse.rows)
+    values = empty!(w.sparse.values)
+    @inbounds for col in 1:n
+        cols[col]=length(rows)+1
+        j = free[col]
+        push!(rows, col)
+        push!(values, H[j, j]+damping)
+        for row in (col + 1):n
+            a=H[free[row], j]
+            iszero(a) && continue
+            push!(rows, row)
+            push!(values, a)
+        end
+    end
+    cols[end] = length(rows)+1
+    A = SparseMatrixCSC(n, n, cols, rows, values)
+    b = view(rhs, 1:n)
+    copyto!(b, cholesky(Symmetric(A, :L)) \ b)
+    return nothing
+end
+
 function direction!(w, damping)
     H=w.H
     g=w.gradient
@@ -151,22 +195,29 @@ function direction!(w, damping)
     end
     fill!(w.step, zero(Offset3))
     iszero(n) && return nothing
-    # The fixed increments are zero. Pack the free principal submatrix
-    # into the lower triangle in place. Monotone indices ensure every
-    # write precedes its source in both row and column.
-    if n<length(rhs)
-        @inbounds for col in 1:n
-            j=free[col]
-            for row in col:n
-                H[row, col]=H[free[row], j]
+    # Keep the dense solve for the original mesh budget and for large
+    # clamped regions with few free variables. Switch on size, never on
+    # measured wall time or the local BLAS thread count.
+    if n>3ADAPT_LIMIT
+        _sparse_step!(w, n, damping)
+    else
+        # The fixed increments are zero. Pack the free principal submatrix
+        # into the lower triangle in place. Monotone indices ensure every
+        # write precedes its source in both row and column.
+        if n<length(rhs)
+            @inbounds for col in 1:n
+                j=free[col]
+                for row in col:n
+                    H[row, col]=H[free[row], j]
+                end
             end
         end
+        @inbounds for i in 1:n
+            H[i, i]+=damping
+        end
+        A=view(H, 1:n, 1:n)
+        ldiv!(cholesky!(Symmetric(A, :L)), view(rhs, 1:n))
     end
-    @inbounds for i in 1:n
-        H[i, i]+=damping
-    end
-    A=view(H, 1:n, 1:n)
-    ldiv!(cholesky!(Symmetric(A, :L)), view(rhs, 1:n))
     @inbounds for col in 3:3:n
         w.step[free[col] ÷ 3]=Offset3(rhs[col - 2], rhs[col - 1], rhs[col])
     end
