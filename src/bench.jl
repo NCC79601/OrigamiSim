@@ -18,8 +18,10 @@ function read_hand(raw, kind)
     if kind in ("edge", "point")
         progress=number(field(raw, "progress"))
         0<progress<=1 || throw(ArgumentError("Invalid grip progress"))
-        grip = kind=="edge" ? EdgeGrip : PointGrip
-        return grip(material_point(field(raw, "at")), material_point(field(raw, "target")), progress)
+        at = material_point(field(raw, "at"))
+        target = material_point(field(raw, "target"))
+        return kind=="edge" ? EdgeGrip(at, target, progress, flag(raw, "alternating")) :
+               PointGrip(at, target, progress)
     elseif kind=="sweep"
         path=field(raw, "path")
         path isa AbstractVector && 1<=length(path)<=MAX_SAMPLES ||
@@ -55,7 +57,8 @@ function read_hand(raw, kind)
 end
 record(b::Bench) = (; op = "bench", paper = string(b.paper))
 function record(e::EdgeGrip)
-    (; op = "edge", at = Tuple(e.at), target = Tuple(e.target), e.progress)
+    grip = (; op = "edge", at = Tuple(e.at), target = Tuple(e.target), e.progress)
+    return e.alternating ? merge(grip, (; alternating = true)) : grip
 end
 function record(e::PointGrip)
     (; op = "point", at = Tuple(e.at), target = Tuple(e.target), e.progress)

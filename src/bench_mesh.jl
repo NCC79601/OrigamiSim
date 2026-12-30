@@ -1,9 +1,30 @@
 stock(m) = maximum(last, m.rest_uv)==maximum(first, m.rest_uv) ? :square : :a4
 
+function stock_grid(paper; alternating = false)
+    return create_rect_mesh(paper_spec(paper); nx = 6, ny = paper==:square ? 6 : 8, alternating)
+end
+
+# Repeated diagonals bias the bending response towards one end of a grip.
+# Only flat, unmarked stock can change its diagonals
+# without moving a material point or erasing hinge memory.
+function edge_mesh(b, op)
+    m = b.mesh
+    if op.alternating && b.spread && isempty(b.scores) && all(iszero, m.rest_angles)
+        grid = stock_grid(stock(m); alternating = true)
+        if grid.rest_uv == m.rest_uv
+            copyto!(grid.positions, m.positions)
+            copyto!(grid.velocities, m.velocities)
+            copyto!(grid.pinned, m.pinned)
+            return grid
+        end
+    end
+    return deepcopy(m)
+end
+
 # Each boundary-to-boundary score partitions the convex cells it crosses.
 function scored_mesh(lines, paper = :a4)
+    isempty(lines) && return stock_grid(paper)
     spec=paper_spec(paper)
-    isempty(lines) && return create_rect_mesh(spec; nx = 6, ny = paper==:square ? 6 : 8)
     base=_panel_mesh(lines, spec)
     for (e, (i, j, _, _)) in pairs(base.hinge_edges), line in lines
 

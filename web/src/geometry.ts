@@ -5,6 +5,11 @@ export const WIDTH = 0.21;
 /** Sheet height in meters, measured from the lower edge. */
 export const HEIGHT = 0.297;
 
+/** An undirected edge identifier scoped to one mesh snapshot. */
+export function edgeKey(u: number, v: number, vertices: number) {
+  return Math.min(u, v) * vertices + Math.max(u, v);
+}
+
 /** Find the closest simulation vertex for a visual marker without changing the picked UV. */
 export function nearestVertex(uvs: Float32Array, at: UV): number {
   let nearest = -1;

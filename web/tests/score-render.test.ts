@@ -3,6 +3,7 @@ import { expect, it } from 'vitest';
 import { HEIGHT, WIDTH } from '../src/geometry';
 import { Sheet } from '../src/paper';
 import type { Mesh, UV } from '../src/protocol';
+import { Rim } from '../src/rim';
 import type { Score } from '../src/scoring';
 
 const x = WIDTH / 2,
@@ -247,5 +248,50 @@ it('rebuilds the UV mask after remeshing and clears the last clamp independently
   expect(state.getX(0)).toBe(2);
   sheet.setClamps([]);
   expect(layer.visible).toBe(false);
+  sheet.dispose();
+});
+
+it('separates opposing normals during a tight fold without drawing or saving a score', () => {
+  const sheet = new Sheet();
+  const pose = (v: number, z: number) => {
+    const mesh: Mesh = {
+      id: 1,
+      positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, v, z]),
+      uvs: new Float32Array([0, 1, 1, 1, 0, 2, 0, 0]),
+      indices: new Uint32Array([0, 1, 2, 1, 0, 3]),
+    };
+    const rim = new Rim(mesh, [1, 2]);
+    sheet.update(mesh, [], rim.sharpEdges);
+    return { mesh, rim };
+  };
+  const normal = (corner: number) => {
+    const i = sheet.geometry.getIndex()?.getX(corner);
+    if (i === undefined) throw new Error('Missing triangle');
+    return new THREE.Vector3().fromBufferAttribute(sheet.geometry.getAttribute('normal'), i);
+  };
+  pose(-1, 0);
+  expect(sheet.geometry.getAttribute('position').count).toBe(4);
+  const { mesh, rim } = pose(1, 0.001);
+  const split = sheet.geometry;
+  expect(split.getAttribute('position').count).toBe(6);
+  expect(normal(0).z).toBeCloseTo(1);
+  expect(normal(4).z).toBeCloseTo(-1);
+  expect(overlay(sheet).visible).toBe(false);
+  sheet.setWireframe(true);
+  expect(
+    overlay(sheet)
+      .geometry.getAttribute('scoreEdges')
+      .array.every((x: number) => x === 0),
+  ).toBe(true);
+  pose(1, 0.01);
+  expect(sheet.geometry).toBe(split);
+  expect(normal(4).y).toBeCloseTo(0.01);
+  sheet.setWireframe(false);
+  sheet.update(mesh, [{ a: [0, 1], b: [1, 1], kind: 'valley', pressed: true }], rim.sharpEdges);
+  expect(overlay(sheet).geometry.getAttribute('scoreEdges').getZ(0)).toBe(2);
+  pose(-1, 0.25);
+  expect(sheet.geometry.getAttribute('position').count).toBe(4);
+  expect(normal(0)).toEqual(normal(4));
+  expect(overlay(sheet).visible).toBe(false);
   sheet.dispose();
 });

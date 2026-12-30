@@ -8,7 +8,9 @@ struct EdgeGrip
     at::PointUV
     target::PointUV
     progress::Float64
+    alternating::Bool
 end
+EdgeGrip(at, target, progress) = EdgeGrip(at, target, progress, false)
 struct PointGrip
     at::PointUV
     target::PointUV
