@@ -41,6 +41,15 @@ export interface Sweep {
 export interface Anchor {
   at: UV;
   panel: boolean;
+  exact?: boolean;
+}
+/** Measured and remembered dihedral angles of a material run, in radians. */
+export interface CreaseRun {
+  a: UV;
+  b: UV;
+  angle: number;
+  rest: number;
+  pressed: boolean;
 }
 /** Derived information for free folding on a table. */
 export interface Bench {
@@ -52,6 +61,8 @@ export interface Bench {
   scores: Score[];
   anchors: (Anchor & { region?: UV[]; height?: number })[];
   panels: UV[][];
+  bonds?: { a: UV; b: UV }[];
+  creases?: CreaseRun[];
   fixed: UV[];
   local: boolean;
   moved: boolean;
@@ -60,11 +71,13 @@ export interface Bench {
 /** One atomic user edit. */
 export type Op =
   | { op: 'bench'; paper?: Stock }
-  | { op: 'press'; refine?: boolean }
+  | { op: 'press'; refine?: boolean; adaptive?: boolean }
   | { op: 'resume' | 'settle' | 'flip' }
   | { op: 'unfold'; quality?: boolean }
   | { op: 'unpin'; raised?: boolean }
-  | { op: 'lower'; points: UV[] }
+  | { op: 'lower'; points: UV[]; adaptive?: boolean }
+  | { op: 'merge' | 'split'; a: UV; b: UV }
+  | { op: 'angle'; a: UV; b: UV; angle: number }
   | ({ op: 'mark'; inside: UV; guide: 'through' | 'align' } & Score)
   | ({ op: 'score' } & Score)
   | ({ op: 'anchor' } & Anchor)
@@ -82,7 +95,7 @@ export interface FoldDocument {
 /** A request before its monotonically increasing transport id is assigned. */
 export type Command =
   | { type: 'pull'; at?: UV; others?: UV[]; refine?: boolean; delta: Delta; finish: boolean }
-  | { type: 'preview'; op: EdgeGrip | PointGrip | Sweep }
+  | { type: 'preview'; op: EdgeGrip | PointGrip | Sweep | Extract<Op, { op: 'angle' }> }
   | { type: 'commit'; op: Op }
   | { type: 'undo' | 'redo' | 'cancel' }
   | { type: 'load'; document: FoldDocument };
@@ -99,7 +112,7 @@ export interface FrameState {
   canResume?: boolean;
 }
 /** Current application protocol. Handshake mismatches require a refresh. */
-export const VERSION = '2.4.0';
+export const VERSION = '2.5.0';
 /** Parse a full little-endian mesh, validating sizes before creating views. */
 export function decodeMesh(buffer: ArrayBuffer): Mesh {
   if (buffer.byteLength < 16) throw new Error('Truncated header');

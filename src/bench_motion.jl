@@ -39,7 +39,7 @@ function begin_pull(b, at, refine = false, others = PointUV[])
     (v in peers || !allunique(peers)) &&
         throw(ArgumentError("Pick farther inside each layer, away from the shared hinge."))
     return PullDraft(
-        m, ShellWork(m), Pull(at, Offset3[], refine, others), v, m.positions[v],
+        m, ShellWork(m, b), Pull(at, Offset3[], refine, others), v, m.positions[v],
         peers, m.positions[peers], Vector{GrabState}(undef, length(peers)))
 end
 
@@ -68,13 +68,16 @@ function pull_sample!(d, delta)
     return nothing
 end
 
-bench_result(b, m, w) = measure_sheet(b.scores, b.anchors, m, true, w; back = b.back)
+function bench_result(b, m, w)
+    measure_sheet(b.scores, b.anchors, m, true, w; back = b.back, bonds = b.bonds)
+end
 function measure_sheet(
-        scores, anchors, m, moved, w, held = nothing; back = false, spread = !moved)
+        scores, anchors, m, moved, w, held = nothing;
+        back = false, spread = !moved, bonds = FaceBond[])
     _, count, _=shell_terms!(w.gradient, nothing, m.positions, w, GrabState(), Inf)
     r=sqrt(maximum(_normsq, w.gradient))
     isfinite(r) || throw(ArgumentError("Unstable sheet"))
-    return BenchState(scores, anchors, m, moved, count, r, held, back, spread)
+    return BenchState(scores, anchors, m, moved, count, r, held, back, spread, bonds, w.gap)
 end
 
 function replay_pull(b, op)
@@ -93,7 +96,7 @@ function compress(b, press, motion = nothing, refine = false)
             resize!(frame, length(m.positions))
         end
     end
-    w=ShellWork(m)
+    w=ShellWork(m, b)
     if press
         height=maximum(x->x[3], m.positions)
         top=0.003

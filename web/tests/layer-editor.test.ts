@@ -5,6 +5,7 @@ import {
   Ray,
   Scene,
   ShaderMaterial,
+  Sprite,
   SpriteMaterial,
   Mesh as Surface,
   Vector3,
@@ -101,29 +102,25 @@ it.each([
   expect(world.children).toHaveLength(0);
 });
 
-it('groups separate depths of one material panel without losing the primary UV or changing history', () => {
+it('captures two depths by UV in either order, without staging operations or sharing buffers', () => {
   const { editor, world, mesh, ray, commit } = fold(0.2, 0.2);
-  expect(editor.merge()).toBe(false);
+  expect(editor.beginPair()).toBe(false);
   expect(editor.points()).toEqual([]);
   editor.configure('pick', false);
   expect(editor.down(ray(0.125, 0.2), 0.005)).toBe(true);
-  editor.configure(null, false);
   editor.next();
-  expect(editor.merge('below')).toBe(false);
-  expect(editor.merge()).toBe(true);
-  expect(editor.group).toEqual({ first: 0, last: 1, size: 2, canMerge: false });
-  expect(editor.selection.index).toBe(1);
-  const points = editor.points();
-  expect(points[0]?.[0]).toBeCloseTo(0.025, 7);
-  expect(points[1]?.[0]).toBeCloseTo(0.175, 7);
-  const copy = editor.points();
-  if (copy[0]) copy[0][0] = 1;
-  expect(editor.points()).toEqual(points);
-  const lower = new Ray(new Vector3(0.035, 0.067, -1), new Vector3(0, 0, 1));
-  const grip = editor.targets(lower, 0.005);
-  expect(grip?.[0]?.[0]).toBeCloseTo(0.035, 7);
-  expect(grip?.[1]?.[0]).toBeCloseTo(0.165, 7);
-  expect(grip?.[0]?.[1]).toBeCloseTo(0.067, 7);
+  expect(editor.beginPair()).toBe(true);
+  expect(editor.pair).toBeNull();
+  expect(editor.beginPair()).toBe(false);
+  editor.next();
+  const pair = editor.pair;
+  if (!pair) throw Error('Missing second face');
+  expect(pair.a[0]).toBeCloseTo(0.025, 7);
+  expect(pair.b[0]).toBeCloseTo(0.175, 7);
+  const copy = editor.pair;
+  if (copy) copy.a[0] = 1;
+  expect(editor.pair).toEqual(pair);
+  expect(editor.points()).toEqual([pair.b]);
   editor.render(1500, 0.005);
   const visible = (depth: number) =>
     world.children.filter(
@@ -142,8 +139,7 @@ it('groups separate depths of one material panel without losing the primary UV o
   expect(foci[0]?.z).toBeGreaterThan(0);
   expect(world.children.some((o) => o instanceof Line && o.visible)).toBe(false);
 
-  // The upper face went elsewhere. Never move just the lower one or
-  // substitute a point on the other side of the same material panel.
+  // Re-evaluate both markers on the new mesh, keeping their UVs.
   const changed = mesh.positions.slice();
   changed[6] = changed[15] = 0.2;
   editor.update({ ...mesh, positions: changed });
@@ -152,16 +148,15 @@ it('groups separate depths of one material panel without losing the primary UV o
   expect(updated).toHaveLength(2);
   for (const [i, layer] of updated.entries())
     expect(layer.geometry.getAttribute('position')).toBe(buffers[i]);
-  expect(editor.targets(lower, 0.005)).toBeNull();
-  expect(editor.points()).toEqual(points);
-  editor.split();
-  editor.render(1500, 0.005);
-  expect(visible(EqualDepth)).toHaveLength(1);
-  expect(editor.points()).toEqual(points.slice(0, 1));
-  expect(editor.targets(lower, 0.005)?.[0]?.[0]).toBeCloseTo(0.035, 7);
-  expect(commit).not.toHaveBeenCalled();
+  expect(editor.position(pair.b)?.x).toBeCloseTo(0.175, 7);
+  expect(editor.pair).toEqual(pair);
+  editor.next();
+  expect(editor.pair).toBeNull();
   editor.clear();
-  expect(editor.targets(lower, 0.005)).toBeNull();
+  editor.render(1500, 0.005);
+  expect(editor.pairing).toBe(false);
+  expect(visible(EqualDepth)).toHaveLength(0);
+  expect(commit).not.toHaveBeenCalled();
   editor.dispose();
   expect(world.children).toHaveLength(0);
 });
@@ -206,40 +201,71 @@ function ribbon(count: number) {
   return { editor, ray, mesh, positions, panels, world, width };
 }
 
-it('adds neighbours without wrapping, stops at eight and cycles back to one independent layer', () => {
-  const { editor, ray } = ribbon(9);
-  expect(editor.selection.count).toBe(9);
-  expect(editor.merge('above')).toBe(false);
+it('can click a separate point for B and use Next there, retaining the original face A', () => {
+  const { editor, ray } = ribbon(4);
+  expect(editor.selection.count).toBe(4);
   editor.next();
-  editor.merge();
-  expect(editor.group).toMatchObject({ first: 1, last: 2 });
-  editor.merge();
-  expect(editor.group).toMatchObject({ first: 0, last: 2 });
-  for (let n = 3; n < 8; n++) expect(editor.merge()).toBe(true);
-  expect(editor.group).toEqual({ first: 0, last: 7, size: 8, canMerge: false });
-  expect(editor.merge()).toBe(false);
-  expect(editor.targets(ray, 0.005)).toHaveLength(8);
+  const [a] = editor.points();
+  editor.beginPair();
+  editor.configure('pick', false);
+  const other = ray.clone();
+  other.origin.y = 0.138;
+  expect(editor.down(other, 0.005)).toBe(true);
+  expect(editor.pair?.a).toEqual(a);
+  expect(editor.pair?.b[0]).toBeCloseTo(0.175, 7);
+  expect(editor.pair?.b[1]).toBeCloseTo(0.138, 7);
   editor.next();
-  expect(editor.group).toMatchObject({ first: 2, last: 2, size: 1 });
-  expect(editor.merge('above')).toBe(true);
-  expect(editor.group).toMatchObject({ first: 1, last: 2 });
+  editor.next();
+  expect(editor.pair?.a).toEqual(a);
+  expect(editor.pair?.b[0]).toBeCloseTo(0.075, 7);
+  expect(editor.target(other, 0.005, false)?.[1]).toBeCloseTo(0.138, 7);
   editor.dispose();
 });
 
-it('preserves grouping on a reordered UV partition and refuses a newly interleaved layer', () => {
-  const { editor, ray, mesh, positions, panels, world } = ribbon(4);
-  expect(editor.merge()).toBe(true);
+it('draws saved pairs across selection changes and material reordering until Split', () => {
+  const { editor, mesh, positions, panels, world } = ribbon(4);
+  editor.beginPair();
+  editor.next();
+  const pair = editor.pair;
+  if (!pair) throw Error('Missing pair');
   const before = editor.points();
-  editor.configurePanels({ panels: [...panels].reverse() });
+  editor.configurePanels({ panels: [...panels].reverse(), bonds: [pair] });
+  expect(editor.pairing).toBe(false);
+  expect(editor.points()).toEqual(before);
+  editor.clear();
+  editor.configure('through', false);
   editor.update(mesh);
-  expect(editor.targets(ray, 0.004)).toEqual(before);
+  const dots = () => world.children.filter((o): o is Sprite => o instanceof Sprite && o.visible);
+  editor.render(2000, 0.005);
+  expect(dots()).toHaveLength(2);
+  const z = dots()[1]?.position.z;
+  editor.highlightBond(0);
   editor.render(2000, 0.005);
   expect(world.children.filter((o) => o instanceof Line && o.visible)).toHaveLength(4);
   editor.update({ ...mesh, positions: positions([0, 1, 4, 0, 6]) });
-  expect(editor.targets(ray, 0.004)).toBeNull();
-  expect(editor.points()).toEqual(before);
-  editor.configurePanels(null);
-  expect(editor.points()).toEqual([]);
+  editor.render(2000, 0.005);
+  expect(dots()[1]?.position.z).not.toEqual(z);
+  editor.highlightBond();
+  editor.configurePanels({ panels, bonds: [] });
+  editor.render(2000, 0.005);
+  expect(dots()).toHaveLength(0);
+  expect(world.children.filter((o) => o instanceof Line && o.visible)).toHaveLength(0);
+  editor.dispose();
+});
+
+it('shows the precise pin location on the selected face between coarse nodes', () => {
+  const { editor, world, ray } = fold(0.2, 0.2);
+  const tap = ray(0.165, 0.245);
+  editor.configure('pick', false);
+  editor.down(tap, 0.005);
+  editor.next();
+  editor.configure(null, false);
+  const at = editor.target(tap, 0.005, false);
+  editor.render(1500, 0.005, at);
+  const point = world.children.find((o) => o instanceof Sprite && o.visible)?.position;
+  expect(point?.x).toBeCloseTo(0.033, 7);
+  expect(point?.y).toBeCloseTo(0.049, 7);
+  expect(point?.z).toBeCloseTo(0, 7);
   editor.dispose();
 });
 
@@ -249,6 +275,10 @@ it('counts adjacent panels sharing one material edge just once', () => {
   const seam = new Ray(new Vector3(width, 0.06, 1), new Vector3(0, 0, -1));
   expect(editor.down(seam, 0.005)).toBe(true);
   expect(editor.selection).toEqual({ index: 0, count: 1 });
-  expect(editor.merge()).toBe(false);
+  expect(editor.beginPair()).toBe(true);
+  editor.next();
+  expect(editor.pair).toBeNull();
+  expect(editor.down(seam, 0.005)).toBe(true);
+  expect(editor.pair).toBeNull();
   editor.dispose();
 });

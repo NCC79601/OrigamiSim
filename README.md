@@ -63,7 +63,8 @@ pins and clamps before using either action.
 
 ## Work with overlapping layers
 
-- Choose **Pin** once, then click several points. Click a lock to
+- Choose **Pin** and click anywhere inside a face or on an edge. The
+  mesh splits at each pick, subject to triangle quality and node limits. Click a lock to
   remove it. The pin count opens a list, including hidden pins.
   **Release raised pins** frees supports above 5 mm while keeping the
   ones on the table. **Release all** clears the set in one undoable edit.
@@ -73,9 +74,14 @@ pins and clamps before using either action.
   Use point pins until a crease divides that panel.
 - **Layer** selects the front hit at the clicked spot. **Next** cycles
   through the stack. Turn the view to inspect a hidden flap before
-  pulling it. **Merge** adds a neighbouring layer to the grip. Drag in
-  the overlap or press the group down together. **Split** keeps the
-  original layer selected. Clear the selection to resume ordinary picking.
+  pulling it. Click **Merge**, pick a second face or choose **Next**,
+  then click **Merge pair**. The overlap stays clamped across other
+  operations and save/load. **Split** releases one pair in place.
+- Press **A** for **Angle**. Click a crease and scroll to turn it.
+  Hold **Shift** for finer steps. **Reverse** changes the target sign.
+  **Flat** opens the selected crease. The readout shows the measured angle.
+  See [Stand and squash a pocket](docs/src/index.md#stand-and-squash-a-pocket)
+  to continue folding the triangular base.
 - Clicking with **Press** on a free flap pushes it toward the table.
   Dragging traces a crease. **Flatten** presses the entire sheet.
 - For an optional straight score, **Guide → Through points** extends a line through two
@@ -96,7 +102,8 @@ imports version 1 A4 free-fold histories. Save before closing the tab.
 Pressure leaves memory on individual mesh hinges within the brush
 footprint. Sweeps follow the local stroke direction at crossings.
 The mesh refines at point registration, near a free pull and at sharp
-bends during pressing or unfolding. The 180-node budget and 1 mm minimum triangle altitude
+bends during pressing or unfolding. During a press, the mesh prioritizes
+edges across the bend and frees redundant new points after unloading. The 180-node budget and 1 mm minimum triangle altitude
 limit repeated cuts. Other parts of the sheet remain mechanically coupled, so their
 recovery depends on nearby creases and restraints. The current model
 uses soft, frictionless contact and quasi-static motion. It omits gravity,

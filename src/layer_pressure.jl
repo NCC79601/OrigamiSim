@@ -1,7 +1,7 @@
 # A platen only supplies a unilateral force along the table normal.
 # The selected UV footprint stays fixed while contact moves other layers.
-function pressure_patch(b, points)
-    m=b.mesh
+function pressure_patch(b, points, m = b.mesh)
+    isempty(points) && return findall(.!m.pinned)
     cells=bench_panels(b.scores, m)
     mask=falses(length(m.rest_uv))
     for at in points
@@ -66,27 +66,74 @@ function tip_upright!(m, w, points, motion)
     return nothing
 end
 
-function lower_layers(b, points, motion)
-    ids=pressure_patch(b, points)
+function lower_layers(b, points, motion; adaptive = false)
+    m=adaptive ? adaptive_pressure(b, points) : deepcopy(b.mesh)
+    if !isnothing(motion)
+        for frame in motion.frames
+            resize!(frame, length(m.positions))
+        end
+    end
+    ids=pressure_patch(b, points, m)
     isempty(ids) &&
         throw(ArgumentError("The selection is fixed. Release a pin or choose another layer."))
-    m=deepcopy(b.mesh)
     x=m.positions
     top=0.003
     height=maximum(i->last(x[i]), ids)
-    height>top || throw(ArgumentError("This layer is already down. Select a raised layer."))
-    w=ShellWork(m)
+    isempty(points) || height>top ||
+        throw(ArgumentError("This layer is already down. Select a raised layer."))
+    # Use the thinner physical contact range after seating. Keep the
+    # conservative CCD sweep independent of the penalty range.
+    gap=adaptive ? SEATED_GAP : b.gap
+    w=ShellWork(m, b; gap)
     tip_upright!(m, w, points, motion)
     height=maximum(i->last(x[i]), ids)
     lid=fill(Inf, length(x))
+    saved=similar(x)
     for i in 1:24
+        # Re-evaluate curvature half way through the load. Rebuild the
+        # fixed-size workspace only after a topology change.
+        if adaptive && i==13
+            refined=pressure_pass(b, m, points; motion)
+            if refined!==m
+                m=refined
+                w=ShellWork(m, b; gap)
+                x=m.positions
+                ids=pressure_patch(b, points, m)
+                lid=fill(Inf, length(x))
+                saved=similar(x)
+            end
+        end
         lid[ids].=height+(top-height)*i/24
+        # If the platen catches a ridge, reduce its travel before writing
+        # any plastic memory. Discard motion frames from rejected loads.
+        adaptive && copyto!(saved, x)
+        checkpoint=isnothing(motion) ? 0 : motion.used
         minimize!(x, w, GrabState(), 5; ceiling = lid, motion)
+        if adaptive && !_edge_strain_ok(m, w)
+            for retry in 1:4
+                copyto!(x, saved)
+                isnothing(motion) || (motion.used=checkpoint)
+                for v in ids
+                    lid[v]=(lid[v]+max(lid[v], x[v][3]))/2
+                end
+                minimize!(x, w, GrabState(), 12; ceiling = lid, motion)
+                _edge_strain_ok(m, w) && break
+            end
+        end
         _check_edge_strain(m, w)
         imprint!(m, w.p)
     end
     # Remove all platen loads so the stored state includes springback.
     minimize!(x, w, GrabState(), 128; motion)
     _check_edge_strain(m, w)
+    if adaptive
+        compact=compact_pressure(b, m, b.mesh; motion)
+        if compact!==m
+            m=compact
+            w=ShellWork(m, b; gap)
+            minimize!(m.positions, w, GrabState(), 20; motion)
+            _check_edge_strain(m, w)
+        end
+    end
     return bench_result(b, m, w)
 end

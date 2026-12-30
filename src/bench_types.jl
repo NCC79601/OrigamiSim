@@ -46,7 +46,9 @@ struct Anchor
     at::PointUV
     panel::Bool
     region::Vector{PointUV}
+    exact::Bool
 end
+Anchor(at, panel, region) = Anchor(at, panel, region, false)
 Anchor(at, panel) = Anchor(at, panel, PointUV[])
 struct Pull
     at::PointUV
@@ -57,10 +59,14 @@ end
 Pull(at, path, refine = false) = Pull(at, path, refine, PointUV[])
 struct Lower
     points::Vector{PointUV}
+    adaptive::Bool
 end
+Lower(points) = Lower(points, false)
 struct Press
     refine::Bool
+    adaptive::Bool
 end
+Press(refine) = Press(refine, false)
 Press() = Press(false)
 struct Unpin
     raised::Bool
@@ -68,6 +74,26 @@ end
 Unpin() = Unpin(false)
 struct Resume end
 struct Settle end
+struct FaceBond
+    a::PointUV
+    b::PointUV
+    samples::Vector{Tuple{PointUV, PointUV}}
+    left::Vector{PointUV}
+    right::Vector{PointUV}
+    # Oriented UV triangles covering the projected overlap on each side.
+    patchA::Vector{PointUV}
+    patchB::Vector{PointUV}
+end
+struct FacePair
+    a::PointUV
+    b::PointUV
+    split::Bool
+end
+struct SetAngle
+    a::PointUV
+    b::PointUV
+    angle::Float64
+end
 struct BenchState
     scores::Vector{Score}
     anchors::Vector{Anchor}
@@ -78,7 +104,12 @@ struct BenchState
     held::Union{Nothing, EdgeGrip, PointGrip}
     back::Bool
     spread::Bool
+    bonds::Vector{FaceBond}
+    gap::Float64
+end
+function BenchState(s, a, m, moved, count, r, held, back, spread)
+    BenchState(s, a, m, moved, count, r, held, back, spread, FaceBond[], CONTACT_GAP)
 end
 const HandAction = Union{
-    Score, Mark, Anchor, Unpin, Pull, Lower, Press, Settle,
+    Score, Mark, Anchor, FacePair, SetAngle, Unpin, Pull, Lower, Press, Settle,
     EdgeGrip, PointGrip, Sweep, Unfold, Flip}

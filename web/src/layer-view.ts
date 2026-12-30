@@ -158,6 +158,7 @@ export class LayerView {
   private readonly guide = stroke(0x194aff);
   private readonly lines = [this.first, this.second, this.guide];
   private readonly material = markerMaterial(false, '#008477');
+  private readonly partner = markerMaterial(false, '#365de1');
   private readonly active = markerMaterial(false, '#e8930f');
   private readonly dots: THREE.Sprite[] = [];
   private count = 0;
@@ -189,8 +190,19 @@ export class LayerView {
     layer.panel(pick, i, poly, focus, radius);
   }
 
+  /** Two differently sized dots form a ring at coincident projections
+   * and separate as the camera moves to show both material locations. */
+  pair(a: THREE.Vector3 | undefined, b: THREE.Vector3 | undefined, size: number) {
+    this.marker(a, size, this.material);
+    this.marker(b, 0.67 * size, this.partner);
+  }
+
   /** Point or edge midpoint with an optional active handle. */
   dot(p: THREE.Vector3 | undefined, radius: number, active = false) {
+    this.marker(p, radius, active ? this.active : this.material);
+  }
+
+  private marker(p: THREE.Vector3 | undefined, radius: number, material: THREE.SpriteMaterial) {
     if (!p) return;
     let dot = this.dots[this.count++];
     if (!dot) {
@@ -199,7 +211,8 @@ export class LayerView {
       this.dots.push(dot);
       this.world.add(dot);
     }
-    dot.material = active ? this.active : this.material;
+    dot.material = material;
+    dot.renderOrder = material === this.partner ? 7 : 6;
     dot.position.copy(p);
     dot.scale.setScalar(radius);
     dot.visible = true;
@@ -213,7 +226,7 @@ export class LayerView {
   dispose() {
     this.world.remove(...this.lines, ...this.dots);
     for (const layer of this.washes) layer.dispose();
-    for (const m of [this.material, this.active]) {
+    for (const m of [this.material, this.active, this.partner]) {
       m.map?.dispose();
       m.dispose();
     }

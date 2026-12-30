@@ -93,5 +93,5 @@ function mark_panel(b, mark)
     m=refine_score(b.mesh, s)
     apply_anchors!(m, b.anchors)
     return measure_sheet([b.scores; s], b.anchors, m, b.moved,
-        ShellWork(m); back = b.back, spread = b.spread)
+        ShellWork(m, b); back = b.back, spread = b.spread, bonds = b.bonds)
 end
