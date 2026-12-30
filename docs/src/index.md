@@ -37,15 +37,58 @@ or inspect the intermediate shape after one pull. The history contains
 the grip samples and clamp locations. There is no progress parameter,
 opposite-wing constraint, panel target pose or final triangle snap.
 
+### Continue a folded layer
+
+After making the waterbomb, keep the lower panel clamped. Press **L**
+or select **Pick layer**, then click inside one wing. The stack contains
+one entry per material panel intersected by this ray, nearest first.
+**Next** cycles through this original stack. The solid tint shows the
+visible selection and hatching marks its hidden parts. A lock follows the
+material when the view changes or the sheet moves. Click × to clear it.
+The button beside **Lift while pulling** releases the most recent restraint
+even if its marker is underneath another layer.
+
+Hold the bottom edge of the triangular top flap and scroll up slightly.
+Release to pause. Select **Mountain** and **Align edges**, then click the
+left and right sloping edges. The crease crosses that flap alone. Pull its
+left tip toward the right tip. A sharp fold can spring back substantially
+after **Relax**. Shared edges transmit force to the neighbouring panels.
+
+The two construction tools work in the flat material coordinates of one
+convex region. Use **Through points** to drag or click twice, snapping
+nearby corners and edge midpoints. The line extends to the boundary of
+that region. **Align edges** bisects the two inward signed distances, so
+that reflection about the score maps one supporting line to the other.
+Parallel sides give a midline. Reject pairs without positive reflected
+overlap. This locates a score for an ideal flat fold. Actual movement is
+still determined by grabs, contact and bending. Signs refer to the
+original front face, including when the blue back is visible.
+
+The preview follows the current triangle surfaces. The server recomputes
+the construction from the selected panel's interior sample and two
+material points or edge samples. Edits carry no transient picking order.
+A split clears the layer lock. To try a different construction, undo to
+the previous shape. A new mark can be made on either child panel.
+If a cut would leave a sliver, move the line or snap to a vertex.
+
 ### Material and hand model
 
-Each chord splits convex material cells. Triangulation and shared edge
-subdivision result in up to 128 triangles for the current input limits.
-Reject triangles with a rest altitude below 3 mm. The standard three
-scores yield 81 vertices and 128 triangles. Anchor a region by fixing all
-its nodes, including boundary nodes, at their current positions. A point
-pin fixes the nearest material vertex. Remove all restraints before
-adding a line to an unmoved sheet. Topology stays fixed after the first pull.
+Whole-sheet chords on unmanipulated paper use a coarse layout of up to
+128 triangles with a minimum material altitude of 3 mm. The three standard
+scores yield 81 vertices and 128 triangles. Local marks on a held or
+deformed surface refine only the crossed triangles and the opposite faces
+of split edges. New vertices interpolate positions and velocities on the
+old surface. A split hinge passes its sign and rest angle to both children.
+New scores soften only along the finite chord. No unloaded solve runs
+during insertion. Refinement preserves the current piecewise-linear
+shape but can change discrete bending stiffness and contact pair counts.
+Each numerical solve still operates on a fixed topology.
+
+The local limit is 180 nodes, 16 total scores and a 1 mm minimum material
+triangle altitude. Extremely close cuts can be geometrically valid and
+still fail that numerical test. A panel clamp retains the original
+region, including boundary nodes and newly interpolated points. A point
+pin remains on its original material vertex.
 
 The table solver uses the same constant-strain membrane and dihedral
 energy and exact gradient as Bend [Grinspun2003](@cite). For tractability
@@ -75,8 +118,9 @@ The table at zero and the descending upper platen each penalize intrusion
 with a unilateral quadratic potential of stiffness 16,000 N/m per vertex.
 Press layers starts at the highest point and reaches 3 mm in 24 increments
 with up to five iterations per increment. It removes the platen and runs
-up to 40 relaxation iterations. Relax alone runs up to 20. A press does
-not determine fold direction. Pressing before a flap is tucked can flatten
+up to 40 relaxation iterations. Relax alone runs up to 20. With local
+marks, both operations allow up to 128 unloaded iterations to accommodate
+large rotations. A press updates existing scores only. Pressing before a flap is tucked can flatten
 it on the wrong side.
 
 For every vertex and nonincident triangle, and every two edges without a

@@ -13,10 +13,11 @@ import {
 } from './geometry';
 import { flapTrack, tuckProgress } from './handfold';
 import { PaperHandles } from './handles';
+import { LayerEditor } from './layer-editor';
 import { ViewNavigation } from './navigation';
 import { markerMaterial, Sheet } from './paper';
 import { endpointHeight, placeGrip, projectedEdge } from './patternGeometry';
-import type { Crease, Layout, Mesh, UV } from './protocol';
+import type { Crease, Layout, Mesh, Op, UV } from './protocol';
 import { type Score, scoreAnchors, snappedStroke } from './scoring';
 
 /** Gesture callbacks with material coordinates and world displacements in metres. */
@@ -32,6 +33,8 @@ export interface SceneCallbacks {
   bendMove: (delta: [number, number, number]) => void;
   bendEnd: () => void;
   draw: (a: UV, b: UV) => void;
+  mark: (op: Extract<Op, { op: 'mark' }>) => void;
+  selected: () => void;
   hint: (message: string) => void;
   /** The latest mesh id submitted to WebGL, excluding camera-only redraws. */
   rendered?: (id: number) => void;
@@ -56,6 +59,7 @@ type Gesture = { id: number } & (
       axis: THREE.Vector2;
       wing: boolean;
     }
+  | { type: 'guide'; x: number; y: number }
   | { type: 'draw'; a: UV }
   | {
       type: 'layout';
@@ -92,10 +96,13 @@ export class PaperScene {
   private readonly handles = new PaperHandles(this.world, this.camera, this.sheet);
   private readonly navigation: ViewNavigation;
   private lift = true;
-  private anchors: import('./protocol').Anchor[] = [];
+  private fixed: UV[] = [];
+  /** Explicit layer selection and geometric constructions in material space. */
+  readonly layers: LayerEditor;
   private scores: Score[] | null = null;
   private pins: UV[] = [];
   private pinMode = false;
+  private clampMode = false;
   private guideMask: number | null = null;
   private tucking = false;
   private readonly line = new THREE.Mesh(
@@ -136,6 +143,7 @@ export class PaperScene {
     private readonly canvas: HTMLCanvasElement,
     private readonly callbacks: SceneCallbacks,
   ) {
+    this.layers = new LayerEditor(this.world, callbacks.mark, callbacks.selected, callbacks.hint);
     this.renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
     canvas.style.touchAction = 'none';
     this.navigation = new ViewNavigation(canvas.parentElement ?? canvas, this.camera, () =>
@@ -153,7 +161,14 @@ export class PaperScene {
     canvas.addEventListener('pointermove', this.move, options);
     canvas.addEventListener('pointerup', this.up, options);
     canvas.addEventListener('pointercancel', this.cancel, options);
-    canvas.addEventListener('lostpointercapture', this.cancel, options);
+    // An intentional release after the first click keeps the guide pending.
+    canvas.addEventListener(
+      'lostpointercapture',
+      (e) => {
+        if (this.gesture?.id === e.pointerId) this.cancel();
+      },
+      options,
+    );
     canvas.addEventListener('wheel', this.wheel, { ...options, passive: false });
     window.addEventListener('keydown', this.key, options);
     window.addEventListener('blur', this.cancel, options);
@@ -172,25 +187,29 @@ export class PaperScene {
     this.layout = layout;
     this.crease = crease;
     this.mesh = mesh;
+    this.layers.update(mesh);
     this.sheet.update(mesh, crease, layout, this.scores ?? []);
     this.pendingId = mesh.id;
     this.invalidate();
   }
 
   /** Set physical score lines independently of the optional template overlay. */
-  public freeFold(
-    scores: Score[] | null,
-    anchors: import('./protocol').Anchor[] = [],
-    lift = true,
-  ) {
+  public freeFold(scores: Score[] | null, fixed: UV[] = [], lift = true) {
     this.lift = lift;
-    this.anchors = anchors;
+    this.fixed = fixed;
     this.scores = scores;
     this.invalidate();
   }
 
   /** Refresh tool overlays without changing the camera or recording an edit. */
-  public tools(pins: UV[], pinMode: boolean, guideMask: number | null, tucking: boolean) {
+  public tools(
+    pins: UV[],
+    pinMode: boolean,
+    guideMask: number | null,
+    tucking: boolean,
+    clampMode = false,
+  ) {
+    this.clampMode = clampMode;
     this.pins = pins;
     this.pinMode = pinMode;
     this.guideMask = guideMask;
@@ -257,6 +276,7 @@ export class PaperScene {
     cancelAnimationFrame(this.frame);
     this.navigation.dispose();
     this.handles.dispose();
+    this.layers.dispose();
     this.depth.dispose();
     this.sheet.dispose();
     this.line.geometry.dispose();
@@ -315,6 +335,8 @@ export class PaperScene {
     this.link.visible = false;
     for (const dot of this.dots) dot.visible = false;
     this.handles.clear();
+    this.layers.render(this.scale, this.tolerance);
+    if (this.layers.editing) return;
     if (this.drawing) {
       const marks = this.scores ? scoreAnchors(this.scores) : MARKS;
       marks.forEach((p, i) => {
@@ -341,8 +363,14 @@ export class PaperScene {
       return;
     }
     if (this.bending || this.held) {
-      if (this.scores && this.mesh && !this.pinMode && !this.gesture) {
-        this.handles.boundaryGrips(this.mesh, this.scores, this.anchors);
+      if (
+        this.scores &&
+        this.mesh &&
+        !this.pinMode &&
+        !this.gesture &&
+        this.layers.locked === undefined
+      ) {
+        this.handles.boundaryGrips(this.mesh, this.scores, this.fixed);
       }
       const at = this.gesture?.type === 'bend' ? this.gesture.at : this.held ? this.lastPick : null;
       if (this.mesh)
@@ -480,11 +508,26 @@ export class PaperScene {
     if (this.gesture || !e.isPrimary || ![0, 1, 2].includes(e.button)) return;
     const id = e.pointerId;
     const pan = e.button !== 0 || e.shiftKey || this.navigation.panning;
-    const a = !this.held && this.drawing ? this.boundary(e, true) : null;
+    if (!pan && this.layers.editing) {
+      const picking = !this.drawing;
+      if (this.layers.down(this.ray(e), this.tolerance)) {
+        if (!picking) {
+          this.gesture = { type: 'guide', id, x: e.clientX, y: e.clientY };
+          this.canvas.setPointerCapture(id);
+        }
+        this.invalidate();
+        return;
+      }
+    }
+    const a = !this.layers.editing && !this.held && this.drawing ? this.boundary(e, true) : null;
     const grip =
       this.scores && !this.pinMode && !this.drawing ? this.handles.gripAt(this.ray(e)) : null;
     const at =
-      !this.held && this.bending && this.canBend && !this.drawing ? (grip ?? this.pick(e)) : null;
+      !this.held && this.bending && this.canBend && !this.drawing && !this.layers.editing
+        ? this.layers.locked !== undefined
+          ? this.layers.target(this.ray(e), this.tolerance, !this.clampMode)
+          : (grip ?? this.pick(e))
+        : null;
     const axis = this.layoutAxis(e);
     const panel = this.tucking ? this.pick(e) : null;
     const tuck = this.tucking
@@ -493,7 +536,10 @@ export class PaperScene {
           ? this.handles.panelAt(panel, this.canvas.clientWidth, this.canvas.clientHeight)
           : null))
       : null;
-    const pin = this.handles.pinAt(this.ray(e));
+    const pin =
+      this.layers.editing || this.layers.locked !== undefined
+        ? -1
+        : this.handles.pinAt(this.ray(e));
     if (pan) {
       this.gesture = { type: 'orbit', id, x: e.clientX, y: e.clientY, pan: true };
     } else if (this.tucking) {
@@ -609,6 +655,12 @@ export class PaperScene {
         this.canvas.style.cursor = 'move';
         return;
       }
+      if (this.layers.editing) {
+        this.layers.hover(this.ray(e), this.tolerance);
+        this.canvas.style.cursor = 'crosshair';
+        this.invalidate();
+        return;
+      }
       if (this.layoutAxis(e)) {
         this.canvas.style.cursor = 'grab';
         return;
@@ -629,6 +681,9 @@ export class PaperScene {
       else this.camera.orbit(e.clientX - g.x, e.clientY - g.y);
       g.x = e.clientX;
       g.y = e.clientY;
+      this.invalidate();
+    } else if (g.type === 'guide') {
+      this.layers.hover(this.ray(e), this.tolerance);
       this.invalidate();
     } else if (g.type === 'tuck') this.tuck(g, e, false);
     else if (g.type === 'layout') {
@@ -655,7 +710,9 @@ export class PaperScene {
     const g = this.gesture;
     if (!g || e.pointerId !== g.id) return;
     this.endGesture();
-    if (g.type === 'tuck') this.tuck(g, e, true);
+    if (g.type === 'guide')
+      this.layers.up(this.ray(e), this.tolerance, Math.hypot(e.clientX - g.x, e.clientY - g.y) > 4);
+    else if (g.type === 'tuck') this.tuck(g, e, true);
     else if (g.type === 'layout') {
       const right = endpointHeight(g.start, g.axis, e.clientX - g.x, e.clientY - g.y);
       if (right !== g.start) this.callbacks.layoutCommit(right);
@@ -697,7 +754,11 @@ export class PaperScene {
 
   /** Consume Undo when a pointer gesture is still active. No history operation is needed. */
   public cancelGesture(): boolean {
-    if (!this.gesture) return false;
+    const drafting = this.layers.reset();
+    if (!this.gesture) {
+      this.invalidate();
+      return drafting;
+    }
     const preview =
       this.gesture.type === 'fold' ||
       this.gesture.type === 'tuck' ||

@@ -21,6 +21,7 @@ export function stepName(op?: Op, previous?: Op): string {
   if (!op) return 'A4 sheet';
   if (op.op === 'bench') return 'Free fold';
   if (op.op === 'score') return op.kind === 'mountain' ? 'Score mountain' : 'Score valley';
+  if (op.op === 'mark') return op.guide === 'align' ? 'Align edges' : 'Through points';
   if (op.op === 'anchor') return op.panel ? 'Toggle clamp' : 'Toggle pin';
   if (op.op === 'pull') return 'Pull paper';
   if (op.op === 'press') return 'Press layers';
@@ -64,6 +65,7 @@ export function renderHistory(container: HTMLElement, doc: FoldDocument) {
     if (op?.op === 'collapse') display = `${Math.round(100 * op.progress)}%`;
     if (op?.op === 'pull')
       display = `${Math.round(Math.hypot(...(op.path.at(-1) ?? [0, 0, 0])) * 1000)} mm`;
+    if (op?.op === 'mark') display = op.kind === 'valley' ? 'Valley' : 'Mountain';
     if (op?.op === 'pins' && op.points.length) display = `${op.points.length} fixed`;
     const key = label + display;
     if (op && (op.op === 'waterbomb' || op.op === 'crease' || op.op === 'clear')) previous = op;

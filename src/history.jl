@@ -93,7 +93,7 @@ end
 
 function read_op(raw)::Operation
     kind = field(raw, "op")
-    kind in ("bench", "score", "anchor", "pull", "press", "settle") &&
+    kind in ("bench", "score", "mark", "anchor", "pull", "press", "settle") &&
         return read_hand(raw, kind)
     kind == "waterbomb" && return read_layout(raw)
     kind == "pins" && return read_pins(field(raw, "points"))

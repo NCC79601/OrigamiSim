@@ -35,10 +35,16 @@ or prescribed vertex trajectory in this workspace.
    lower and release a flat platen. **Relax** runs more unloaded iterations.
    Orbit to see the stacked layers. The contact readout counts active
    geometric feature pairs, not layers.
-5. Undo, redo or save at any step. Use **New sheet** to try different cuts.
-   Make all scores before clamping or deforming. To change an earlier stroke,
-   undo to that step. The wheel changes depth during a pull, even when
-   automatic lifting is disabled.
+5. Keep the base clamped. Choose **Pick layer** (L), then click inside
+   the left half of the folded triangle. **Next** cycles through the
+   panels under the pointer. Leave the first selected. Hold the midpoint
+   of its lower edge and scroll up to lift the flap. Let go to pause.
+6. Choose **Mountain** and **Align edges**. Click the two sloping sides of
+   this triangle. Pull the left corner across to the right. Try **Relax**
+   to see how far the fold springs back. Use **Unclamp** to free the base.
+7. Alternatively, choose **Through points** and drag between two points.
+   The crease stops at the edges of the selected panel. Undo, redo and
+   save work throughout. Open a previous Free fold document to continue it.
 
 This mode uses a damped quasi-static discrete shell with self-contact.
 Intermediate pulls pause on release so the next hand can grab another point.
@@ -123,8 +129,8 @@ crossings. Relink C to restore a shared crossing and resume bending.
 
 The template and Bend controls do not enable self-contact. Free fold has
 frictionless soft contact, a flat table, layer pressing and simple score
-memory. It currently accepts up to six straight chords on the flat sheet
-and uses a coarse mesh. Inverse design remains future work. See the
+memory. It accepts six initial whole-sheet chords and up to 16 straight
+scores in total on a coarse mesh. Pressing updates existing scores only. Inverse design remains future work. See the
 [mechanics notes](docs/src/index.md) and [WebSocket contract](protocol/spec.md).
 
 ## Development

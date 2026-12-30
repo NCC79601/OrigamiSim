@@ -22,41 +22,50 @@ function bench_node(m, at)
     return argmin(i->sum(abs2, m.rest_uv[i]-at), eachindex(m.rest_uv))
 end
 
-function same_cell(scores, a, b)
-    return all(s->_pattern_distance(s, a)*_pattern_distance(s, b)>=0, scores)
+# Freeze a panel's footprint at clamp time. Splitting it later must neither
+# release one half nor extend the clamp along a score on a different layer.
+function bind_anchor(m, scores, a)
+    v=bench_node(m, a.at)
+    return a.panel ? Anchor(a.at, true, locate_panel(scores, a.at)) :
+           Anchor(m.rest_uv[v], false, PointUV[])
 end
 
-function anchor_mask(m, scores, a)
-    v=bench_node(m, a.at)
+function anchor_mask(m, a)
     if a.panel
-        any(l->iszero(_pattern_distance(l, a.at)), scores) &&
-            throw(ArgumentError("Choose a point inside a panel to clamp it."))
-        return BitVector(same_cell(scores, a.at, p) for p in m.rest_uv)
+        return BitVector(in_panel(a.region, p) for p in m.rest_uv)
     end
-    return BitVector(i==v for i in eachindex(m.rest_uv))
+    return BitVector(p==a.at for p in m.rest_uv)
+end
+
+function apply_anchors!(m, list)
+    fill!(m.pinned, false)
+    for t in list
+        m.pinned .|= anchor_mask(m, t)
+    end
 end
 
 function toggle_anchor(b, a)
-    mask=anchor_mask(b.mesh, b.scores, a)
     list=copy(b.anchors)
-    old=findfirst(t->anchor_mask(b.mesh, b.scores, t)==mask, list)
+    # A marker can land exactly on a new score after refinement.
+    old=findfirst(t->t.panel==a.panel && t.at==a.at, list)
     if isnothing(old)
-        length(list)<8 || throw(ArgumentError("Remove an anchor first"))
-        push!(list, a)
-    else
-        deleteat!(list, old)
+        bound=bind_anchor(b.mesh, b.scores, a)
+        mask=anchor_mask(b.mesh, bound)
+        old=findfirst(t->t.panel==a.panel && anchor_mask(b.mesh, t)==mask, list)
+        if isnothing(old)
+            length(list)<8 || throw(ArgumentError("Remove an anchor first"))
+            push!(list, bound)
+        end
     end
+    isnothing(old) || deleteat!(list, old)
     m=deepcopy(b.mesh)
-    fill!(m.pinned, false)
-    for t in list
-        m.pinned .|= anchor_mask(m, b.scores, t)
-    end
+    apply_anchors!(m, list)
     return measure_sheet(b.scores, list, m, b.moved, ShellWork(m))
 end
 
 function add_score(b, s)
-    !b.moved && isempty(b.anchors) ||
-        throw(ArgumentError("Score before anchoring or pulling."))
+    !b.moved && isempty(b.anchors) && !any(t->t.bounded, b.scores) ||
+        throw(ArgumentError("Use a panel guide to continue on this sheet."))
     length(b.scores)<6 || throw(ArgumentError("Use up to six scores"))
     _check_chord(s.a, s.b, 0.21, 0.297)
     any(l->iszero(_pattern_distance(l, s.a)) && iszero(_pattern_distance(l, s.b)), b.scores) &&
