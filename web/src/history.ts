@@ -8,6 +8,12 @@ export function stepName(op: Op): string {
       return op.panel ? 'Toggle clamp' : 'Toggle pin';
     case 'pull':
       return 'Lift paper';
+    case 'point':
+      return 'Bring points together';
+    case 'flip':
+      return 'Turn over';
+    case 'unfold':
+      return 'Unfold';
     case 'edge':
       return op.progress === 1 ? 'Align edges' : 'Hold edge';
     case 'sweep':

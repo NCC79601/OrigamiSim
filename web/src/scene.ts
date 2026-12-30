@@ -6,11 +6,12 @@ import { PaperHandles } from './handles';
 import { LayerEditor } from './layer-editor';
 import { ViewNavigation } from './navigation';
 import { Sheet } from './paper';
-import type { Bench, Command, EdgeGrip, Mesh, UV } from './protocol';
-import { grip, Rim, reach, side } from './rim';
+import { PointGuides, TableTargets } from './point-grip';
+import type { Bench, Command, EdgeGrip, Mesh, PointGrip, UV } from './protocol';
+import { BrushPath, grip, Rim, reach, side } from './rim';
 
 /** Primary paper tools. Camera drags remain available in each mode. */
-export type Tool = 'grab' | 'pin' | 'clamp' | 'pick' | 'align' | 'through' | 'brush';
+export type Tool = 'grab' | 'pull' | 'pin' | 'clamp' | 'pick' | 'align' | 'through' | 'brush';
 /** Hooks for the studio transport and selection UI. */
 export interface SceneCallbacks {
   send: (command: Command) => void;
@@ -23,7 +24,8 @@ type Gesture = { id: number; x: number; y: number } & (
   | { type: 'orbit'; pan: boolean }
   | { type: 'guide' }
   | { type: 'edge'; op: EdgeGrip; axis: UV }
-  | { type: 'press'; path: UV[]; rim: Rim }
+  | { type: 'point'; at: UV; table: TableTargets; op: PointGrip | null }
+  | { type: 'press'; stroke: BrushPath; rim: Rim }
   | {
       type: 'bend';
       at: UV;
@@ -44,6 +46,7 @@ export class PaperScene {
   private readonly sheet = new Sheet();
   private readonly depth = new PaperDepth(this.sheet);
   private readonly handles = new PaperHandles(this.world, this.camera, this.sheet);
+  private readonly points = new PointGuides(this.world, this.camera);
   private readonly navigation: ViewNavigation;
 
   /** Material selection shared across paper tools. */
@@ -53,6 +56,8 @@ export class PaperScene {
   private size: UV = [0.2, 0.2];
   private rim: Rim | null = null;
   private hover: THREE.Ray | null = null;
+  private table = new TableTargets(this.size, false);
+  private hoverCorner: UV | null = null;
   private hoverEdge: EdgeGrip | null = null;
   private tool: Tool = 'grab';
   private selected: UV | undefined;
@@ -112,6 +117,7 @@ export class PaperScene {
       'pointerleave',
       () => {
         this.hover = null;
+        this.hoverCorner = null;
         this.hoverEdge = null;
         this.cursor.hidden = true;
         this.invalidate();
@@ -160,6 +166,7 @@ export class PaperScene {
   private display(mesh: Mesh, b: Bench) {
     this.bench = b;
     this.size = b.paper === 'square' ? [0.2, 0.2] : [0.21, 0.297];
+    this.table = new TableTargets(this.size, b.back);
     this.camera.setPaper(...this.size);
     this.mesh = mesh;
     this.rim = new Rim(mesh, this.size);
@@ -173,6 +180,7 @@ export class PaperScene {
   configure(tool: Tool, mountain: boolean) {
     this.tool = tool;
     this.navigation.setPan(false);
+    this.hoverCorner = null;
     this.hoverEdge = null;
     this.cursor.hidden = true;
     this.layers.configure(
@@ -206,6 +214,7 @@ export class PaperScene {
     cancelAnimationFrame(this.frame);
     this.cursor.remove();
     this.navigation.dispose();
+    this.points.dispose();
     this.handles.dispose();
     this.layers.dispose();
     this.depth.dispose();
@@ -242,6 +251,7 @@ export class PaperScene {
   }
 
   private overlay() {
+    this.points.clear();
     this.handles.clear();
     const b = this.bench,
       m = this.mesh,
@@ -252,14 +262,33 @@ export class PaperScene {
     this.handles.supports(
       m,
       b.anchors.map((a) => a.at),
-      g?.type === 'bend' ? g.at : null,
-      g?.type === 'bend' ? g.target : undefined,
+      g?.type === 'bend' || g?.type === 'point' ? g.at : null,
+      g?.type === 'bend'
+        ? g.target
+        : g?.type === 'point' && g.op
+          ? g.table.fingertip(g.op)
+          : undefined,
     );
-    const edge = g?.type === 'edge' ? g.op : (b.held ?? this.hoverEdge);
-    if (edge) {
-      this.handles.edge(m, 'grip', ...side(edge.at, this.size));
-      if (edge.progress < 1) this.handles.edge(m, 'target', ...side(edge.target, this.size));
-    } else if (this.tool === 'grab' && !g && this.layers.locked === undefined) {
+    const held = g?.type === 'edge' ? g.op : (b.held ?? this.hoverEdge);
+    if (g?.type === 'point') {
+      this.points.show(
+        this.handles.point(m, g.at),
+        g.table,
+        g.at,
+        g.op?.progress === 1 ? g.op.target : undefined,
+      );
+    } else if (held?.op === 'point') {
+      this.points.show(this.handles.point(m, held.at));
+    } else if (held) {
+      this.handles.edge(m, 'grip', ...side(held.at, this.size));
+      if (held.progress < 1) this.handles.edge(m, 'target', ...side(held.target, this.size));
+    } else if (this.hoverCorner && !g) {
+      this.points.show(this.table.world(this.hoverCorner));
+    } else if (
+      (this.tool === 'grab' || this.tool === 'pull') &&
+      !g &&
+      this.layers.locked === undefined
+    ) {
       this.handles.boundaryGrips(m, b.scores, b.fixed, this.hover);
     }
   }
@@ -288,6 +317,16 @@ export class PaperScene {
     return uv ? this.clamp([uv.x, uv.y]) : null;
   }
   private visible = (p: THREE.Vector3) => this.camera.sees(p, this.sheet);
+  private cornerAt(ray: THREE.Ray) {
+    if (
+      this.tool !== 'grab' ||
+      this.layers.locked !== undefined ||
+      !this.bench?.spread ||
+      this.bench.held
+    )
+      return null;
+    return this.table.corner(ray, this.camera, this.bench.fixed);
+  }
   private gripAt(ray: THREE.Ray) {
     if (!this.rim || this.tool !== 'grab' || this.layers.locked !== undefined || this.bench?.held)
       return null;
@@ -303,7 +342,7 @@ export class PaperScene {
   }
   private brush(ray: THREE.Ray, rim: Rim, near?: UV) {
     if (this.layers.locked !== undefined) return this.layers.target(ray, this.tolerance, false);
-    return rim.hit(ray, 17 / this.scale, true, this.visible, near) ?? this.pick(ray, false);
+    return rim.brush(ray, this.camera, near);
   }
   private trackBrush(e: PointerEvent) {
     this.cursor.hidden = this.tool !== 'brush' || this.navigation.panning || e.shiftKey;
@@ -318,7 +357,11 @@ export class PaperScene {
     this.cursor.style.width = `${Math.max(16, this.scale * 0.042)}px`;
   }
   private edgeAxis(op: EdgeGrip, m: Mesh): UV {
-    const point = (at: UV) => this.handles.point(m, at).project(this.camera.active);
+    // Refinement can leave opposite edges with different node spacing.
+    const point = (at: UV) =>
+      (this.bench?.spread ? this.table.world(at) : this.handles.point(m, at)).project(
+        this.camera.active,
+      );
     const d = point(op.target).sub(point(op.at));
     return [(d.x * this.canvas.clientWidth) / 2, (-d.y * this.canvas.clientHeight) / 2];
   }
@@ -337,6 +380,7 @@ export class PaperScene {
     const pan = e.button !== 0 || e.shiftKey || this.navigation.panning;
     const base = { id: e.pointerId, x: e.clientX, y: e.clientY };
     const ray = this.ray(e);
+    this.hoverCorner = null;
     this.hoverEdge = null;
     this.callbacks.hint('');
     if (!pan && this.layers.editing) {
@@ -348,19 +392,34 @@ export class PaperScene {
       }
     } else if (!pan && this.tool === 'brush') {
       const at = this.brush(ray, this.rim);
-      if (at) this.gesture = { ...base, type: 'press', path: [this.clamp(at)], rim: this.rim };
+      if (at)
+        this.gesture = {
+          ...base,
+          type: 'press',
+          stroke: new BrushPath(this.clamp(at)),
+          rim: this.rim,
+        };
     } else if (!pan && !this.bench.held) {
-      const edge = e.altKey ? null : this.gripAt(ray);
+      const corner = e.altKey ? null : this.cornerAt(ray);
+      const edge = corner || e.altKey ? null : this.gripAt(ray);
       const index = this.layers.locked === undefined ? this.handles.pinAt(ray) : -1;
       const anchor = this.bench.anchors[index];
       const handle = this.layers.locked === undefined ? this.handles.gripAt(ray) : null;
-      const at = handle ?? this.pick(ray, this.tool !== 'clamp');
+      const rim = this.tool === 'pull' || (this.tool === 'grab' && e.altKey);
+      const at =
+        handle ??
+        this.pick(ray, this.tool !== 'clamp') ??
+        (rim && this.layers.locked === undefined
+          ? this.rim.hit(ray, this.tolerance, false, this.visible)
+          : null);
       if (this.tool === 'pin' || this.tool === 'clamp') {
         if (anchor || at) {
           const pin = anchor ?? { at: this.clamp(at ?? [0, 0]), panel: this.tool === 'clamp' };
           this.callbacks.send({ type: 'commit', op: { ...pin, op: 'anchor' } });
           return;
         }
+      } else if (corner) {
+        this.gesture = { ...base, type: 'point', at: corner, table: this.table, op: null };
       } else if (edge) {
         this.gesture = { ...base, type: 'edge', op: edge, axis: this.edgeAxis(edge, this.mesh) };
       } else if (at) {
@@ -406,7 +465,16 @@ export class PaperScene {
       if (final) this.layers.up(this.ray(e), this.tolerance, Math.hypot(dx, dy) > 4);
       else this.layers.hover(this.ray(e), this.tolerance);
     } else if (g.type === 'bend') this.bend(g, e, final);
-    else if (g.type === 'edge') {
+    else if (g.type === 'point') {
+      const snap = g.op?.progress === 1 ? g.op.target : null;
+      const op =
+        Math.hypot(dx, dy) < 4 ? null : g.table.move(g.at, this.ray(e), this.camera, snap, final);
+      if (op) {
+        if (final || snap !== op.target)
+          this.callbacks.send({ type: final ? 'commit' : 'preview', op });
+      } else if (g.op) this.callbacks.send({ type: 'cancel' });
+      g.op = op;
+    } else if (g.type === 'edge') {
       const progress = reach(dx, dy, g.axis);
       if (progress > 0.045) {
         if (final || progress !== g.op.progress) {
@@ -418,22 +486,12 @@ export class PaperScene {
         this.callbacks.send({ type: 'cancel' });
       }
     } else {
-      const prev = g.path.at(-1);
-      const at = this.brush(this.ray(e), g.rim, prev);
-      if (at && prev) {
-        const dist = Math.hypot(at[0] - prev[0], at[1] - prev[1]);
-        // A depth jump is never permission to draw a chord through another layer.
-        if (
-          dist > 0.001 &&
-          dist < Math.max(0.042, (2 * Math.hypot(dx, dy)) / this.scale) &&
-          g.path.length < 600
-        ) {
-          g.path.push(this.clamp(at));
-          g.x = e.clientX;
-          g.y = e.clientY;
-        } else if (!final) return;
+      const at = this.brush(this.ray(e), g.rim, g.stroke.path.at(-1));
+      if (g.stroke.add(at && this.clamp(at), Math.hypot(dx, dy) / this.scale)) {
+        g.x = e.clientX;
+        g.y = e.clientY;
       } else if (!final) return;
-      const op = { op: 'sweep' as const, path: [...g.path], release: final && !this.keep };
+      const op = { op: 'sweep' as const, path: [...g.stroke.path], release: final && !this.keep };
       this.callbacks.send({ type: final ? 'commit' : 'preview', op });
     }
     this.invalidate();
@@ -447,10 +505,16 @@ export class PaperScene {
     }
     const ray = this.ray(e);
     this.hover = ray.clone();
-    this.hoverEdge = e.altKey || e.shiftKey || this.navigation.panning ? null : this.gripAt(ray);
+    const free = e.altKey || e.shiftKey || this.navigation.panning;
+    this.hoverCorner = free ? null : this.cornerAt(ray);
+    this.hoverEdge = free || this.hoverCorner ? null : this.gripAt(ray);
     if (this.layers.editing) this.layers.hover(ray, this.tolerance);
     this.canvas.style.cursor =
-      this.navigation.panning || e.shiftKey ? 'move' : this.tool === 'grab' ? 'grab' : 'crosshair';
+      this.navigation.panning || e.shiftKey
+        ? 'move'
+        : this.tool === 'grab' || this.tool === 'pull'
+          ? 'grab'
+          : 'crosshair';
     this.invalidate();
   };
   private up = (e: PointerEvent) => {
@@ -461,6 +525,7 @@ export class PaperScene {
   private endGesture() {
     const id = this.gesture?.id;
     this.gesture = null;
+    this.hoverCorner = null;
     this.hoverEdge = null;
     if (id !== undefined && this.canvas.hasPointerCapture(id))
       this.canvas.releasePointerCapture(id);
@@ -476,7 +541,7 @@ export class PaperScene {
       had = this.layers.reset();
     this.endGesture();
     this.callbacks.pull.stop();
-    if (g && (g.type === 'edge' || g.type === 'bend' || g.type === 'press'))
+    if (g && (g.type === 'point' || g.type === 'edge' || g.type === 'bend' || g.type === 'press'))
       this.callbacks.send({ type: 'cancel' });
     return !!g || had;
   }

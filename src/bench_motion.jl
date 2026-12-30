@@ -3,8 +3,9 @@
 function imprint!(m, p)
     x=m.positions
     @inbounds for (e, (i, j, k, l)) in pairs(m.hinge_edges)
-        m.crease_kinds[e]==FLAT && continue
-        s=m.crease_kinds[e]==VALLEY ? 1.0 : -1.0
+        kind = m.crease_kinds[e]
+        kind in (FLAT, BOUNDARY) && continue
+        s=kind==PRESSED ? sign(m.rest_angles[e]) : kind==VALLEY ? 1.0 : -1.0
         θ=dihedral_angle(x[i], x[j], x[k], x[l])
         if s*θ>s*p.rest_angles[e]
             p.rest_angles[e]=θ
@@ -44,12 +45,13 @@ function pull_sample!(d, delta)
     return nothing
 end
 
-bench_result(b, m, w) = measure_sheet(b.scores, b.anchors, m, true, w)
-function measure_sheet(scores, anchors, m, moved, w, held = nothing)
+bench_result(b, m, w) = measure_sheet(b.scores, b.anchors, m, true, w; back = b.back)
+function measure_sheet(
+        scores, anchors, m, moved, w, held = nothing; back = false, spread = !moved)
     _, count, _=shell_terms!(w.gradient, nothing, m.positions, w, GrabState(), Inf)
     r=sqrt(maximum(_normsq, w.gradient))
     isfinite(r) || throw(ArgumentError("Unstable sheet"))
-    return BenchState(scores, anchors, m, moved, count, r, held)
+    return BenchState(scores, anchors, m, moved, count, r, held, back, spread)
 end
 
 function replay_pull(b, op)
@@ -60,7 +62,7 @@ function replay_pull(b, op)
     return bench_result(b, d.mesh, d.work)
 end
 
-function compress(b, press)
+function compress(b, press, motion = nothing)
     m=deepcopy(b.mesh)
     w=ShellWork(m)
     if press
@@ -68,13 +70,13 @@ function compress(b, press)
         top=0.003
         for i in 1:24
             ceiling=max(top, height+(top-height)*i/24)
-            minimize!(m.positions, w, GrabState(), 5; ceiling)
+            minimize!(m.positions, w, GrabState(), 5; ceiling, motion)
             imprint!(m, w.p)
         end
     end
     # A freshly divided panel can unload through a large angle. Give
     # contact time to settle without changing existing document trajectories.
     budget=any(s->s.bounded, b.scores) ? 128 : (press ? 40 : 20)
-    minimize!(m.positions, w, GrabState(), budget)
+    minimize!(m.positions, w, GrabState(), budget; motion)
     return bench_result(b, m, w)
 end

@@ -20,6 +20,13 @@ export interface EdgeGrip {
   target: UV;
   progress: number;
 }
+/** A material point under the hand, with a user-selected alignment target. */
+export interface PointGrip {
+  op: 'point';
+  at: UV;
+  target: UV;
+  progress: number;
+}
 /** A material-space stroke on a curved surface. */
 export interface Sweep {
   op: 'sweep';
@@ -34,7 +41,9 @@ export interface Anchor {
 /** Derived information for free folding on a table. */
 export interface Bench {
   paper: Stock;
-  held: EdgeGrip | null;
+  held: EdgeGrip | PointGrip | null;
+  back: boolean;
+  spread: boolean;
   imprints: Score[];
   scores: Score[];
   anchors: Anchor[];
@@ -47,11 +56,12 @@ export interface Bench {
 /** One atomic user edit. */
 export type Op =
   | { op: 'bench'; paper?: Stock }
-  | { op: 'press' | 'settle' }
+  | { op: 'press' | 'settle' | 'flip' | 'unfold' }
   | ({ op: 'mark'; inside: UV; guide: 'through' | 'align' } & Score)
   | ({ op: 'score' } & Score)
   | ({ op: 'anchor' } & Anchor)
   | { op: 'pull'; at: UV; path: Delta[] }
+  | PointGrip
   | EdgeGrip
   | Sweep;
 /** The unapplied suffix is preserved when saving and loading. */
@@ -64,7 +74,7 @@ export interface FoldDocument {
 /** A request before its monotonically increasing transport id is assigned. */
 export type Command =
   | { type: 'pull'; at?: UV; delta: Delta; finish: boolean }
-  | { type: 'preview'; op: EdgeGrip | Sweep }
+  | { type: 'preview'; op: EdgeGrip | PointGrip | Sweep }
   | { type: 'commit'; op: Op }
   | { type: 'undo' | 'redo' | 'cancel' }
   | { type: 'load'; document: FoldDocument };
@@ -80,7 +90,7 @@ export interface FrameState {
   document?: FoldDocument;
 }
 /** Current application protocol. Handshake mismatches require a refresh. */
-export const VERSION = '2.0.0';
+export const VERSION = '2.1.0';
 /** Parse a full little-endian mesh, validating sizes before creating views. */
 export function decodeMesh(buffer: ArrayBuffer): Mesh {
   if (buffer.byteLength < 16) throw new Error('Truncated header');

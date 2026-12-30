@@ -20,7 +20,8 @@ end
 Classification of an interior hinge edge or boundary edge in a [`SheetMesh`](@ref).
 
 # Values
-- `FLAT`: Uncreased interior hinge (zero rest angle).
+- `FLAT`: Unscored interior hinge, possibly with a pressure imprint.
+- `PRESSED`: A softened, previously pressed hinge after spreading the paper.
 - `MOUNTAIN`: Mountain fold crease.
 - `VALLEY`: Valley fold crease.
 - `BOUNDARY`: Sheet boundary or locked edge.
@@ -30,6 +31,7 @@ Classification of an interior hinge edge or boundary edge in a [`SheetMesh`](@re
     MOUNTAIN = 1
     VALLEY = 2
     BOUNDARY = 3
+    PRESSED = 4
 end
 
 """

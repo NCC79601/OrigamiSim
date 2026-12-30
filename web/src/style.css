@@ -334,6 +334,9 @@ input {
 #release {
   background: #0c816a;
 }
+#handling button:where(:enabled) {
+  color: var(--blue);
+}
 #release:hover {
   background: #096652;
 }
@@ -576,6 +579,14 @@ footer {
   }
   #lock {
     gap: 2px;
+  }
+}
+@media (min-width: 761px) and (max-width: 855px), (max-width: 395px) {
+  .toolbar button {
+    padding-inline: 3px;
+  }
+  .toolbar .sep {
+    display: none;
   }
 }
 @media (max-width: 430px) {

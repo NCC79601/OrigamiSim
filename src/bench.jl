@@ -9,10 +9,11 @@ end
 
 function read_hand(raw, kind)
     kind=="bench" && return Bench(paper_name(get(raw, "paper", "a4")))
-    if kind=="edge"
+    if kind in ("edge", "point")
         progress=number(field(raw, "progress"))
         0<progress<=1 || throw(ArgumentError("Invalid grip progress"))
-        return EdgeGrip(material_point(field(raw, "at")), material_point(field(raw, "target")), progress)
+        grip = kind=="edge" ? EdgeGrip : PointGrip
+        return grip(material_point(field(raw, "at")), material_point(field(raw, "target")), progress)
     elseif kind=="sweep"
         path=field(raw, "path")
         path isa AbstractVector && 1<=length(path)<=MAX_SAMPLES ||
@@ -21,6 +22,8 @@ function read_hand(raw, kind)
         release isa Bool || throw(ArgumentError("Invalid release flag"))
         return Sweep(PointUV[material_point(x) for x in path], release)
     end
+    kind=="flip" && return Flip()
+    kind=="unfold" && return Unfold()
     kind=="press" && return Press()
     kind=="settle" && return Settle()
     if kind in ("score", "mark")
@@ -48,6 +51,11 @@ record(b::Bench) = (; op = "bench", paper = string(b.paper))
 function record(e::EdgeGrip)
     (; op = "edge", at = Tuple(e.at), target = Tuple(e.target), e.progress)
 end
+function record(e::PointGrip)
+    (; op = "point", at = Tuple(e.at), target = Tuple(e.target), e.progress)
+end
+record(::Flip) = (; op = "flip")
+record(::Unfold) = (; op = "unfold")
 record(s::Sweep) = (; op = "sweep", path = map(Tuple, s.path), s.release)
 record(::Press) = (; op = "press")
 record(::Settle) = (; op = "settle")
@@ -65,24 +73,27 @@ end
 function bench_info(b::BenchState)
     return (; paper = string(stock(b.mesh)), scores = map(record, b.scores),
         imprints = imprints(b.mesh), held = isnothing(b.held) ? nothing : record(b.held),
-        anchors = map(record, b.anchors), b.moved, b.contacts,
-        panels = material_panels(b.scores, stock(b.mesh)), fixed = map(Tuple, b.mesh.rest_uv[b.mesh.pinned]),
+        anchors = map(record, b.anchors), b.moved, b.back, b.spread, b.contacts,
+        panels = bench_panels(b.scores, b.mesh), fixed = map(Tuple, b.mesh.rest_uv[b.mesh.pinned]),
         var"local" = any(s->s.bounded, b.scores))
 end
 
 function advance(_, op::Bench)
     return BenchState(
-        Score[], Anchor[], scored_mesh(Score[], op.paper), false, 0, 0.0, nothing)
+        Score[], Anchor[], scored_mesh(Score[], op.paper), false, 0, 0.0, nothing, false, true)
 end
 function free_sheet(b)
-    isnothing(b.held) || throw(ArgumentError("Release the edge first."))
+    isnothing(b.held) || throw(ArgumentError("Release the grip first."))
     return b
 end
 advance(b::BenchState, a::Score) = add_score(free_sheet(b), a)
 advance(b::BenchState, a::Mark) = mark_panel(free_sheet(b), a)
 advance(b::BenchState, a::Anchor) = toggle_anchor(free_sheet(b), a)
 advance(b::BenchState, a::Pull) = replay_pull(free_sheet(b), a)
-advance(b::BenchState, ::Press) = compress(free_sheet(b), true)
+advance(b::BenchState, a::PointGrip) = hold_point(free_sheet(b), a)
+advance(b::BenchState, ::Unfold, motion = nothing) = unfold(free_sheet(b), motion)
+advance(b::BenchState, ::Flip, motion = nothing) = flip_sheet(free_sheet(b), motion)
+advance(b::BenchState, ::Press, motion = nothing) = compress(free_sheet(b), true, motion)
 function advance(b::BenchState, ::Settle, motion = nothing)
     isnothing(b.held) ? compress(b, false) : unload_edge(b, b.held, motion)
 end

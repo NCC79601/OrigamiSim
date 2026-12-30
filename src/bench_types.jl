@@ -9,6 +9,13 @@ struct EdgeGrip
     target::PointUV
     progress::Float64
 end
+struct PointGrip
+    at::PointUV
+    target::PointUV
+    progress::Float64
+end
+struct Unfold end
+struct Flip end
 struct Sweep
     path::Vector{PointUV}
     release::Bool
@@ -47,6 +54,9 @@ struct BenchState
     moved::Bool
     contacts::Int
     residual::Float64
-    held::Union{Nothing, EdgeGrip}
+    held::Union{Nothing, EdgeGrip, PointGrip}
+    back::Bool
+    spread::Bool
 end
-const HandAction = Union{Score, Mark, Anchor, Pull, Press, Settle, EdgeGrip, Sweep}
+const HandAction = Union{
+    Score, Mark, Anchor, Pull, Press, Settle, EdgeGrip, PointGrip, Sweep, Unfold, Flip}

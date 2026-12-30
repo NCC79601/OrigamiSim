@@ -27,8 +27,7 @@ function material_panels(scores, paper = :a4)
     return [uv[c] for c in cells]
 end
 
-function locate_panel(scores, at, paper = :a4)
-    cells=material_panels(scores, paper)
+function locate_panel(scores, at, paper = :a4; cells = material_panels(scores, paper))
     selected=filter(p->in_panel(p, at), cells)
     length(selected)==1 || throw(ArgumentError("Pick a point inside a single panel."))
     return only(selected)
@@ -69,8 +68,8 @@ function _check_overlap(e, f, a, b)
         throw(ArgumentError("These edges would not overlap. Choose another pair."))
 end
 
-function resolve_mark(scores, m, paper = :a4)
-    p=locate_panel(scores, m.inside, paper)
+function resolve_mark(scores, m, paper = :a4; cells = material_panels(scores, paper))
+    p=locate_panel(scores, m.inside, paper; cells)
     in_panel(p, m.inside; strict = true) ||
         throw(ArgumentError("Choose the inside of a panel."))
     m.kind in (MOUNTAIN, VALLEY) && in_panel(p, m.a) && in_panel(p, m.b) ||
@@ -90,8 +89,9 @@ end
 
 function mark_panel(b, mark)
     length(b.scores)<16 || throw(ArgumentError("Use up to 16 scores."))
-    s=resolve_mark(b.scores, mark, stock(b.mesh))
+    s=resolve_mark(b.scores, mark, stock(b.mesh); cells = bench_panels(b.scores, b.mesh))
     m=refine_score(b.mesh, s)
     apply_anchors!(m, b.anchors)
-    return measure_sheet([b.scores; s], b.anchors, m, b.moved, ShellWork(m))
+    return measure_sheet([b.scores; s], b.anchors, m, b.moved,
+        ShellWork(m); back = b.back, spread = b.spread)
 end
