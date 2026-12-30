@@ -44,6 +44,7 @@ export class Sheet extends THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial
     uvs: Float32Array;
     indices: Uint32Array;
     scores: readonly Score[];
+    sharpEdges: readonly number[];
   } | null = null;
   private copies: number[] = [];
 
@@ -162,11 +163,13 @@ export class Sheet extends THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial
     this.updateTint();
   }
 
-  private matches(mesh: Mesh, scores: readonly Score[]) {
+  private matches(mesh: Mesh, scores: readonly Score[], sharpEdges: readonly number[]) {
     const old = this.topology;
     return (
       old &&
       sameScores(old.scores, scores) &&
+      old.sharpEdges.length === sharpEdges.length &&
+      sharpEdges.every((edge, i) => old.sharpEdges[i] === edge) &&
       old.uvs.length === mesh.uvs.length &&
       old.indices.length === mesh.indices.length &&
       mesh.indices.every((v, i) => old.indices[i] === v) &&
@@ -174,8 +177,8 @@ export class Sheet extends THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial
     );
   }
 
-  private rebuild(mesh: Mesh, scores: readonly Score[]) {
-    const split = splitPanels(mesh, scores);
+  private rebuild(mesh: Mesh, scores: readonly Score[], sharpEdges: readonly number[]) {
+    const split = splitPanels(mesh, scores, sharpEdges);
     this.geometry.dispose();
     this.grid.geometry.dispose();
     this.grid.geometry = new THREE.BufferGeometry();
@@ -193,16 +196,17 @@ export class Sheet extends THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial
     this.topology = {
       uvs: mesh.uvs.slice(),
       indices: mesh.indices.slice(),
+      sharpEdges: sharpEdges.slice(),
       scores: scores.map((s) => ({ ...s, a: [...s.a], b: [...s.b] })),
     };
   }
 
   /** Draw the current sheet with finite scores and pressure imprints.
-   * Position-only updates reuse the normal splits and overlay buffers.
+   * Reuse all buffers while the set of tight bends stays unchanged.
    */
-  update(mesh: Mesh, scores: readonly Score[] = []) {
-    const reuse = this.matches(mesh, scores);
-    if (!reuse) this.rebuild(mesh, scores);
+  update(mesh: Mesh, scores: readonly Score[] = [], sharpEdges: readonly number[] = []) {
+    const reuse = this.matches(mesh, scores, sharpEdges);
+    if (!reuse) this.rebuild(mesh, scores, sharpEdges);
     const pos = this.geometry.getAttribute('position');
     // Pin edits can return an unchanged pose with a different request id.
     // Preserve the GPU buffer version so both depth passes remain valid.

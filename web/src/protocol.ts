@@ -19,6 +19,8 @@ export interface EdgeGrip {
   at: UV;
   target: UV;
   progress: number;
+  /** Balance the stock grid before lifting an unmarked sheet. */
+  alternating?: boolean;
 }
 /** A material point under the hand, with a user-selected alignment target. */
 export interface PointGrip {
@@ -94,7 +96,7 @@ export interface FrameState {
   canResume?: boolean;
 }
 /** Current application protocol. Handshake mismatches require a refresh. */
-export const VERSION = '2.2.0';
+export const VERSION = '2.3.0';
 /** Parse a full little-endian mesh, validating sizes before creating views. */
 export function decodeMesh(buffer: ArrayBuffer): Mesh {
   if (buffer.byteLength < 16) throw new Error('Truncated header');

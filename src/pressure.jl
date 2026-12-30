@@ -13,7 +13,7 @@ function hold_point(b, op)
 end
 
 function hold_edge(b, op)
-    m=deepcopy(b.mesh)
+    m=edge_mesh(b, op)
     w=ShellWork(m)
     edge_grip!(m, w, op.at, op.target, op.progress; spread = b.spread && b.moved)
     return measure_sheet(b.scores, b.anchors, m, true, w, op; back = b.back)

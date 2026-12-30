@@ -1,5 +1,6 @@
 import { type Ray, Raycaster, Vector2, Vector3 } from 'three';
 import type { PaperCamera } from './camera';
+import { edgeKey } from './geometry';
 import { LayerPick } from './layer-pick';
 import type { EdgeGrip, Mesh, UV } from './protocol';
 
@@ -7,6 +8,8 @@ type Segment = { a: number; b: number; normal: Vector3; angle: number | null };
 const clamp = (v: number, max: number) => Math.max(0, Math.min(v, max));
 /** Recover the exterior and measured bends from this mesh only. */
 export class Rim {
+  /** Folds whose incident normals face opposite hemispheres. */
+  readonly sharpEdges: number[] = [];
   private surface?: LayerPick;
   private segments: Segment[] = [];
   private vertices: Vector3[] = [];
@@ -33,10 +36,12 @@ export class Rim {
         [b, c],
         [c, a],
       ] as const) {
-        const key = Math.min(u, v) * this.vertices.length + Math.max(u, v),
+        const key = edgeKey(u, v, this.vertices.length),
           old = map.get(key);
-        if (old) old.angle = old.normal.angleTo(normal);
-        else map.set(key, { a: u, b: v, normal, angle: null });
+        if (old) {
+          old.angle = old.normal.angleTo(normal);
+          if (old.angle > Math.PI / 2) this.sharpEdges.push(key);
+        } else map.set(key, { a: u, b: v, normal, angle: null });
       }
     }
     this.segments = [...map.values()].filter((s) => s.angle === null || s.angle >= Math.PI / 10);
@@ -111,7 +116,7 @@ export function grip(at: UV | null, size: UV): EdgeGrip | null {
       target: UV = [...at];
     origin[axis] = start;
     target[axis] = size[axis] - start;
-    return { op: 'edge', at: origin, target, progress: 0 };
+    return { op: 'edge', at: origin, target, progress: 0, alternating: true };
   }
   return null;
 }

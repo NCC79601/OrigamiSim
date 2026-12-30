@@ -134,8 +134,8 @@ the bend. Save the block as `partial.origami.json` and open it in the studio.
   "version": 2,
   "paper": "square",
   "ops": [
-    {"op": "edge", "at": [0, 0.1], "target": [0.2, 0.1], "progress": 1},
-    {"op": "sweep", "path": [[0.1, 0], [0.1, 0.1]], "release": true}
+    {"op": "edge", "at": [0, 0.1], "target": [0.2, 0.1], "progress": 1, "alternating": true},
+    {"op": "sweep", "path": [[0.1, 0], [0.1, 0.1]], "release": true, "directional": true}
   ],
   "cursor": 2
 }
@@ -154,7 +154,7 @@ the first and last hinges along the bend, rounded to the nearest degree.
 | Pressure | Hinges with memory | Lower end | Upper end |
 | --- | ---: | ---: | ---: |
 | None | 0 | 0° | 0° |
-| Lower half | 4 | 150° | 62° |
+| Lower half | 4 | 154° | 58° |
 | Full length | 6 | 171° | 171° |
 
 The half stroke reaches one hinge midpoint beyond its endpoint because
@@ -288,7 +288,20 @@ A small residual alone cannot establish the intended order of the layers.
 
 ### Mesh and replay
 
-A blank square starts with 6 × 6 cells and A4 with 6 × 8. The protocol
+A blank square starts with 6 × 6 cells and A4 with 6 × 8. When lifting an
+edge of unmarked, spread stock, the studio alternates the diagonal of
+neighbouring cells. This keeps the discrete bending response symmetric
+under a centred load. It preserves node locations and pins. Existing
+scores, pressure memory and refined meshes retain their connectivity.
+The `alternating` flag on the edge operation records the choice. Older
+operations that omit it retain the original triangulation.
+
+The viewer stops averaging normals across bends greater than 90° so
+the two sides of a tight fold can be lit independently. Opening the
+bend restores smooth shading. Only an actual score or pressure imprint
+adds a coloured line.
+
+The protocol
 accepts up to six whole-sheet scores before manipulation on an unrestrained
 sheet. These cuts require a minimum material triangle altitude of 3 mm.
 A local score refines the crossed triangles and neighbours sharing a

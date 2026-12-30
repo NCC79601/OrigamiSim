@@ -73,11 +73,15 @@ end
         spec::PaperSpec;
         nx::Int = 8,
         ny::Int = 8,
-        target_edge_length::Union{Nothing, Real} = nothing
+        target_edge_length::Union{Nothing, Real} = nothing,
+        alternating::Bool = false
     ) -> SheetMesh
 
 Build a flat triangulated rectangular [`SheetMesh`](@ref) for `spec` subdivided into
 `nx × ny` grid cells (`2 * nx * ny` counter-clockwise triangles with `+z` normals).
+
+With `alternating=true` neighbouring cells use opposite diagonals. Even subdivision counts
+then give reflection symmetry about both centre lines without adding vertices.
 
 When `target_edge_length` is provided, `nx` and `ny` are computed automatically as
 `max(1, round(Int, spec.width / target_edge_length))` and
@@ -93,7 +97,8 @@ function create_rect_mesh(
         spec::PaperSpec;
         nx::Int = 8,
         ny::Int = 8,
-        target_edge_length::Union{Nothing, Real} = nothing
+        target_edge_length::Union{Nothing, Real} = nothing,
+        alternating::Bool = false
 )::SheetMesh
     if target_edge_length !== nothing
         tel = Float64(target_edge_length)
@@ -137,8 +142,13 @@ function create_rect_mesh(
             v10 = v00 + 1
             v01 = row1 + ix + 1
             v11 = v01 + 1
-            triangles[t] = (v00, v10, v11)
-            triangles[t + 1] = (v00, v11, v01)
+            if alternating && isodd(ix + iy)
+                triangles[t] = (v00, v10, v01)
+                triangles[t + 1] = (v10, v11, v01)
+            else
+                triangles[t] = (v00, v10, v11)
+                triangles[t + 1] = (v00, v11, v01)
+            end
             t += 2
         end
     end

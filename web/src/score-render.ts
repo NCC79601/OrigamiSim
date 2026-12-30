@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { creaseVertices } from './geometry';
+import { creaseVertices, edgeKey } from './geometry';
 import type { Mesh, UV } from './protocol';
 import type { Score } from './scoring';
 
@@ -14,7 +14,7 @@ function connect(
   index: Uint32Array,
   vertices: number,
   cuts: Map<number, number>,
-  marks: Int8Array,
+  marks: Int8Array | null,
 ) {
   const parent = new Uint32Array(index.length);
   for (let i = 0; i < index.length; i++) parent[i] = i;
@@ -33,6 +33,7 @@ function connect(
     const edge = edgeKey(u, v, vertices);
     const kind = cuts.get(edge);
     if (kind !== undefined) {
+      if (!marks || !kind) continue;
       // The barycentric coordinate opposite this edge vanishes on it.
       // All three corners receive the same triplet of signed edge kinds.
       const first = i - (i % 3);
@@ -51,16 +52,16 @@ function connect(
   return root;
 }
 
-function edgeKey(u: number, v: number, vertices: number) {
-  return Math.min(u, v) * vertices + Math.max(u, v);
-}
-
-/** Split only along conforming crease edges. Keep a map from each extra
+/** Separate normals at scores, imprints and tight elastic bends. Keep a map from each extra
  * render vertex to its simulation vertex for position updates during bending.
  * Signed edge labels distinguish deliberate scores (±1) from pressure
  * imprints (±2) for the depth-tested overlay. Positive labels are valleys.
  */
-export function splitPanels(mesh: Mesh, scores: readonly Score[]) {
+export function splitPanels(
+  mesh: Mesh,
+  scores: readonly Score[],
+  sharpEdges: readonly number[] = [],
+) {
   const vertices = mesh.uvs.length / 2;
   const index = mesh.indices.slice();
   const cuts = new Map<number, number>();
@@ -75,7 +76,10 @@ export function splitPanels(mesh: Mesh, scores: readonly Score[]) {
     }
   }
   const copies: number[] = [];
-  if (marks && cuts.size) {
+  // Zero labels separate the normal fans without drawing a crease or
+  // displacing the two copies. An explicit mark always takes precedence.
+  for (const edge of sharpEdges) if (!cuts.has(edge)) cuts.set(edge, 0);
+  if (cuts.size) {
     const root = connect(index, vertices, cuts, marks);
     const render = new Int32Array(index.length).fill(-1);
     const used = new Uint8Array(vertices);

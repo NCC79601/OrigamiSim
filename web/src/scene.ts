@@ -179,7 +179,11 @@ export class PaperScene {
     this.rim = new Rim(mesh, this.size);
     this.layers.configurePanels(b);
     this.layers.update(mesh);
-    this.sheet.update(mesh, [...b.scores, ...b.imprints.map((s) => ({ ...s, pressed: true }))]);
+    this.sheet.update(
+      mesh,
+      [...b.scores, ...b.imprints.map((s) => ({ ...s, pressed: true }))],
+      this.rim.sharpEdges,
+    );
     this.pendingId = mesh.id;
     this.invalidate();
   }

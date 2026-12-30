@@ -79,6 +79,34 @@ async function freeStudio(page: Page) {
   return { count, step, commands, drag, to, current, actual, pull, xy };
 }
 
+test('a side view of a held edge stays level and leaves the material untouched', async ({
+  page,
+}) => {
+  const { current, drag, to, step, actual, commands } = await freeStudio(page);
+  const original = current().mesh.indices;
+  await drag(to(100, 200), to(100, 0));
+  await step(1);
+  const held = current();
+  expect(held.info.held).toMatchObject({ op: 'edge', progress: 1, alternating: true });
+  expect(held.mesh.indices).not.toEqual(original);
+  const heights = Array.from({ length: 7 }, (_, i) => actual((i * 200) / 6, 100).z);
+  expect(Math.max(...heights) - Math.min(...heights)).toBeLessThan(0.00005);
+  const sent = commands.length;
+  await page.locator('#view-orientation').click();
+  await page.locator('#view-left').click();
+  await drag([140, 195], [210, 245]);
+  expect(commands).toHaveLength(sent);
+  expect(current().mesh).toBe(held.mesh);
+  expect(current().info.imprints).toHaveLength(0);
+  await page.locator('#undo').click();
+  await expect.poll(() => current().state.document?.cursor).toBe(0);
+  expect(current().mesh.indices).toEqual(original);
+  await page.locator('#redo').click();
+  await step(1);
+  expect(current().mesh.positions).toEqual(held.mesh.positions);
+  expect(current().mesh.indices).toEqual(held.mesh.indices);
+});
+
 test('edge drag, local pressure and elastic release all start from bare stock', async ({
   page,
 }) => {
