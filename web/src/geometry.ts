@@ -11,6 +11,8 @@ export const MARKS: UV[] = [
   [WIDTH, HEIGHT],
   [0, 0.087],
   [WIDTH, 0.087],
+  [0, 0.192],
+  [WIDTH, 0.192],
   [0, 0],
   [WIDTH, 0],
 ];

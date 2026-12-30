@@ -1,4 +1,12 @@
-import { DoubleSide, Mesh, MeshBasicMaterial, PlaneGeometry, Vector3 } from 'three';
+import {
+  DoubleSide,
+  Mesh,
+  MeshBasicMaterial,
+  PlaneGeometry,
+  Raycaster,
+  Vector2,
+  Vector3,
+} from 'three';
 import { expect, it } from 'vitest';
 import { PaperCamera } from '../src/camera';
 
@@ -38,7 +46,7 @@ it('preserves the home projection, zoom limits and reset after full rotations', 
 
 it('moves both ways at the pole and through multiple complete turns with no axis snap', () => {
   const c = camera();
-  c.orbit(0, -0.43 / 0.006);
+  c.orbit(0, 0.43 / 0.006);
   const back = new Vector3(0, 0, 1).applyQuaternion(c.quaternion);
   expect(back.z).toBeCloseTo(1, 12);
   const right = new Vector3(1, 0, 0).applyQuaternion(c.quaternion);
@@ -72,13 +80,11 @@ it('has consistent diagonal strokes and reverses a mixed-axis path', () => {
   expect(Math.abs(a.quaternion.dot(saved))).toBeCloseTo(1, 12);
 });
 
-it('keeps home grab semantics and a bounded screen-relative lift when inverted', () => {
+it('keeps a screen-plane grab aligned, bounded and independent of wheel lift', () => {
   const c = camera();
-  const [x, y, z] = c.bendDelta(10, 20);
-  const forward = 6 * Math.cos(0.43);
-  expect(x * c.pixelsPerMeter).toBeCloseTo(10 * Math.cos(0.105) - forward * Math.sin(0.105), 10);
-  expect(y * c.pixelsPerMeter).toBeCloseTo(10 * Math.sin(0.105) + forward * Math.cos(0.105), 10);
-  expect(z * c.pixelsPerMeter).toBeCloseTo(25, 10);
+  const d = new Vector3(...c.bendDelta(10, 20)).applyQuaternion(c.quaternion.clone().invert());
+  expect(d.y * c.pixelsPerMeter).toBeCloseTo(20, 10);
+  expect(d.z).toBeCloseTo(0, 10);
   for (const [dx, dy] of [
     [0, 0],
     [0, Math.PI / 0.006],
@@ -118,4 +124,108 @@ it('blocks a rear handle and restores it when the sheet is viewed from below', (
   expect(c.sees(high, base)).toBe(false);
   base.geometry.dispose();
   base.material.dispose();
+});
+
+it('aligns the front, back and four edge views with signed world axes', () => {
+  const c = camera();
+  for (const [key, normal] of [
+    ['front', [0, 0, 1]],
+    ['back', [0, 0, -1]],
+    ['right', [1, 0, 0]],
+    ['left', [-1, 0, 0]],
+    ['top', [0, 1, 0]],
+    ['bottom', [0, -1, 0]],
+  ] as const) {
+    c.align(key);
+    const direction = c.getWorldDirection(new Vector3());
+    expect(direction.add(new Vector3(...normal)).length()).toBeLessThan(1e-12);
+    expect(direction.length()).toBeLessThan(1e-12);
+    expect(c.up.dot(c.getWorldDirection(new Vector3()))).toBeCloseTo(0, 12);
+  }
+});
+
+for (const perspective of [false, true]) {
+  const lens = perspective ? 'perspective' : 'parallel';
+
+  it(`${lens} orbit moves the near side with both drag axes, even after roll`, () => {
+    const c = camera();
+    c.setPerspective(perspective);
+    c.orbit(225, 430);
+    c.orbit(90, -120);
+    const near = new Vector3(0, 0, 0.08)
+      .applyQuaternion(c.quaternion)
+      .add(new Vector3(0.105, 0.1485, 0));
+    const before = near.clone().project(c.active);
+    c.orbit(18, 31);
+    const after = near.clone().project(c.active);
+    expect(after.x - before.x).toBeGreaterThan(0);
+    expect(after.y - before.y).toBeLessThan(0);
+  });
+
+  it(`${lens} pan, pointer zoom and lens changes preserve their intended anchors`, () => {
+    const c = camera();
+    c.setPerspective(perspective);
+    const centerPoint = new Vector3(0.105, 0.1485, 0);
+    c.pan(-100, 45);
+    const shifted = centerPoint.clone().project(c.active);
+    expect(shifted.x * 500).toBeCloseTo(-100, 10);
+    expect(shifted.y * 400).toBeCloseTo(-45, 10);
+    c.setPerspective(!perspective);
+    const switched = centerPoint.clone().project(c.active);
+    expect(switched.x).toBeCloseTo(shifted.x, 10);
+    expect(switched.y).toBeCloseTo(shifted.y, 10);
+    c.setPerspective(perspective);
+    const focus = new Vector3(0.123, 0.203, 0.031);
+    const original = focus.clone().project(c.active);
+    for (const wheel of [-360, -4500, 120, 7700]) {
+      c.magnify(wheel, focus);
+      const point = focus.clone().project(c.active);
+      expect(point.x).toBeCloseTo(original.x, 10);
+      expect(point.y).toBeCloseTo(original.y, 10);
+    }
+    c.reset();
+    expect(c.perspective).toBe(false);
+    expect(centerPoint.clone().project(c.active).length()).toBeLessThan(1e-12);
+  });
+
+  it(`${lens} ray hits and screen-plane drags agree at arbitrary material depth`, () => {
+    const c = camera();
+    c.setPerspective(perspective);
+    c.orbit(73, -80);
+    c.pan(15, -25);
+    c.resize(680, 750);
+    c.magnify(-180);
+    const anchor = new Vector3(0.091, 0.19, 0.045);
+    const ndc = anchor.clone().project(c.active);
+    const picker = new Raycaster();
+    picker.setFromCamera(new Vector2(ndc.x, ndc.y), c.active);
+    expect(picker.ray.distanceToPoint(anchor)).toBeLessThan(1e-12);
+    for (const depth of [0, 0.018, -0.025]) {
+      const delta = new Vector3(...c.planeDelta(25, -33, anchor, depth));
+      expect(delta.dot(c.getWorldDirection(new Vector3()))).toBeCloseTo(-depth, 10);
+      const moved = anchor.clone().add(delta).project(c.active);
+      expect((moved.x - ndc.x) * 340).toBeCloseTo(25, 10);
+      expect((moved.y - ndc.y) * 375).toBeCloseTo(-33, 10);
+    }
+  });
+}
+
+it('tests perspective marker occlusion along the ray through the eye', () => {
+  const c = camera();
+  c.align('front');
+  c.setPerspective(true);
+  const rear = new Vector3(0.19, 0.1485, -0.08);
+  const front = rear.clone().lerp(c.active.position, 0.2);
+  const blocker = new Mesh(
+    new PlaneGeometry(0.008, 0.008),
+    new MeshBasicMaterial({ side: DoubleSide }),
+  );
+  blocker.position.copy(front);
+  blocker.updateMatrixWorld();
+  expect(c.sees(rear, blocker)).toBe(false);
+  expect(c.sees(front, blocker)).toBe(true);
+  c.setPerspective(false);
+  expect(c.sees(rear, blocker)).toBe(true);
+  blocker.geometry.dispose();
+  blocker.material.dispose();
 });

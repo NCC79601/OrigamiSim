@@ -13,6 +13,24 @@ struct Waterbomb
     horizontal::Union{Nothing, Float64}
     line::UInt8
     angle::Float64
+    mask::UInt8
+    closure::Float64
+end
+function Waterbomb(right, horizontal, line, angle)
+    Waterbomb(right, horizontal, line, angle, 0x07, 0.0)
+end
+struct Trace
+    a::PointUV
+    b::PointUV
+end
+struct SelectLine
+    line::UInt8
+end
+struct Collapse
+    progress::Float64
+end
+struct Pins
+    points::Vector{PointUV}
 end
 struct Fold
     angle::Float64
@@ -25,7 +43,8 @@ struct Bend
     path::Vector{Offset3}
 end
 struct Release end
-const Operation = Union{Crease, Fold, Clear, Bend, Release, Waterbomb}
+const Operation = Union{
+    Crease, Fold, Clear, Bend, Release, Waterbomb, Trace, SelectLine, Collapse, Pins}
 const Pattern = Union{Nothing, Crease, Waterbomb}
 
 struct History
@@ -73,6 +92,11 @@ end
 function read_op(raw)::Operation
     kind = field(raw, "op")
     kind == "waterbomb" && return read_layout(raw)
+    kind == "pins" && return read_pins(field(raw, "points"))
+    kind == "trace" &&
+        return Trace(material_point(field(raw, "a")), material_point(field(raw, "b")))
+    kind == "select" && return SelectLine(line_index(field(raw, "line")))
+    kind == "collapse" && return read_collapse(field(raw, "progress"))
     kind == "clear" && return Clear()
     kind == "release" && return Release()
     if kind == "bend"
@@ -106,14 +130,18 @@ solve(c::Crease) = single_fold(c.a, c.b, c.angle)
 solve(::Nothing) = single_fold()
 
 function check_grip(isheld, op)
-    isheld && op isa Bend && throw(ArgumentError("Release the current bend first"))
+    isheld && op isa Union{Bend, Pins} &&
+        throw(ArgumentError("Release the current bend first"))
     !isheld && op isa Release && throw(ArgumentError("No bend to release"))
 end
 
 function append_op(h::History, op::Operation)
     check_grip(held(h), op)
     state = advance(active(h), op)
-    if state == active(h) && !held(h) && !(op isa Bend)
+    if op isa Pins
+        op.points == pinned_points(h) && return h
+    elseif state == active(h) && !held(h) && !(op isa Bend) &&
+           (!(op isa Clear) || isempty(pinned_points(h)))
         return h
     end
     h.cursor < MAX_OPS || throw(ArgumentError("History limit reached"))
@@ -130,11 +158,17 @@ function read_history(raw)
     parsed = Operation[]
     states = Pattern[]
     state = nothing
+    pins = PointUV[]
     # Validate the redo suffix before replacing the current document.
     for item in ops
         op = read_op(item)
         check_grip(!isempty(parsed) && last(parsed) isa Bend, op)
-        op isa Bend && start_bend(state, op.at)
+        op isa Bend && start_bend(state, op.at, pins)
+        if op isa Pins
+            pins = op.points
+        elseif !(op isa Union{Bend, Release})
+            pins = PointUV[]
+        end
         state = advance(state, op)
         op isa Crease && solve(op)
         op isa Waterbomb && _pattern_coarse(pattern_lines(op), active_crease(op))
@@ -148,6 +182,8 @@ function transition(h::History, cmd)
     kind = field(cmd, "type")
     if kind == "preview"
         return h, advance(active(h), Fold(angle_value(field(cmd, "angle")))), true
+    elseif kind == "collapse"
+        return h, advance(active(h), read_collapse(field(cmd, "progress"))), true
     elseif kind == "layout"
         return h, read_layout(field(cmd, "op")), true
     elseif kind == "commit"

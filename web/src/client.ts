@@ -21,7 +21,7 @@ export class StudioClient {
   private previewId = 0;
   private layoutDraft = false;
   private queued: {
-    command: Extract<Command, { type: 'preview' | 'layout' }>;
+    command: Extract<Command, { type: 'preview' | 'layout' | 'collapse' }>;
     start: number;
   } | null = null;
   private barrier = 0;
@@ -117,7 +117,8 @@ export class StudioClient {
   /** Send a complete command. Return false if the connection has closed. */
   send(command: Command, start = performance.now()): boolean {
     if (!this.open || this.socket?.readyState !== WebSocket.OPEN) return false;
-    const preview = command.type === 'preview' || command.type === 'layout';
+    const preview =
+      command.type === 'preview' || command.type === 'layout' || command.type === 'collapse';
     if (preview && this.previewId) {
       this.queued = { command, start };
       return true;

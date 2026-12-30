@@ -1,0 +1,116 @@
+#view-navigation {
+  position: absolute;
+  left: 20px;
+  bottom: 20px;
+  padding: 3px;
+  gap: 2px;
+  background: #ffffffed;
+  border: 1px solid #d8dde5;
+  border-radius: 13px;
+  box-shadow:
+    0 2px 5px #1c2b4510,
+    0 4px 15px #1c2b4509;
+}
+#view-navigation button {
+  padding: 0;
+  height: 40px;
+  width: 40px;
+  font-size: 12px;
+  gap: 6px;
+}
+#view-navigation #projection {
+  width: 111px;
+  border-inline: 1px solid var(--line);
+  border-radius: 5px;
+}
+#view-navigation #view-orientation {
+  width: 46px;
+}
+#view-orientation svg {
+  width: 42px;
+  height: 42px;
+}
+#view-navigation .axis-0 {
+  color: #b2434b;
+  --face: #fbe2e3;
+}
+#view-navigation .axis-1 {
+  color: #147861;
+  --face: #d5f2ec;
+}
+#view-navigation .axis-2 {
+  color: #2359cc;
+  --face: #dce9ff;
+}
+#view-orientation polygon {
+  fill: var(--face);
+  stroke: currentColor;
+  stroke-width: 1.15;
+  stroke-linejoin: round;
+}
+#view-orientation text {
+  fill: currentColor;
+  stroke: none;
+  dominant-baseline: central;
+  text-anchor: middle;
+  font-size: 10px;
+  font-weight: 740;
+}
+#view-navigation #view-presets {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: -1px;
+  display: grid;
+  grid-template-columns: auto auto;
+  padding: 5px;
+  gap: 2px;
+  background: white;
+  border: 1px solid #d8dde5;
+  border-radius: 12px;
+  box-shadow: 0 4px 15px #1c2b4515;
+}
+#view-navigation #view-presets[hidden] {
+  display: none;
+}
+#view-navigation #view-presets button {
+  justify-content: start;
+  width: 92px;
+  height: 34px;
+  padding-inline: 6px;
+}
+#view-presets span {
+  font-size: 10px;
+  font-weight: 670;
+  background: var(--face);
+  border-radius: 5px;
+  width: 24px;
+  line-height: 22px;
+}
+@media (max-width: 1100px) {
+  #view-navigation {
+    flex-direction: column;
+    left: 10px;
+    bottom: 60px;
+  }
+  #view-navigation button,
+  #view-navigation #view-orientation,
+  #view-navigation #projection {
+    width: 36px;
+    height: 36px;
+    border: none;
+  }
+  #projection span {
+    display: none;
+  }
+  #view-navigation #view-presets {
+    left: calc(100% + 6px);
+    bottom: 0;
+  }
+  #view-orientation svg {
+    width: 36px;
+    height: 36px;
+  }
+}
+#instructions:not([hidden]) ~ #view-navigation {
+  display: none;
+}

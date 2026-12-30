@@ -1,6 +1,6 @@
-# OrigamiSim protocol 1.2.1
+# OrigamiSim protocol 1.3.0
 
-A localhost WebSocket at `/ws` carries UTF-8 JSON and little-endian binary mesh snapshots. Each connection owns a separate history. Reconnect by loading the last acknowledged document. A flat A4 sheet occupies [0, 0.210] × [0, 0.297] m with its origin at lower left, front normal +Z. Geometry uses SI units. A positive angle in radians is a valley, a negative angle a mountain. No self-contact in v1. The interactive range is ±175 degrees.
+A localhost WebSocket at `/ws` carries UTF-8 JSON and little-endian binary mesh snapshots. Each connection owns a separate history. Reconnect by loading the last acknowledged document. A flat A4 sheet occupies [0, 0.210] × [0, 0.297] m with its origin at lower left, front normal +Z. Geometry uses SI units. A positive angle in radians is a valley, a negative angle a mountain. No self-contact in v1. The single-crease range is ±175 degrees.
 
 ## Document and commands
 
@@ -15,11 +15,16 @@ A document is `{"version":1,"paper":"a4","ops":[],"cursor":0}`. The cursor count
 
 - `{"op":"waterbomb","right":0.087,"horizontal":null,"line":"A","angle":0}` sets an A4 waterbomb precrease layout in metres. A runs from (0, 0.297) to (0.210, right), B from (0.210, 0.297) to (0, 0.087) and C from (0, height) to (0.210, height). The right endpoint can move between 0.045 and 0.145. A null horizontal coordinate links C to the intersection of A and B. A number in [0.150, 0.230] holds C at that material height, even if it coincides with the intersection. Unlink by recording the current height. Relink by recording null. The selected line is A, B or C. Only that line has the specified rest angle. Others remain unfolded. A fold retains the layout. A single crease or clear replaces the layout. Degenerate cuts reject the command without changing history.
 
-The `waterbomb` field of the state contains the operation fields plus the resolved `height` of C and the UV `intersection` of A and B. The usual `crease` describes the selected line. Other patterns have `waterbomb` set to null.
+- `{"op":"trace","a":[0,0.297],"b":[0.210,0.087]}` adds one standard A4 precrease to a blank sheet, a matching single crease or a partially traced sheet. Either direction and any order are valid. Snap to the exact A, B or C endpoints of the default pattern in the client. Repeat traces and nonstandard segments are rejected. The recorded pair determines the line. Drawing another line unfolds the preceding pre-fold.
+- `{"op":"select","line":"B"}` selects an existing precrease for single-line folding. Switching lines unfolds the previous one. A partial layout cannot be detached or moved.
+- `{"op":"collapse","progress":0.65}` sets the absolute symmetric closure fraction in [0,1] of the standard three-line pattern (right = 0.087 and C through the intersection). Unfold any single pre-fold before closing. At zero the pattern is flat. At one the upper panel has turned 179° to leave a small visible layer gap. A and B form valleys and C forms a mountain. This constrained branch keeps the lower panel stationary. Single folds, changes of layout and dynamic grabs require reopening first.
+- `{"op":"pins","points":[[0.02,0.10]]}` replaces the fixed material points for Bend (0 to 8 distinct positions on the sheet). An empty list restores automatic support. At grab time each point constrains the closest vertex in the material mesh at its unloaded position. The grabbed vertex must be free. Pins survive Hold and Release and clear on edits to the underlying pattern or fold. Release any held grab before editing pins.
+
+The `waterbomb` field of the state contains the operation fields plus the resolved `height` of C and the UV `intersection` of A and B. The usual `crease` describes the selected line. Other patterns have `waterbomb` set to null. Its derived `mask` marks the present precreases (A=1, B=2, C=4), and `closure` gives the simultaneous closure fraction. During closure the single-line angle is zero. State field `pins` contains the current list of material coordinates.
 
 For the precrease layout, the crossing is at (x, 0.087 + x) with x = 0.210² / (0.507 − right). Insert cuts in descending order of the first endpoint's height, breaking ties by increasing horizontal coordinate. Vertices within 10⁻¹² m of a cut belong to it. A coarse triangle altitude below 0.1 mm rejects the edit, including during validation of the redo suffix. A rejected draft may be skipped as the pointer crosses this range. A rejected commit restores the previous state.
 
-The server sends `{"type":"hello","version":"1.2.1"}` and an initial snapshot with request id 0. Every client command has a positive integer `id` in the uint32 range, increasing within a connection, and a `type`. Commands are applied in order.
+The server sends `{"type":"hello","version":"1.3.0"}` and an initial snapshot with request id 0. Every client command has a positive integer `id` in the uint32 range, increasing within a connection, and a `type`. Commands are applied in order.
 
 | type | additional fields | result |
 | --- | --- | --- |
@@ -28,6 +33,7 @@ The server sends `{"type":"hello","version":"1.2.1"}` and an initial snapshot wi
 | bend | delta, optional at, optional hold | Start a grab when at is present, otherwise continue it. A true hold commits the sampled path in one step. |
 | relax | none | Remove the grab and advance two unloaded frames. After 30 requests restore the unloaded solution, committing release only for a held bend. |
 | layout | op, a waterbomb operation | Preview the new layout without changing the cursor or redo suffix |
+| collapse | progress | Preview the symmetric collapse without committing or truncating redo |
 | cancel | none | Restore the committed state |
 | undo, redo | none | Move one operation if available |
 | load | document | Validate all operations and replay to the cursor atomically |
@@ -36,7 +42,7 @@ A successful command produces one JSON `state` followed by one binary mesh. Stat
 
 ## Flexible preview
 
-Each connection owns one temporary grab. Each accepted bend sample advances the same refined discrete shell (fixed support near the farthest corner, soft grab at the closest material vertex). No time values or mesh indices enter the document. Supplying a new starting point replaces any uncommitted gesture. Once relaxation starts the grab cannot resume. Other commands discard temporary motion. An ordinary drag followed by relaxation leaves history and redo intact. Cancelling restores the committed state, including a previous hold. Failed requests discard transient state. Loading or stepping back to a held bend replays the recorded displacements on the same unloaded material pattern. The final unloaded solution uses the exact single-fold geometry. Residuals on free vertices include the grab spring while active. Reactions at pinned nodes are excluded. Intermediate values do not imply convergence. A refined triangle altitude below 5 mm precludes bending. Unstable steps with nonfinite values or edge length ratios outside [0.5, 1.5] are rejected.
+Each connection owns one temporary grab. Each accepted bend sample advances the same refined discrete shell (explicit pins or a default support near the farthest corner, soft grab at the closest material vertex). No time values or mesh indices enter the document. Supplying a new starting point replaces any uncommitted gesture. Once relaxation starts the grab cannot resume. Other commands discard temporary motion. An ordinary drag followed by relaxation leaves history and redo intact. Cancelling restores the committed state, including a previous hold. Failed requests discard transient state. Loading or stepping back to a held bend replays the recorded displacements on the same unloaded material pattern. The final unloaded solution uses the exact single-fold geometry. Residuals on free vertices include the grab spring while active. Reactions at pinned nodes are excluded. Intermediate values do not imply convergence. A refined triangle altitude below 5 mm precludes bending. Unstable steps with nonfinite values or edge length ratios outside [0.5, 1.5] are rejected.
 
 ## Mesh snapshot
 

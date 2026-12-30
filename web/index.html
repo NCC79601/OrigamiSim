@@ -13,6 +13,7 @@
     <div class="header-label">Fold studio</div>
     <div class="actions">
       <input id="file" type="file" hidden accept=".json,application/json">
+      <button type="button" id="make" aria-label="Fold by hand" title="Make a waterbomb from blank A4"><i data-lucide="origami"></i><span>Fold by hand</span></button>
       <button type="button" id="open" title="Open an OrigamiSim JSON document"><i data-lucide="folder-open"></i>Open</button>
       <button type="button" id="save" class="primary" disabled><i data-lucide="download"></i>Save</button>
     </div>
@@ -30,17 +31,19 @@
       </nav>
       <button type="button" id="camera" class="float" title="Reset view (R)" aria-label="Reset view"><i data-lucide="scan"></i></button>
       <button type="button" id="wire" class="float" title="Show mesh (M)" aria-label="Show mesh" aria-pressed="false"><i data-lucide="grid-2x2"></i></button>
-      <button type="button" id="hold" class="float" title="Keep the next bend when you let go" aria-pressed="false"><i data-lucide="pin"></i>Hold</button>
+      <button type="button" id="fix" class="float" title="Pin a point on the paper (P)" aria-pressed="false"><i data-lucide="pin"></i>Pin</button>
+      <button type="button" id="hold" class="float" title="Keep the next bend when you let go" aria-pressed="false"><i data-lucide="hand"></i>Hold</button>
+      <button type="button" id="unfix" class="float" title="Clear all support pins" hidden><i data-lucide="pin-off"></i>Unpin all</button>
       <button type="button" id="release" class="float primary" hidden><i data-lucide="pin-off"></i>Release</button>
       <div id="toast" role="status" hidden></div>
       <div id="hint"><i data-lucide="move-vertical"></i><span id="tip">Connecting to Julia…</span></div>
       <button type="button" id="help" class="float" title="Keyboard and mouse controls" aria-label="Help"><i data-lucide="circle-help"></i></button>
       <div id="instructions" class="popup" hidden>
         <strong>Controls</strong>
-        <p>Bend anywhere on the sheet by dragging up or down. The far corner stays fixed. Turn on Hold before dragging to keep a bend in History. Release lets the paper spring back.</p>
-        <p>In Fold, drag the blue handle or moving panel up and down to fold. Drag anywhere else to orbit. Scroll to zoom.</p>
-        <p>In Waterbomb, unfold to drag A’s square endpoint. Linked C follows the crossing. Select A, B or C to pre-fold one line at a time.</p>
-        <p>In Crease mode, drag from one paper edge to another. A new line replaces the active pattern. Undo brings it back.</p>
+        <p>Drag the background to orbit. Shift-drag, right-drag or use Pan to move the view. Scroll to zoom. The cube selects a view. Switch between Parallel and Perspective beside it.</p>
+        <p>Pin a spot with P or Pin, then drag another part of the sheet in Bend. Scroll while holding to lift or lower. Click a pin to remove it. Hold keeps a bend after you let go.</p>
+        <p>Fold by hand starts a blank A4 waterbomb. Connect the marked pairs in any order. Squeeze the sides inward or drag the top edge down to finish.</p>
+        <p>Fold by pulling a flap or sliding its round handle vertically. Crease replaces the pattern outside the hand-fold steps.</p>
         <dl><dt>Bend / Fold / Crease</dt><dd>B / F / C</dd><dt>Show mesh</dt><dd>M</dd><dt>Reset view</dt><dd>R</dd><dt>Cancel gesture</dt><dd>Esc</dd><dt>Undo / Redo</dt><dd>⌘ Z / ⇧ ⌘ Z</dd></dl>
       </div>
     </section>
@@ -49,6 +52,27 @@
         <div class="paper-icon"><i data-lucide="file"></i></div>
         <div><h2>A4 paper</h2><span>210 × 297 mm</span></div>
         <button type="button" id="clear" aria-label="Clear crease" title="Clear crease"><i data-lucide="eraser"></i></button>
+      </section>
+      <section id="guide" hidden>
+        <div class="row"><h2>Waterbomb base</h2><span id="steps"></span></div>
+        <ol id="sequence">
+          <li><span>A</span>Top left to right edge</li>
+          <li><span>B</span>Top right to left edge</li>
+          <li><span>C</span>Across the centre</li>
+        </ol>
+        <p>Trace the dashed line in either direction.</p>
+        <button type="button" id="inspect">Pre-fold this line</button>
+      </section>
+      <section id="base" hidden>
+        <div class="row"><h2>Waterbomb base</h2><output id="percent">0%</output></div>
+        <p id="tuckText">Bring the two sides inward.</p>
+        <input id="closure" aria-label="Close the waterbomb base" type="range" min="0" max="100" step="0.1" value="0">
+        <div class="ticks"><span>Open</span><span>Closed</span></div>
+        <div class="row">
+          <button type="button" id="openBase">Reopen</button>
+          <button type="button" id="finish" class="primary">Press flat</button>
+        </div>
+        <button type="button" id="editLines">Edit precreases</button>
       </section>
       <section id="layout" aria-label="Waterbomb precreases" hidden>
         <div class="row">
@@ -61,8 +85,10 @@
           <label>A end <input type="number" id="endpoint" min="45" max="145" step="any" aria-label="A endpoint height in millimetres"> mm</label>
           <span class="readout">C <output id="cHeight"></output> mm</span>
         </div>
+        <button type="button" id="squeeze" hidden><i data-lucide="origami"></i>Close waterbomb</button>
+        <button type="button" id="resume" hidden><i data-lucide="pen-line"></i>Draw next crease</button>
       </section>
-      <section class="adjust">
+      <section class="adjust" id="adjust">
         <div class="row"><h2>Fold angle</h2><span id="kind">Flat</span></div>
         <div class="dial"><input type="number" aria-label="Angle in degrees" min="-175" max="175" step="0.1" id="number" value="0" disabled><span>°</span></div>
         <input aria-label="Fold angle" id="angle" type="range" min="-175" max="175" step="1" value="0" disabled>

@@ -25,18 +25,19 @@ function read_layout(raw)
     horizontal=y===nothing ? nothing : number(y)
     horizontal===nothing || 0.150<=horizontal<=0.230 ||
         throw(ArgumentError("Set the C height between 150 and 230 mm"))
-    key=field(raw, "line")
-    index=findfirst(==(key), LINE_NAMES)
-    index===nothing && throw(ArgumentError("Select A, B or C"))
-    return Waterbomb(right, horizontal, UInt8(index), angle_value(field(raw, "angle")))
+    return Waterbomb(right, horizontal, line_index(field(raw, "line")), angle_value(field(raw, "angle")))
 end
 
 function record(w::Waterbomb)
     (; op = "waterbomb", w.right, w.horizontal, line = LINE_NAMES[w.line], w.angle)
 end
 advance(::Pattern, w::Waterbomb) = w
-advance(w::Waterbomb, f::Fold) = Waterbomb(w.right, w.horizontal, w.line, f.angle)
+function advance(w::Waterbomb, f::Fold)
+    iszero(w.closure) || throw(ArgumentError("Open the base before pre-folding"))
+    return Waterbomb(w.right, w.horizontal, w.line, f.angle, w.mask, 0.0)
+end
 layout_state(::Union{Nothing, Crease}) = nothing
 function layout_state(w::Waterbomb)
-    merge(record(w), (; height = bar_height(w), intersection = Tuple(intersection(w))))
+    merge(record(w), (;
+        height = bar_height(w), intersection = Tuple(intersection(w)), w.mask, w.closure))
 end

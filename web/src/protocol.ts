@@ -28,10 +28,16 @@ export interface Waterbomb {
 export interface Layout extends Waterbomb {
   height: number;
   intersection: UV;
+  mask?: number;
+  closure?: number;
 }
 /** One atomic user edit. */
 export type Op =
   | Waterbomb
+  | { op: 'pins'; points: UV[] }
+  | { op: 'trace'; a: UV; b: UV }
+  | { op: 'select'; line: Waterbomb['line'] }
+  | { op: 'collapse'; progress: number }
   | { op: 'crease'; a: UV; b: UV; angle: number }
   | { op: 'fold'; angle: number }
   | { op: 'clear' }
@@ -47,6 +53,7 @@ export interface FoldDocument {
 /** A request before its monotonically increasing transport id is assigned. */
 export type Command =
   | { type: 'layout'; op: Waterbomb }
+  | { type: 'collapse'; progress: number }
   | { type: 'bend'; at?: UV; delta: Delta; hold?: boolean }
   | { type: 'relax' }
   | { type: 'preview'; angle: number }
@@ -60,13 +67,14 @@ export interface FrameState {
   preview: boolean;
   crease: Crease | null;
   waterbomb: Layout | null;
+  pins: UV[];
   bendIssue: string | null;
   solveMs: number;
   residual: number;
   document?: FoldDocument;
 }
 /** Current application protocol. Handshake mismatches require a refresh. */
-export const VERSION = '1.2.1';
+export const VERSION = '1.3.0';
 /** Parse a full little-endian mesh, validating sizes before creating views. */
 export function decodeMesh(buffer: ArrayBuffer): Mesh {
   if (buffer.byteLength < 16) throw new Error('Truncated header');

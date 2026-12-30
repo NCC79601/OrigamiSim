@@ -93,6 +93,7 @@ end
 
 # Both interaction hints and the solver guard use the same material-space test.
 function bend_issue(c::Pattern, mesh)
+    c isa Waterbomb && !iszero(c.closure) && return "Open the base to bend a single layer."
     _min_altitude(mesh) >= BEND_MIN_ALTITUDE - eps(paper_spec(:a4).height) && return nothing
     if c isa Waterbomb && c.horizontal !== nothing
         return "Crossings too close for Bend. Relink C or move A farther."
@@ -101,12 +102,12 @@ function bend_issue(c::Pattern, mesh)
 end
 
 """
-    start_bend(c, at)
+    start_bend(c, at, pins = ())
 
 Prepare a transient XPBD grab near A4 material point `at` (m), preserving
 the unloaded crease shape and storing the initial position of the grabbed node.
 """
-function start_bend(c::Pattern, at::PointUV)
+function start_bend(c::Pattern, at::PointUV, pins = ())
     spec = paper_spec(:a4)
     (0 <= at[1] <= spec.width && 0 <= at[2] <= spec.height) ||
         throw(ArgumentError("grab outside the A4 sheet"))
@@ -117,10 +118,17 @@ function start_bend(c::Pattern, at::PointUV)
     issue = bend_issue(c, mesh)
     issue === nothing || throw(ArgumentError(issue))
     vertex = argmin(i -> sum(abs2, uv[i] - at), eachindex(uv))
-    far = argmax(p -> sum(abs2, p - at), uv)
-    # A patch fixes rotation about the support edge as well as translation.
-    for i in eachindex(uv)
-        mesh.pinned[i] = sum(abs2, uv[i] - far) <= 0.075^2
+    if isempty(pins)
+        far = argmax(p -> sum(abs2, p - at), uv)
+        # Preserve the original clamp for documents with no explicit supports.
+        for i in eachindex(uv)
+            mesh.pinned[i] = sum(abs2, uv[i] - far) <= 0.075^2
+        end
+    else
+        for p in pins
+            mesh.pinned[argmin(i -> sum(abs2, uv[i] - p), eachindex(uv))] = true
+        end
+        mesh.pinned[vertex] && throw(ArgumentError("Grab away from the pin."))
     end
     # Use the physical thickness for both inertia and stiffness. The visual
     # thickness and zero-load analytic preview do not control wave speeds.

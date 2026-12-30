@@ -1,0 +1,265 @@
+#make,
+#squeeze,
+#resume,
+#inspect {
+  color: var(--blue);
+  background: var(--pale);
+  border: 1px solid #cedcff;
+  font-size: 12px;
+}
+#make:hover,
+#squeeze:hover,
+#resume:hover,
+#inspect:where(:hover) {
+  background: #e1eaff;
+}
+#fix,
+#unfix {
+  left: 20px;
+  top: 76px;
+  right: auto;
+  padding: 0 12px;
+  width: auto;
+}
+#fix[aria-pressed="true"] {
+  color: #925008;
+  background: #fff4d7;
+  border-color: #dbab57;
+}
+#hold {
+  left: 99px;
+}
+#unfix {
+  top: 124px;
+}
+#fix svg {
+  color: #bd6e11;
+}
+#stage #hold svg {
+  color: var(--blue);
+}
+#view-navigation {
+  z-index: 2;
+}
+#guide p,
+#base p {
+  line-height: 1.5;
+  font-size: 13px;
+  margin: 14px 0;
+  color: #53617a;
+}
+#sequence {
+  margin: 14px 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 7px;
+}
+#sequence li {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 9px;
+  border-radius: 8px;
+  font-size: 12px;
+  color: var(--faint);
+}
+#sequence span {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #f3f5fa;
+  display: grid;
+  place-items: center;
+  font-weight: 650;
+}
+#sequence [aria-current="step"] {
+  background: var(--pale);
+  color: var(--blue);
+  font-weight: 550;
+}
+#sequence [aria-current="step"] span {
+  background: var(--blue);
+  color: white;
+}
+#sequence .done span {
+  color: #098258;
+  background: #dcf7ed;
+}
+#steps,
+#percent {
+  font-weight: 600;
+  color: var(--blue);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+#closure {
+  width: 100%;
+  accent-color: var(--blue);
+  margin: 6px 0 3px;
+  cursor: pointer;
+}
+#base .row {
+  gap: 8px;
+}
+#base button,
+#inspect,
+#layout #resume,
+#layout #squeeze {
+  height: 36px;
+  border: 1px solid var(--line);
+  font-size: 12px;
+  flex: 1;
+}
+#inspect,
+#editLines {
+  width: 100%;
+}
+#base #editLines {
+  margin-top: 8px;
+  border: none;
+  color: var(--blue);
+  font-weight: 520;
+}
+#base #finish:disabled {
+  background: #bbcdfc;
+  color: #254987;
+}
+#layout:has(#resume:not([hidden])) .row:nth-child(2) {
+  display: none;
+}
+#layout:has(#resume:not([hidden])) #link {
+  display: none;
+}
+#guide,
+#base {
+  padding-block: 16px;
+}
+@media (max-height: 700px) {
+  #guide,
+  #base {
+    padding-block: 10px;
+  }
+  #sequence {
+    gap: 3px;
+    margin: 7px 0;
+  }
+  #sequence li {
+    padding: 5px;
+  }
+  #guide p,
+  #base p {
+    margin: 9px 0;
+  }
+  #layout #squeeze,
+  #layout #resume {
+    height: 28px;
+  }
+  aside:has(#squeeze:not([hidden])) .adjust {
+    padding-block: 9px;
+  }
+  aside:has(#squeeze:not([hidden])) .timeline {
+    min-height: 77px;
+  }
+}
+@media (max-width: 800px) {
+  #fix,
+  #unfix {
+    left: 12px;
+    top: 66px;
+  }
+  #hold {
+    left: 94px;
+  }
+  #unfix {
+    top: 112px;
+  }
+}
+@media (max-width: 650px) {
+  #fix,
+  #unfix {
+    left: 8px;
+    top: 61px;
+    height: 33px;
+    padding-inline: 8px;
+  }
+  #unfix {
+    top: 99px;
+  }
+  #hold {
+    left: 78px;
+  }
+  #make {
+    padding-inline: 6px;
+    font-size: 11px;
+  }
+  #make svg {
+    display: none;
+  }
+  header .actions {
+    gap: 3px;
+  }
+  #guide,
+  #base {
+    grid-area: 2 / 1 / 3 / 3;
+    padding: 10px 14px;
+  }
+  #guide p,
+  #base p {
+    font-size: 12px;
+    margin: 6px 0;
+  }
+  #sequence {
+    display: flex;
+    gap: 6px;
+    margin: 4px 0;
+  }
+  #sequence li {
+    padding: 4px;
+    font-size: 10px;
+    gap: 4px;
+    flex: 1;
+  }
+  #sequence span {
+    flex-shrink: 0;
+  }
+  #guide #inspect {
+    height: 30px;
+  }
+  aside:has(#squeeze:not([hidden])) {
+    max-height: 354px;
+  }
+  aside:has(#base:not([hidden])),
+  aside:has(#guide:not([hidden])) {
+    max-height: 293px;
+  }
+  #base #editLines {
+    margin-top: 2px;
+    height: 25px;
+  }
+  #base .ticks {
+    margin: 0 0 6px;
+  }
+}
+@media (max-width: 460px) {
+  #make {
+    padding-inline: 7px;
+  }
+  #open,
+  #save {
+    width: 34px;
+    padding: 0;
+    gap: 0;
+    font-size: 0;
+  }
+  #stage:has(#guide:not([hidden])) #wire {
+    top: 60px;
+  }
+  #fix svg,
+  #hold svg {
+    display: none;
+  }
+  #hold {
+    left: 60px;
+  }
+}
