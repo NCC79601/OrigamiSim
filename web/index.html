@@ -34,7 +34,7 @@
     <button type="button" class="nav-link" id="grab" data-tool="grab" title="Match corners or edges · G"><i data-lucide="hand"></i>Grab</button>
     <button type="button" class="nav-link" id="fold" data-tool="fold" title="Guided fold · T" disabled><i data-lucide="fold-horizontal"></i>Fold</button>
     <button type="button" class="nav-link" id="pick" data-tool="pick" title="Select one or more faces · L"><i data-lucide="layers"></i>Layer</button>
-    <button type="button" class="nav-link" id="hold" data-tool="hold" title="Hold up to five points · H"><i data-lucide="grab"></i>Hold</button>
+    <button type="button" class="nav-link" id="hold" data-tool="hold" title="Hold up to eight points · H"><i data-lucide="grab"></i>Hold</button>
     <button type="button" class="nav-link" id="pull" data-tool="pull" title="Move a single point freely · D"><i data-lucide="move"></i>Pull</button>
     <button type="button" class="nav-link" id="pin" data-tool="pin" title="Add or remove fixed points · P"><i data-lucide="pin"></i>Pin</button>
     <button type="button" class="nav-link" id="brush" data-tool="brush" title="Press along a bend · B"><i data-lucide="fingerprint"></i>Press</button>
@@ -103,10 +103,32 @@
       <button type="button" class="btn btn-primary" id="fullBend" title="Press the full length of this bend" hidden><i data-lucide="fingerprint"></i><span id="fullBendLabel">Press full bend</span></button>
       <label class="form-check" id="keepRow" title="Keep the grip after pressing the whole bend" hidden><input type="checkbox" class="form-check-input" id="keep">Keep holding</label>
       <label class="form-check" id="localRow" hidden><input type="checkbox" class="form-check-input" id="localPress">Local</label>
+      <button type="button" class="btn btn-light dropdown-toggle" id="heightMenuButton" aria-controls="heightMenu" title="Set the height of the free sheet" hidden>Height · Table</button>
       <label class="form-check" id="togetherRow" hidden><input type="checkbox" class="form-check-input" id="together">Together</label>
+      <select class="form-select form-select-sm w-auto" id="handAction" aria-label="Together action" hidden>
+        <option value="targets">Targets</option>
+        <option value="pinch">Pinch</option>
+      </select>
+      <select class="form-select form-select-sm w-auto" id="touch" aria-label="Finger strength" title="Finger strength for Together and Press down" hidden>
+        <option value="firm">Firm</option>
+        <option value="soft">Soft</option>
+        <option value="light">Light</option>
+        <option value="fine">Fine</option>
+        <option value="feather">Feather</option>
+      </select>
+      <div id="pinchOptions" class="input-group input-group-sm" hidden>
+        <input class="form-control text-end" id="pinchGap" type="number" step="0.1" min="0.2" max="20" value="1" required aria-label="Vertical pinch gap in millimetres">
+        <span class="input-group-text">mm</span>
+      </div>
+      <button type="button" class="btn btn-primary" id="pinch" title="Pinch selected pairs and release all fingers · Enter" hidden disabled>Pinch</button>
+      <button type="button" class="btn btn-light" id="addStep" hidden title="Keep this step and adjust the next targets">Add step</button>
       <button type="button" class="btn btn-primary" id="moveTogether" title="Move all targets · Enter" hidden>Move</button>
-      <label class="form-check" id="liftRow" hidden><input type="checkbox" class="form-check-input" id="lift" checked>Lift</label>
+      <label class="form-check" id="liftRow" hidden><input type="checkbox" class="form-check-input" id="lift" checked><span class="d-none d-sm-inline">Auto-</span>Lift</label>
       <button type="button" class="btn btn-light" id="letGo" title="Release all held points" hidden>Let go</button>
+      <fieldset class="btn-group" id="refineMode" aria-label="Mesh refinement" hidden>
+        <button type="button" id="refineBrush" class="btn btn-light" aria-pressed="true">Brush</button>
+        <button type="button" id="refineLine" class="btn btn-light" aria-pressed="false" title="Add mesh samples along a line without a crease">Line</button>
+      </fieldset>
       <label class="hstack gap-2 px-2" id="radiusRow" hidden>Radius<input type="range" class="form-range" id="brushRadius" aria-label="Brush radius in millimetres" min="8" max="65" value="22"><output for="brushRadius" id="radiusLabel">22 mm</output></label>
       <button type="button" class="btn btn-light" id="release" hidden><i data-lucide="hand"></i><span>Let go</span></button>
       <fieldset class="btn-group" id="handling" aria-label="Sheet actions">
@@ -142,6 +164,16 @@
         <button type="button" class="list-group-item list-group-item-action" id="a4"><i data-lucide="file"></i>A4<span>210 × 297 mm</span></button>
       </div>
     </section>
+    <form class="popup card shadow" id="heightMenu" aria-label="Sheet height" hidden>
+      <div class="d-flex justify-content-between align-items-center"><h2>Sheet height</h2><output class="text-body-secondary" id="currentHeight"></output></div>
+      <p id="heightHint">Move the lowest point above the table.</p>
+      <div class="input-group input-group-sm">
+        <input class="form-control" id="carryHeight" type="number" min="0" max="200" step="0.1" value="60" required aria-label="Height above the table in millimetres">
+        <span class="input-group-text">mm</span>
+        <button type="submit" id="carryApply" class="btn btn-primary">Apply</button>
+      </div>
+      <button type="button" id="carryTable" class="btn btn-light">Set on table</button>
+    </form>
     <section class="popup card shadow" id="selectionMenu" hidden>
       <h2>Selected faces</h2>
       <p>Click a face to remove it from the selection.</p>
@@ -174,14 +206,15 @@
       <p>In History, go back one step and choose Preview next fold. Next step preserves the remaining steps. Applying an edit replaces them. Escape closes the preview.</p>
       <h2>Fold by hand</h2>
       <p><kbd>G</kbd> Grab a corner or edge. Brush along the bend in one or more passes or press the full bend. Let go to stop early.</p>
-      <p><kbd>H</kbd> Hold up to five points. Drag to adjust, scroll for depth or click a finger to release it. Turn Lift off for a level drag.</p>
-      <p>Use Together to place several targets before moving. Enter moves the fingers at the same time. Press locally to keep holding the sheet. Press down seats the stack and releases the fingers.</p>
+      <p><kbd>H</kbd> Hold up to eight points. Drag to adjust, scroll for depth or click a finger to release it. Auto-lift raises new grips. Set Height before picking up the sheet, with pins and fingers released.</p>
+      <p>Use Together to place targets. Add step keeps them for the next adjustment. Drag the green dots to continue. Enter moves all fingers along the path. Escape discards the draft. Choose Firm for a strong grip or Feather for the lightest touch. Press locally to keep holding. Press down uses the selected strength and releases the fingers.</p>
+      <p>In Together, choose Pinch and click two fingers per pair or use keys 1–8. Click a pair member to remove the pair. The gap is vertical. Pinch releases all fingers and keeps pins.</p>
       <p><kbd>D</kbd> Pull a point, or hold Alt while dragging. Scroll to adjust depth. <kbd>P</kbd> Pin a point or clamp a panel. Click a solid or hollow lock to release it.</p>
       <p><kbd>B</kbd> Press a flap down or drag to crease. Flatten applies pressure to the whole sheet.</p>
       <p><kbd>L</kbd> Click faces to select or deselect. Use Next and Add or Shift-click for hidden faces. Select a tinted face to split it from its stack.</p>
       <p><kbd>A</kbd> Select a crease and scroll to adjust its angle. Hold Shift for finer control. <kbd>C</kbd> Draw a guide.</p>
       <p>Choose a free folded corner with Layer. Lift raises it. Spread opens the fold before pressing down.</p>
-      <p><kbd>M</kbd> Paint a finer mesh. Set the brush radius and drag across the paper. Press M again to finish. Show mesh also reveals Refine for selected faces or the whole sheet.</p>
+      <p><kbd>M</kbd> Paint a finer mesh. Brush over an area or choose Line and drag between two points to refine without creasing. Press M again to finish. Show mesh also reveals Refine for selected faces or the whole sheet. Hold, Pin and Line snap to nearby mesh vertices. Hold Alt for a free pick.</p>
       <h2>Navigate</h2>
       <p>Drag the background to orbit, Shift-drag to pan and scroll to zoom. Click the cube for standard views.</p>
       <p><kbd>U</kbd> Unfold · <kbd>F</kbd> Turn over · <kbd>R</kbd> Reset · <kbd>Esc</kbd> Cancel</p>

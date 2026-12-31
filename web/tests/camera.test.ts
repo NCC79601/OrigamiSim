@@ -26,6 +26,34 @@ it('frames standing paper without replacing a manual viewpoint', () => {
   expect(c.quaternion.equals(q)).toBe(true);
 });
 
+it('round trips a manual orbit, pan, pivot and lens without accepting malformed views', () => {
+  const a = camera(),
+    b = camera();
+  expect(a.snapshot()).toBeUndefined();
+  a.frameModel(new Float32Array([0, 0, 0, 0.2, 0.14, 0.1]), true);
+  a.orbit(18, 91);
+  a.pan(32, -18);
+  a.magnify(-125);
+  a.setPerspective(true);
+  const view = a.snapshot();
+  expect(b.restore(JSON.parse(JSON.stringify(view)))).toBe(true);
+  expect(b.perspective).toBe(true);
+  expect(b.zoom).toBe(a.zoom);
+  const p = new Vector3(0.1, 0.13, 0.05);
+  expect(p.clone().project(a.active).distanceTo(p.clone().project(b.active))).toBeLessThan(1e-10);
+  const before = b.snapshot();
+  for (const change of [
+    { rotation: [0, 0, 0, 0] },
+    { perspective: 1 },
+    { zoom: NaN },
+    { shift: [1] },
+    { pivot: [0, 0, 1e9] },
+  ]) {
+    expect(b.restore({ ...view, ...change })).toBe(false);
+    expect(b.snapshot()).toEqual(before);
+  }
+});
+
 function camera() {
   const c = new PaperCamera();
   c.resize(1000, 800);
@@ -365,3 +393,18 @@ for (const perspective of [false, true]) {
     expect(Math.abs(edgeOn.z)).toBeGreaterThan(0.001);
   });
 }
+
+it('measures CSS hit distance away from the lens axis in both projections', () => {
+  const c = camera();
+  for (const perspective of [true, false]) {
+    c.setPerspective(perspective);
+    c.orbit(-31, 12);
+    c.magnify(-177);
+    const p = new Vector3(0.06, 0.083, 0.041);
+    const n = p.clone().project(c.active);
+    const ray = new Raycaster();
+    ray.setFromCamera(new Vector2(n.x + 3 / 500, n.y + 4 / 400), c.active);
+    expect(c.screenDistance(ray.ray, p)).toBeCloseTo(5, 7);
+    expect(c.screenDistance(ray.ray, c.active.position)).toBe(Infinity);
+  }
+});

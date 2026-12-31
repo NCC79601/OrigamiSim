@@ -1132,3 +1132,130 @@ test('stage several fingers, press one down and keep the other hand', async ({ p
   await expect(page.locator('#count')).toHaveText('6 / 7');
   expect(current().info.back).toBe(false);
 });
+
+test('a saved viewpoint survives loading without changing solver history', async ({ page }) => {
+  const { current } = await freeStudio(page);
+  const projection = page.locator('#projection');
+  await projection.click();
+  const pending = page.waitForEvent('download');
+  await page.locator('#save').click();
+  const file = await (await pending).path();
+  expect(JSON.parse(await readFile(file, 'utf8')).view.perspective).toBe(true);
+  await page.locator('#reset').click();
+  await expect(projection).toHaveAttribute('aria-pressed', 'false');
+  await page.locator('#file').setInputFiles(file);
+  await expect(projection).toHaveAttribute('aria-pressed', 'true');
+  expect(current().state.document?.ops).toEqual([]);
+  expect(current().state.document).not.toHaveProperty('view');
+});
+
+test('refinement endpoints survive a change of layer tool but not cancellation', async ({
+  page,
+}) => {
+  const { step, to, current } = await freeStudio(page);
+  await page.keyboard.press('m');
+  await page.locator('#refineLine').click();
+  await page.mouse.click(...to(120, 135));
+  await page.keyboard.press('Escape');
+  await page.mouse.click(...to(15, 53));
+  expect(current().state.document?.cursor).toBe(0);
+  await page.locator('#pick').click();
+  await page.mouse.click(...to(111, 111));
+  await page.keyboard.press('m');
+  await page.mouse.click(...to(146, 96));
+  await step(1);
+  const op = current().state.document?.ops.at(-1);
+  if (op?.op !== 'subdivide') throw new Error('Missing line');
+  expect(op.a[0]).toBeCloseTo(0.015, 3);
+  expect(op.b[0]).toBeCloseTo(0.146, 3);
+  expect(current().info.imprints).toEqual([]);
+});
+
+test('sample an uncreased line, lift and put the same sheet back down', async ({ page }) => {
+  const { step, current, to, drag } = await freeStudio(page);
+  const original = current().mesh.positions;
+  await page.keyboard.press('m');
+  await page.locator('#refineLine').click();
+  await drag(to(15, 53), to(146, 96));
+  await step(1);
+  const sampled = current().mesh.positions;
+  expect(sampled.length).toBeGreaterThan(original.length);
+  expect(current().info.imprints).toEqual([]);
+  expect(current().state.document?.ops.at(-1)?.op).toBe('subdivide');
+  await page.keyboard.press('h');
+  await page.locator('#heightMenuButton').click();
+  await page.locator('#carryHeight').fill('45');
+  await page.locator('#carryApply').click();
+  await step(2);
+  expect(current().state.document?.ops.at(-1)).toMatchObject({ op: 'carry', height: 0.045 });
+  const lifted = current().mesh.positions;
+  for (let i = 2; i < lifted.length; i += 3) expect(lifted[i]).toBeCloseTo(0.045, 6);
+  await page.locator('#heightMenuButton').click();
+  await page.locator('#carryTable').click();
+  await step(3);
+  expect(current().mesh.positions).toEqual(sampled);
+  expect(current().info.scores).toEqual([]);
+});
+
+test('steer soft fingers through two steps and pinch a pair on the sheet', async ({ page }) => {
+  const { step, current, to } = await freeStudio(page);
+  await page.locator('#hold').click();
+  for (const [i, u] of [70, 98, 164].entries()) {
+    await page.mouse.click(...to(u, 105));
+    await step(i + 1);
+  }
+  await page.locator('#together').check();
+  await page.locator('#touch').selectOption('soft');
+  async function lift(n: number) {
+    const box = await page.locator(`[data-hand="${n}"]`).boundingBox();
+    if (!box) throw new Error('Missing contact');
+    const x = box.x + box.width / 2,
+      y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 4, y - 3);
+    await page.mouse.wheel(0, -320);
+    await page.mouse.move(x + 5, y - 3);
+    await page.mouse.up();
+  }
+  await lift(1);
+  await page.locator('#addStep').click();
+  await lift(3);
+  expect(current().state.document?.cursor).toBe(3);
+  await page.locator('#moveTogether').click();
+  await step(4);
+  const op = current().state.document?.ops.at(-1);
+  if (op?.op !== 'move') throw new Error('Expected a simultaneous move');
+  expect(op.touch).toBe('soft');
+  expect(op.path).toHaveLength(2);
+  await page.locator('#undo').click();
+  await expect(page.locator('#count')).toHaveText('3 / 4');
+  await page.locator('#recent').click();
+  await page.locator('#previewFold').click();
+  await expect(page.locator('#addStep')).toHaveText('Add step · 1');
+  await page.locator('#moveTogether').click();
+  await step(4);
+  expect(current().state.document?.ops.at(-1)).toEqual(op);
+  await page.locator('#together').check();
+  await page.locator('#handAction').selectOption('pinch');
+  await expect(page.locator('#pinch')).toBeDisabled();
+  await page.keyboard.press('1');
+  await page.keyboard.press('2');
+  await page.locator('#pinchGap').fill('0.5');
+  await page.locator('#pinch').click();
+  await step(5);
+  expect(current().state.document?.ops.at(-1)).toMatchObject({ op: 'pinch', gap: 0.0005 });
+  expect(current().info.grips).toEqual([]);
+  await page.locator('#undo').click();
+  await expect.poll(() => current().info.grips?.length).toBe(3);
+  await page.locator('#recent').click();
+  await page.locator('#previewFold').click();
+  await expect(page.locator('#pinch')).toBeEnabled();
+  await expect(page.locator('#pinchGap')).toHaveValue('0.5');
+  await page.locator('#together').uncheck();
+  await page.locator('#touch').selectOption('soft');
+  await page.locator('#lower').click();
+  await step(5);
+  expect(current().state.document?.ops.at(-1)).toMatchObject({ op: 'seat', touch: 'soft' });
+  expect(current().info.grips).toEqual([]);
+});

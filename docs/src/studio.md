@@ -62,15 +62,53 @@ merged indicators remain available after deselection and reopening a file.
 ## Hold and press a pocket
 
 Choose **Hold** (`H`). Click a point to keep it still or drag it to a new
-position. Use **Layer** and **Next** to reach a hidden sheet. Hold up to five
+position. Use **Layer** and **Next** to reach a hidden sheet. Hold up to eight
 points. Dragging one leaves the others fixed. Scroll while dragging for depth.
 Hold Shift for fine steps. Disable **Lift** to avoid adding height to a new drag.
 
 For simultaneous motion, hold two or more points and turn on **Together**.
 Drag the numbered markers to set their targets. Click a marker to clear its
-target. Choose **Move** or press Enter. Each finger acts like a spring, so
+target. To change direction mid-gesture, choose **Add step** and drag
+the targets farther. The paper stays still until you choose **Move** or
+press Enter. You can use up to 24 steps in one move. Escape discards the
+draft. Each finger acts like a spring, so
 the paper may stop short of a target. Only the fingers move toward goals.
 A crease can turn through flat without changing its stored angle.
+
+To refine a move or pinch, undo it and open **History**. Choose **Adjust
+next move** to restore the path and edit its last targets, or **Adjust
+next pinch** to restore the pairs and gap. Inspecting the draft leaves
+redo intact. Applying an edit replaces later steps.
+
+For a small pocket, place one finger on each rim and a third on the tip.
+Separate the rims, add a step, then push the tip through the opening and
+bring the rims back together. Rotate the view to check the depth before
+committing. For extra clearance, use **Hold → Height** before placing
+pins or fingers. This translates the free sheet vertically. **Set on table**
+brings the lowest point back to the table.
+
+**Firm** is the default for coordinated moves. Choose **Soft** or **Light**
+to allow more slip, **Fine** for short steps near a tight bend, or **Feather**
+for the lightest grip. These choices temporarily adjust spring, membrane,
+hinge and contact settings during manipulation. With a lighter grip, remove
+pins before **Press down**. The first pass lowers the sheet against the
+fingers and the second compresses it without them.
+
+To squeeze a fold in the air, choose **Together → Pinch**. Select numbered
+contacts in pairs by clicking them or pressing 1 through 8. Click either
+partner again to remove a pair. Choose a vertical gap smaller than the
+current height difference. Keep partners within 40 mm horizontally.
+**Pinch** closes up to four pairs along the table normal. Unpaired fingers
+provide support. Only bends near opposed reactions can take an imprint.
+The action releases all fingers and keeps pins. A shallow bend may spring
+open on release.
+
+Use the mesh tool (`M`) and **Line** to sample across a narrow bend without
+scoring it. Drag a line or click each end separately. You can switch to
+**Layer** and return to **Line** between clicks. Escape cancels the first
+point. The solver splits crossed edges where triangle quality allows.
+With the mesh visible, **Pin**, **Hold** and **Line** snap to nearby vertices
+on the picked sheet. Hold Alt for a free material point.
 
 **Press** with active fingers applies a brush to the selected layer. A stroke
 can lower a finger within its footprint. Remote fingers stay fixed. Without

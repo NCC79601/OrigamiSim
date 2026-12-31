@@ -3,6 +3,7 @@ import {
   OrthographicCamera,
   PerspectiveCamera,
   Quaternion,
+  type Ray,
   Raycaster,
   Vector2,
   Vector3,
@@ -154,6 +155,46 @@ export class PaperCamera extends OrthographicCamera {
     this.place();
   }
 
+  /** Save a manually composed view independently of solver history. */
+  snapshot() {
+    if (this.automatic) return undefined;
+    return {
+      rotation: this.quaternion.toArray(),
+      pivot: this.modelCenter?.toArray() ?? null,
+      shift: this.shift.toArray(),
+      zoom: this.zoom,
+      perspective: this.usePerspective,
+    };
+  }
+
+  /** Restore a file view atomically. Bad metadata leaves the camera untouched. */
+  restore(value: unknown) {
+    if (!value || typeof value !== 'object') return false;
+    const { rotation, pivot, shift, zoom, perspective } = value as Record<string, unknown>;
+    const vector = (v: unknown, n: number): v is number[] =>
+      Array.isArray(v) && v.length === n && v.every((x) => Number.isFinite(x) && Math.abs(x) <= 2);
+    if (
+      !vector(rotation, 4) ||
+      Math.abs(Math.hypot(...rotation) - 1) > 1e-6 ||
+      !(pivot === null || vector(pivot, 3)) ||
+      !vector(shift, 2) ||
+      typeof zoom !== 'number' ||
+      !(zoom >= 0.45 && zoom <= 4) ||
+      typeof perspective !== 'boolean'
+    )
+      return false;
+    this.automatic = false;
+    this.modelCenter = pivot === null ? null : new Vector3().fromArray(pivot);
+    this.follow.set(0, 0);
+    this.shift.fromArray(shift);
+    this.quaternion.fromArray(rotation).normalize();
+    this.usePerspective = perspective;
+    this.zoom = zoom;
+    this.updateLenses();
+    this.place();
+    return true;
+  }
+
   /** Restore the current sheet’s initial framing, projection and orientation. */
   reset() {
     this.modelCenter = null;
@@ -249,6 +290,18 @@ export class PaperCamera extends OrthographicCamera {
     this.lens.quaternion.copy(this.quaternion);
     this.lens.up.copy(this.up);
     this.lens.updateMatrixWorld();
+  }
+
+  /** Distance from a pointer ray in CSS pixels, projected at the hit depth.
+   * The optional scratch vector avoids allocations during a vertex scan. */
+  screenDistance(ray: Ray, point: Vector3, scratch = new Vector3()) {
+    const normal = this.axis.set(0, 0, 1).applyQuaternion(this.quaternion);
+    const depth = scratch.subVectors(this.active.position, point).dot(normal);
+    if (depth < this.active.near || depth > this.active.far) return Infinity;
+    const t = scratch.subVectors(point, ray.origin).dot(normal) / ray.direction.dot(normal);
+    if (!(t >= 0)) return Infinity;
+    const scale = this.pixelsPerMeter * (this.perspective ? perspectiveRadius / depth : 1);
+    return ray.at(t, scratch).distanceTo(point) * scale;
   }
 
   /** Test marker visibility through the same lens as the sheet. Ignore the

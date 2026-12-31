@@ -29,6 +29,7 @@ function other_hits(raw, at)
 end
 
 function read_hand(raw, kind)
+    kind in ("subdivide", "carry", "seat", "pinch") && return read_contact_tool(raw, kind)
     if kind=="span"
         points=layer_hits(raw, "points", 2)
         length(points)==2 || throw(ArgumentError("Choose two pins."))
@@ -188,7 +189,10 @@ function record(a::Hold)
     return a.interactive ? merge(op, (; interactive = true)) : op
 end
 record(op::SupportSpan) = (; op = "span", points = [Tuple(op.a), Tuple(op.b)])
-record(op::MoveHands) = (; op = "move", path = [map(Tuple, f) for f in op.path])
+function record(op::MoveHands)
+    r=(; op = "move", path = [map(Tuple, f) for f in op.path])
+    return op.touch==:firm ? r : merge(r, (; touch = string(op.touch)))
+end
 record(op::Dab) = (; op = "dab", path = map(Tuple, op.path), radius = op.radius)
 record(a::LetGo) = isnothing(a.at) ? (; op = "letgo") : (; op = "letgo", at = Tuple(a.at))
 function record(a::RefineMesh)

@@ -11,6 +11,8 @@ export interface Mesh {
 }
 /** Absolute grip displacement from the unloaded position, in metres. */
 export type Delta = [number, number, number];
+/** Increasingly compliant fingertip settings. A missing value means firm. */
+export type Touch = 'soft' | 'light' | 'fine' | 'feather';
 /** Starting stock for a blank page. */
 export type Stock = 'square' | 'a4';
 /** Distributed hand constraint. No fold axis is supplied. */
@@ -110,7 +112,11 @@ export type Op =
   | { op: 'lift' | 'spread'; at: UV; progress: number }
   | { op: 'hold'; at: UV; path: Delta[]; interactive?: boolean }
   | { op: 'span'; points: UV[] }
-  | { op: 'move'; path: Delta[][] }
+  | { op: 'carry'; height: number }
+  | { op: 'subdivide'; a: UV; b: UV }
+  | { op: 'move'; path: Delta[][]; touch?: Touch }
+  | { op: 'pinch'; pairs: [UV, UV][]; gap: number }
+  | { op: 'seat'; touch: Touch; gap: number }
   | { op: 'dab'; path: UV[]; radius: number }
   | { op: 'letgo'; at?: UV }
   | { op: 'merge'; points: UV[]; stack?: boolean }
@@ -174,7 +180,7 @@ export interface FrameState {
   canResume?: boolean;
 }
 /** Current application protocol. Handshake mismatches require a refresh. */
-export const VERSION = '2.11.0';
+export const VERSION = '2.12.0';
 /** Parse a full little-endian mesh, validating sizes before creating views. */
 export function decodeMesh(buffer: ArrayBuffer): Mesh {
   if (buffer.byteLength < 16) throw new Error('Truncated header');

@@ -1,6 +1,13 @@
 import { EqualDepth, Mesh as Mesh3D } from 'three';
 import { describe, expect, it } from 'vitest';
-import { creaseVertices, HEIGHT, nearestVertex, stillRaised, WIDTH } from '../src/geometry';
+import {
+  creaseVertices,
+  HEIGHT,
+  meshLine,
+  nearestVertex,
+  stillRaised,
+  WIDTH,
+} from '../src/geometry';
 import { Sheet } from '../src/paper';
 import type { Mesh, UV } from '../src/protocol';
 import type { Score } from '../src/scoring';
@@ -158,4 +165,16 @@ it('draws the exact visible triangle corners, with no depth shift or stale topol
   expect(grid.geometry.getAttribute('position').count).toBe(3);
   expect(grid.geometry.getAttribute('position').getX(2)).toBe(0);
   sheet.dispose();
+});
+
+it('refines the exact material segment without creating a fold or sampling an accidental tap', () => {
+  const a: UV = [0, 0.021132],
+    b: UV = [0.1732, 0.201];
+  expect(meshLine(a, b, 40)).toEqual({ op: 'subdivide', a, b });
+  expect(meshLine(b, a, 40)).toEqual({ op: 'subdivide', a: b, b: a });
+  expect(meshLine(a, null, 40)).toBeNull();
+  expect(meshLine(a, b, 1)).toBeNull();
+  expect(meshLine(b, b, 0, a)).toEqual({ op: 'subdivide', a, b });
+  expect(meshLine(b, a, 0, a)).toBeNull();
+  expect(meshLine(a, [0, a[1] + 1e-8], 40)).toBeNull();
 });

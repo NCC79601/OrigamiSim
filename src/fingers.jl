@@ -7,7 +7,7 @@ function read_move(raw)
     path=Vector{Offset3}[]
     total=0.0
     for frame in frames
-        frame isa AbstractVector && 1<=length(frame)<=5 &&
+        frame isa AbstractVector && 1<=length(frame)<=MAX_FINGERS &&
         (isempty(path) || length(frame)==length(last(path))) ||
             throw(ArgumentError("Give each finger one target."))
         offsets=Offset3[bench_delta(v) for v in frame]
@@ -15,7 +15,7 @@ function read_move(raw)
         total<=1.2+1e-12 || throw(ArgumentError("Move the fingers in shorter strokes."))
         push!(path, offsets)
     end
-    return MoveHands(path)
+    return MoveHands(path, haskey(raw, "touch") ? read_touch(raw) : :firm)
 end
 
 # Lower the *incremental* resistance of worked creases during manipulation.
@@ -37,18 +37,19 @@ function advance(b::BenchState, op::MoveHands, motion = nothing)
     !isempty(ids) && all(f->length(f)==length(ids), op.path) ||
         throw(ArgumentError("Set one target for each held point."))
     m=deepcopy(b.mesh)
-    w=finger_work(m, b)
+    w, drive, stride=op.touch==:firm ? (finger_work(m, b), 160.0, 0.005) :
+                     soft_work(m, b, op.touch)
     saved=similar(m.positions)
     origins=m.positions[ids]
     prev=origins
     springs=Vector{GrabState}(undef, length(ids))
     for offsets in op.path
         dest=origins+offsets
-        steps=max(1, ceil(Int, maximum(norm, dest-prev)/0.005))
+        steps=max(1, ceil(Int, maximum(norm, dest-prev)/stride))
         for j in 1:steps
             for (i, v) in pairs(ids)
                 target=prev[i]+(j/steps)*(dest[i]-prev[i])
-                springs[i]=GrabState(true, v, target, 160.0)
+                springs[i]=GrabState(true, v, target, drive)
             end
             _pressure_trial!(m, w, saved, Inf, springs, motion; initial_steps = 7) ||
                 throw(ArgumentError("The paper is taut. Bring the targets closer."))

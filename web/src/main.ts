@@ -31,11 +31,12 @@ import {
   Undo2,
   UnfoldHorizontal,
 } from 'lucide';
-import { describeTool, element, supports, timeline } from './bench';
+import { describeTool, element, showClearance, showPairs, supports, timeline } from './bench';
 import { Bending } from './bending';
 import { StudioClient } from './client';
 import { Diagnostics } from './diagnostics';
 import { stillRaised } from './geometry';
+import { carry, heldPress, MAX_FINGERS, touchSetting } from './hand-plan';
 import { standingSheet } from './history';
 import { inspectors } from './inspectors';
 import type { Command, FoldDocument, FrameState, Mesh, Stock } from './protocol';
@@ -76,6 +77,8 @@ createIcons({
 });
 const button = (id: string) => element<HTMLButtonElement>(id);
 const input = (id: string) => element<HTMLInputElement>(id);
+const action = element<HTMLSelectElement>('handAction');
+const strength = element<HTMLSelectElement>('touch');
 const diagnostics = new Diagnostics(element('readout'));
 const closeInspector = inspectors();
 let tool: Tool = 'grab',
@@ -97,8 +100,10 @@ function choose(next: Tool) {
   if (next === 'fold' && !current?.bench.guided) return;
   if (next !== 'hold' || (current?.bench.grips?.length ?? 0) < 2) {
     input('together').checked = false;
-    scene.together = false;
+    action.value = 'targets';
+    scene.coordinate(false);
   }
+  if (next !== 'hold' && !element('heightMenu').hidden) closeInspector();
   tool = next;
   scene.configure(tool, input('mountain').checked);
   if (current) describeTool(tool, current.bench, scene.layers, !!scene.flapTip);
@@ -114,7 +119,12 @@ function show(state: FrameState, mesh: Mesh, start: number) {
     state.bench,
     state.motion,
     state.preview,
-    lastAction === 'lower' || lastAction === 'press' || lastAction === 'turn',
+    lastAction === 'carry' ||
+      lastAction === 'seat' ||
+      lastAction === 'pinch' ||
+      lastAction === 'lower' ||
+      lastAction === 'press' ||
+      lastAction === 'turn',
     state.document ? standingSheet(state.document) : undefined,
   );
   const b = state.bench;
@@ -122,6 +132,8 @@ function show(state: FrameState, mesh: Mesh, start: number) {
     `${mesh.positions.length / 3} vertices · ${mesh.indices.length / 3} triangles`;
   element('memory').textContent = b.imprints.length ? `${b.imprints.length} pressed segments` : '';
   if (!state.document) return;
+  showClearance(mesh.positions, b);
+  if (!element('heightMenu').hidden) closeInspector();
   const wasHeld = current?.bench.held || current?.bench.hand;
   const previous = geometry;
   const before = doc?.cursor;
@@ -159,6 +171,9 @@ function show(state: FrameState, mesh: Mesh, start: number) {
     last === 'unfold' ||
     last === 'merge' ||
     last === 'split' ||
+    last === 'carry' ||
+    last === 'pinch' ||
+    last === 'seat' ||
     last === 'hold' ||
     last === 'move' ||
     last === 'letgo' ||
@@ -172,6 +187,7 @@ function show(state: FrameState, mesh: Mesh, start: number) {
   if (tool === 'fold' && b.guided) choose('fold');
   else if (last === 'dab' && tool === 'brush') choose('brush');
   else if (b.grips?.length) choose('hold');
+  else if (last === 'carry' && tool === 'hold') choose('hold');
   else if (b.hand) choose('grab');
   else if (b.held) choose('brush');
   else if ((last === 'anchor' || last === 'unpin') && (tool === 'pin' || tool === 'clamp'))
@@ -268,6 +284,12 @@ const scene = new PaperScene(document.querySelector('canvas') as HTMLCanvasEleme
   pull,
   hint,
   selected: () => choose(tool === 'fold' ? 'fold' : 'pick'),
+  paired: showPairs,
+  staged: (count) => {
+    const step = button('addStep');
+    step.textContent = count ? `Add step · ${count}` : 'Add step';
+    step.disabled = count >= 23;
+  },
   rendered: (id) => diagnostics.rendered(id),
 });
 for (const item of document.querySelectorAll<HTMLButtonElement>('[data-tool]')) {
@@ -287,6 +309,25 @@ button('previewFold').onclick = () => {
   client.afterEdits(() => {
     const base = doc;
     const next = base?.ops[base.cursor];
+    if (next?.op === 'move' || next?.op === 'pinch') {
+      const grips = current?.bench.grips;
+      if (!grips || grips.length < 2) return;
+      closeInspector();
+      choose('hold');
+      scene.coordinate(false);
+      input('together').checked = true;
+      action.value = next.op === 'move' ? 'targets' : 'pinch';
+      if (next.op === 'move') strength.value = next.touch ?? 'firm';
+      refreshHand();
+      if (next.op === 'move') scene.resumeMove(next.path);
+      else {
+        input('pinchGap').value = String(Number((next.gap * 1000).toFixed(6)));
+        for (const [u, v] of next.pairs.flat())
+          scene.pairFinger(grips.findIndex((p) => p[0] === u && p[1] === v));
+      }
+      hint('Adjust the targets or pairs. Applying edits replaces later steps.');
+      return;
+    }
     if (!base || next?.op !== 'turn' || !current?.bench.guided) return;
     closeInspector();
     hint('');
@@ -338,13 +379,12 @@ for (const action of ['lift', 'spread'] as const) {
   };
 }
 button('lower').onclick = () => {
-  if ((current?.bench.grips?.length ?? 0) >= 1) {
+  if (current?.bench.grips?.length) {
+    const op = heldPress(current.bench, touchSetting(strength.value));
+    if (!op) return;
     scene.cancelGesture();
     hint('');
-    send({
-      type: 'commit',
-      op: { op: 'press', rework: true, refine: true, adaptive: true, dense: true, quality: true },
-    });
+    send({ type: 'commit', op });
     return;
   }
   const hand = current?.bench.hand;
@@ -414,12 +454,43 @@ button('release').onclick = () => {
   scene.cancelGesture();
   send({ type: 'commit', op: { op: 'settle' } });
 };
-input('together').onchange = () => {
-  scene.together = input('together').checked;
-  if (current) describeTool(tool, current.bench, scene.layers);
+function setHeight(mm: number) {
+  if (!current || tool !== 'hold') return;
+  const op = carry(current.bench, mm);
+  if (!op) return;
+  scene.cancelGesture();
+  closeInspector();
+  hint('');
+  send({ type: 'commit', op });
+}
+element<HTMLFormElement>('heightMenu').onsubmit = (e) => {
+  e.preventDefault();
+  setHeight(input('carryHeight').valueAsNumber);
 };
+button('carryTable').onclick = () => setHeight(0);
+function refreshHand() {
+  const enabled = input('together').checked;
+  if (!enabled) action.value = 'targets';
+  if (current) describeTool(tool, current.bench, scene.layers);
+  scene.coordinate(enabled, action.value === 'pinch');
+}
+input('together').onchange = refreshHand;
+action.onchange = refreshHand;
+strength.onchange = refreshHand;
+button('addStep').onclick = () => scene.addStep();
 button('moveTogether').onclick = () => {
-  if (!scene.moveTogether()) hint('Drag at least one numbered finger first.');
+  scene.moveTogether(touchSetting(strength.value));
+};
+button('pinch').onclick = () => {
+  const spacing = input('pinchGap');
+  if (spacing.reportValidity() && !scene.pinch(spacing.valueAsNumber))
+    hint('Choose two fingers per pair.');
+};
+input('pinchGap').onkeydown = (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    button('pinch').click();
+  }
 };
 input('localPress').onchange = () => {
   scene.localPress = input('localPress').checked;
@@ -465,6 +536,14 @@ button('wire').onclick = () => {
     choose('grab');
   }
 };
+for (const id of ['refineBrush', 'refineLine'] as const)
+  button(id).onclick = () => {
+    scene.cancelGesture();
+    scene.refineLine = id === 'refineLine';
+    button('refineBrush').setAttribute('aria-pressed', String(!scene.refineLine));
+    button('refineLine').setAttribute('aria-pressed', String(scene.refineLine));
+    choose('refine');
+  };
 input('brushRadius').oninput = () => {
   const radius = input('brushRadius').valueAsNumber;
   scene.brushRadius = radius / 1000;
@@ -482,7 +561,9 @@ button('save').onclick = () => {
   client.afterEdits(() => {
     if (!doc) return;
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([JSON.stringify(doc)], { type: 'application/json' }));
+    a.href = URL.createObjectURL(
+      new Blob([JSON.stringify({ ...doc, view: scene.savedView() })], { type: 'application/json' }),
+    );
     a.download = 'paper.origami.json';
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
@@ -498,11 +579,13 @@ input('file').onchange = async () => {
     return;
   }
   try {
-    const document = JSON.parse(await file.text()) as FoldDocument;
+    const { view, ...document } = JSON.parse(await file.text()) as FoldDocument & {
+      view?: unknown;
+    };
     scene.angles.reset();
     scene.cancelGesture();
     scene.layers.clear();
-    send({ type: 'load', document });
+    if (send({ type: 'load', document }) && view) client.afterEdits(() => scene.restoreView(view));
   } catch {
     hint('Choose an OrigamiSim JSON document.');
   }
@@ -511,10 +594,27 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     if (closeInspector()) return;
     hint('');
-    if (!scene.cancelGesture() && !current?.bench.held) {
+    if (!scene.cancelGesture() && !scene.cancelLine() && !current?.bench.held) {
       scene.layers.clear();
       choose(current?.bench.grips?.length ? 'hold' : 'grab');
     }
+    return;
+  }
+  // Keep number shortcuts usable immediately after choosing Pinch.
+  // The gap editor still owns its digits and the selectors keep typeahead.
+  if (
+    scene.pinching &&
+    !e.ctrlKey &&
+    !e.metaKey &&
+    !e.altKey &&
+    !e.repeat &&
+    (e.target === action ||
+      !(e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement)) &&
+    /^[1-9]$/.test(e.key) &&
+    Number(e.key) <= MAX_FINGERS
+  ) {
+    e.preventDefault();
+    scene.pairFinger(Number(e.key) - 1);
     return;
   }
   if (
@@ -532,7 +632,7 @@ window.addEventListener('keydown', (e) => {
   if (e.altKey || e.repeat) return;
   if (e.key === 'Enter' && scene.together && !(e.target instanceof HTMLInputElement)) {
     e.preventDefault();
-    button('moveTogether').click();
+    button(scene.pinching ? 'pinch' : 'moveTogether').click();
     return;
   }
   const id = (

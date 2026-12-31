@@ -1,3 +1,4 @@
+import { MAX_FINGERS } from './hand-plan';
 import type { LayerEditor } from './layer-editor';
 import type { Bench } from './protocol';
 import type { Tool } from './scene';
@@ -56,7 +57,7 @@ export function toolState(
   const actions = !folding && locked && !held && !guiding && !pinning && !b.spread;
   const split = actions && picking && layers.isSelected ? layers.merged : undefined;
   const merge = actions && picking && (!split || count > 1);
-  const context = folding || painting || turning || guiding || pinning || locked;
+  const context = tool === 'hold' || folding || painting || turning || guiding || pinning || locked;
   let hint = tips[tool];
   if (grips) {
     hint = picking
@@ -65,7 +66,7 @@ export function toolState(
         ? 'Brush a flap down without releasing your grip'
         : grips === 1
           ? 'Hold a second point · Click the first to release'
-          : grips < 5
+          : grips < MAX_FINGERS
             ? 'Hold another point or drag a finger · Click to release'
             : 'Drag a finger to adjust it · Click to release';
   } else if (hand && tool === 'hold') {
@@ -129,6 +130,14 @@ export function toolState(
     canSpread: !!hand && hand.lift >= 1 && hand.spread < 1,
     lower: (grips >= 1 && !picking) || !!hand || actions,
     flatten:
-      !folding && !painting && !split && !turning && !held && !pinning && !guiding && !b.spread,
+      tool !== 'hold' &&
+      !folding &&
+      !painting &&
+      !split &&
+      !turning &&
+      !held &&
+      !pinning &&
+      !guiding &&
+      !b.spread,
   };
 }
