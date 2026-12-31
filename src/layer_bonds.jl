@@ -4,6 +4,8 @@ struct BondSample
     weights::NTuple{6, Float64}
 end
 
+include("bond_index.jl")
+
 const BOND_STIFFNESS=500.0
 mutable struct BondWork
     samples::Vector{BondSample}
@@ -11,9 +13,13 @@ mutable struct BondWork
     bonds::Vector{FaceBond}
     start::Int
     stiffness::Float64
+    patches::Vector{NTuple{2, PatchIndex}}
 end
 
-BondWork() = BondWork(BondSample[], PointUV[], FaceBond[], 1, BOND_STIFFNESS)
+function BondWork()
+    BondWork(
+        BondSample[], PointUV[], FaceBond[], 1, BOND_STIFFNESS, NTuple{2, PatchIndex}[])
+end
 
 function _bond_weights(m, tri, at)
     i, j, k=tri
@@ -26,12 +32,17 @@ end
 
 """Rebuild the bond stencils in the current material triangulation."""
 function bond_work(m, bonds)::BondWork
-    work=BondWork(BondSample[], m.rest_uv, bonds, 1, BOND_STIFFNESS)
+    work=BondWork(
+        BondSample[], m.rest_uv, bonds, 1, BOND_STIFFNESS, NTuple{2, PatchIndex}[])
     return _bond_stencils!(m, work)
 end
 
 function _bond_stencils!(m, work)
     empty!(work.samples)
+    empty!(work.patches)
+    for bond in work.bonds
+        push!(work.patches, (PatchIndex(bond.patchA), PatchIndex(bond.patchB)))
+    end
     for bond in work.bonds, (a, b) in bond.samples
 
         ta, tb=_hit_face(m, a), _hit_face(m, b)
@@ -99,8 +110,8 @@ function _bond_patch!(patch, poly, side, t, uv)
     end
 end
 
-function _in_bond(patch, p)
-    @inbounds for j in 3:3:length(patch)
+function _in_bond(patch, p, candidates = 3:3:length(patch))
+    @inbounds for j in candidates
         a, b, c=patch[j - 2], patch[j - 1], patch[j]
         maximum(max.(min.(a, b, c)-p, p-max.(a, b, c))) > CONTACT_GAP && continue
         _cross2(b-a, p-a)>=-1e-12 && _cross2(c-b, p-b)>=-1e-12 &&
@@ -117,11 +128,11 @@ const BOND_GAP=0.00018
 
 # The closest contact witness may lie just off the projection at an edge.
 # Limit that tolerance to one ordinary contact clearance in material space.
-function _bond_contains(face, patch, p)
+function _bond_contains(face, patch, p, candidates = 3:3:length(patch))
     for i in eachindex(face)
         _pattern_distance(_panel_side(face, i), p)<-CONTACT_GAP && return false
     end
-    return _in_bond(patch, p)
+    return _in_bond(patch, p, candidates)
 end
 function _bond_gap(kind, ids, w, gap, work)
     i, j, k, l=ids
@@ -133,9 +144,9 @@ function _bond_gap(kind, ids, w, gap, work)
         p=w[1]*uv[i]+w[2]*uv[j]
         q=-w[3]*uv[k]-w[4]*uv[l]
     end
-    for bond in work.bonds
-        if (_bond_contains(bond.left, bond.patchA, p)&&_bond_contains(bond.right, bond.patchB, q)) ||
-           (_bond_contains(bond.right, bond.patchB, p)&&_bond_contains(bond.left, bond.patchA, q))
+    for (t, bond) in pairs(work.bonds)
+        index=work.patches[t]
+        if _bond_witness(bond, index, p, q) || _bond_witness(bond, index, q, p)
             return min(gap, BOND_GAP)
         end
     end
@@ -202,11 +213,33 @@ function _clip_bond!(buffers)
     return poly
 end
 
+# A curved rim viewed along the average of the two normals can project
+# across its neighbour. Only a footprint confined to both material rims
+# warrants testing a different projection. No triangle is ever discarded.
+function _bond_rim(x, clip, ta, tb, n, uv, pa, pb)
+    # Every vertex must be close to the same edge. A larger polygon
+    # touching several corners can span the whole panel interior.
+    side(p, at) = _panel_side(p, argmin(i->abs(_pattern_distance(_panel_side(p, i), at)), eachindex(p)))
+    ca=sum(first, clip)/length(clip)
+    cb=_bond_project(x, tb, _bond_interp(x, ta, ca), n)
+    isnothing(cb) && return false
+    la=side(pa, _bond_interp(uv, ta, ca))
+    lb=side(pb, _bond_interp(uv, tb, cb))
+    for (wa, _) in clip
+        abs(_pattern_distance(la, _bond_interp(uv, ta, wa)))<=SEATED_GAP || return false
+        wb=_bond_project(x, tb, _bond_interp(x, ta, wa), n)
+        isnothing(wb) && return false
+        abs(_pattern_distance(lb, _bond_interp(uv, tb, wb)))<=SEATED_GAP || return false
+    end
+    return true
+end
+
 # On a separated sheet the ordering is constant over each common triangle
 # footprint. Test the intersection with each third triangle, including thin
 # occluders that would not cover the centroid of either selected triangle.
-function _bond_blocked!(buffers, x, other, poly, ta, tb, n)
+function _bond_obstruction!(buffers, x, other, poly, ta, tb, n, rim)
     trial=buffers.input
+    result=:clear
     for t in other
         empty!(trial)
         for (wa, _) in poly
@@ -224,9 +257,13 @@ function _bond_blocked!(buffers, x, other, poly, ta, tb, n)
         isnothing(wb) && continue
         d=_dot3(n, _bond_interp(x, tb, wb)-p)
         h=_dot3(n, _bond_interp(x, t, sum(last, clip)/length(clip))-p)
-        min(0, d)+1e-7 < h < max(0, d)-1e-7 && return true
+        if min(0, d)+1e-7 < h < max(0, d)-1e-7
+            isnothing(rim) && return :blocked
+            _bond_rim(x, clip, ta, tb, n, rim...) || return :blocked
+            result=:rim
+        end
     end
-    return false
+    return result
 end
 
 function _bond_fraction(poly, centre)
@@ -250,8 +287,10 @@ function _bond_register(m, pa, pb, a, b)
     return result
 end
 
-function _bond_region(m, pa, pb, a, b, n, reach)
+function _bond_region(m, pa, pb, a, b, n, reach; retry = false, min_area = 1e-5)
     uv, x=m.rest_uv, m.positions
+    rim=retry ? (uv, pa, pb) : nothing
+    obscured=nothing
     left, right, other=NTuple{3, Int}[], NTuple{3, Int}[], NTuple{3, Int}[]
     for t in m.triangles
         p=(uv[t[1]]+uv[t[2]]+uv[t[3]])/3
@@ -276,8 +315,10 @@ function _bond_region(m, pa, pb, a, b, n, reach)
         _bond_patch!(lpatch, poly, 1, ta, uv)
         _bond_patch!(rpatch, poly, 2, tb, uv)
         p, q=_bond_interp(x, ta, centre), _bond_interp(x, tb, body)
-        _bond_blocked!(blocker, x, other, poly, ta, tb, n) &&
+        hit=_bond_obstruction!(blocker, x, other, poly, ta, tb, n, rim)
+        hit==:blocked &&
             return ArgumentError("Another layer lies between the chosen faces.")
+        hit==:rim && isnothing(obscured) && (obscured=(ta, tb))
         sqrt(_normsq(p-q)) < reach ||
             return ArgumentError("Press the selected faces closer first.")
         for (wa, wb) in poly
@@ -287,7 +328,20 @@ function _bond_region(m, pa, pb, a, b, n, reach)
             push!(samples, (s, t))
         end
     end
-    area>1e-5 && length(samples)>=2 ||
+    if !isnothing(obscured)
+        # Try the normals at both picks and at the first curved edge.
+        # Require an unobstructed registration of essentially the same
+        # overlap. Recheck every third triangle, including the rim.
+        for t in (_hit_face(m, a), _hit_face(m, b), obscured...)
+            dir=_bond_normal(x, t)
+            abs(_dot3(dir, n))>=cosd(15.0) || continue
+            candidate=_bond_region(
+                m, pa, pb, a, b, dir, reach; min_area = max(1e-5, 0.98area))
+            candidate isa FaceBond && return candidate
+        end
+        return ArgumentError("Another layer lies between the chosen faces.")
+    end
+    area>min_area && length(samples)>=2 ||
         return ArgumentError("The faces do not overlap enough to merge.")
     return FaceBond(a, b, samples, pa, pb, lpatch, rpatch)
 end

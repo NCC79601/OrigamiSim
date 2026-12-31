@@ -77,15 +77,19 @@ function read_hand(raw, kind)
         points=values isa AbstractVector && isempty(values) ? PointUV[] :
                layer_hits(raw, "points", 8)
         quality=flag(raw, "quality")
+        relax=flag(raw, "relax")
+        relax && !quality &&
+            throw(ArgumentError("Redistribution requires quality refinement."))
         if haskey(raw, "radius") || haskey(raw, "path")
             radius=number(field(raw, "radius"))
             path=field(raw, "path")
             quality && 0.004<=radius<=0.08 && path isa AbstractVector &&
             1<=length(path)<=MAX_SAMPLES ||
                 throw(ArgumentError("Invalid mesh brush."))
-            return RefineMesh(points, true, PointUV[material_point(v) for v in path], radius)
+            return RefineMesh(
+                points, true, PointUV[material_point(v) for v in path], radius, relax)
         end
-        return RefineMesh(points, quality, PointUV[], 0.0)
+        return RefineMesh(points, quality, PointUV[], 0.0, relax)
     elseif kind in ("lift", "spread")
         progress=number(field(raw, "progress"))
         0<progress<=1 || throw(ArgumentError("Invalid grip travel."))
@@ -128,8 +132,10 @@ function read_hand(raw, kind)
     path isa AbstractVector && 1<=length(path)<=MAX_SAMPLES ||
         throw(ArgumentError("Invalid pull path length"))
     deltas=Offset3[bench_delta(x) for x in path]
-    kind=="hold" && return Hold(at, deltas)
-    return Pull(at, deltas, flag(raw, "refine"), other_hits(raw, at), flag(raw, "quality"))
+    interactive=flag(raw, "interactive")
+    kind=="hold" && return Hold(at, deltas, interactive)
+    return Pull(at, deltas, flag(raw, "refine"), other_hits(raw, at),
+        flag(raw, "quality"), interactive)
 end
 record(b::Bench) = (; op = "bench", paper = string(b.paper))
 function record(e::EdgeGrip)
@@ -160,12 +166,16 @@ end
 record(a::LipGrip) = (; op = a.spread ? "spread" : "lift", at = Tuple(a.at), a.progress)
 record(a::MergeFaces) = _stack_op((; op = "merge", points = map(Tuple, a.points)), a.stack)
 record(a::SplitFaces) = (; op = "split", points = map(Tuple, a.points), a.group)
-record(a::Hold) = (; op = "hold", at = Tuple(a.at), path = map(Tuple, a.path))
+function record(a::Hold)
+    op=(; op = "hold", at = Tuple(a.at), path = map(Tuple, a.path))
+    return a.interactive ? merge(op, (; interactive = true)) : op
+end
 record(a::LetGo) = isnothing(a.at) ? (; op = "letgo") : (; op = "letgo", at = Tuple(a.at))
 function record(a::RefineMesh)
     op=(; op = "refine", points = map(Tuple, a.points))
     a.quality || return op
     op=merge(op, (; quality = true))
+    a.relax && (op=merge(op, (; relax = true)))
     return isempty(a.path) ? op : merge(op, (; path = map(Tuple, a.path), a.radius))
 end
 function record(p::Press)
@@ -182,6 +192,7 @@ function record(a::Anchor)
 end
 function record(p::Pull)
     grip=(; op = "pull", at = Tuple(p.at), path = map(Tuple, p.path), p.refine)
+    p.interactive && (grip=merge(grip, (; interactive = true)))
     p.quality && (grip=merge(grip, (; quality = true)))
     return isempty(p.others) ? grip : merge(grip, (; others = map(Tuple, p.others)))
 end
@@ -243,7 +254,8 @@ function advance(b::BenchState, op::SplitFaces)
 end
 function advance(b::BenchState, op::RefineMesh)
     return refine_sheet(
-        free_sheet(b), op.points; quality = op.quality, path = op.path, radius = op.radius)
+        free_sheet(b), op.points; quality = op.quality, path = op.path,
+        radius = op.radius, relax = op.relax)
 end
 advance(b::BenchState, op::LipGrip, motion = nothing) = move_lips(b, op, motion)
 function advance(b::BenchState, a::Lower, motion = nothing)
@@ -310,6 +322,8 @@ end
 function pull_frame(h, draft, cmd, id)
     start=time_ns()
     b=active(h)
+    !haskey(cmd, "at") && haskey(cmd, "interactive") &&
+        throw(ArgumentError("Choose the solver schedule at pickup."))
     if draft isa HandDraft && !haskey(cmd, "at") || flag(cmd, "hold")
         return hand_frame(h, draft, cmd, id, start)
     end
@@ -317,14 +331,15 @@ function pull_frame(h, draft, cmd, id)
     if haskey(cmd, "at")
         at=material_point(cmd["at"])
         draft=begin_pull(
-            b, at, flag(cmd, "refine"), other_hits(cmd, at); quality = flag(cmd, "quality"))
+            b, at, flag(cmd, "refine"), other_hits(cmd, at);
+            quality = flag(cmd, "quality"), interactive = flag(cmd, "interactive"))
     elseif haskey(cmd, "others")
         throw(ArgumentError("Choose layers when starting a pull."))
     end
     draft isa PullDraft || throw(ArgumentError("Start a new pull"))
     finish=get(cmd, "finish", false)
     finish isa Bool || throw(ArgumentError("Invalid finish flag"))
-    pull_sample!(draft, bench_delta(field(cmd, "delta")))
+    pull_sample!(draft, bench_delta(field(cmd, "delta")); finish)
     state=bench_result(b, draft.mesh, draft.work)
     next=finish ? push_state(h, draft.op, state) : h
     pair=render_pair(next, state, !finish, id, state.mesh, state.residual, start)

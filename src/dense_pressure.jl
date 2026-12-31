@@ -1,13 +1,15 @@
 # Retry a rejected load on the last safe configuration. The caller may
 # already be using a stiffer membrane for a simultaneous hand constraint.
-function _pressure_trial!(m, w, saved, lid, springs, motion)
+function _pressure_trial!(
+        m, w, saved, lid, springs, motion; initial_steps = 5, grip = GrabState())
     x=m.positions
     copyto!(saved, x)
     checkpoint=isnothing(motion) ? 0 : motion.used
     gain=1
     try
         for trial in 1:4
-            minimize!(x, w, GrabState(), trial==1 ? 5 : 12; ceiling = lid, springs, motion)
+            minimize!(x, w, grip, trial==1 ? initial_steps : 12;
+                ceiling = lid, springs, motion)
             _edge_strain_ok(m, w) && return true
             copyto!(x, saved)
             isnothing(motion) || (motion.used=checkpoint)

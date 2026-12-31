@@ -49,15 +49,19 @@ export class Bending {
   private schedule() {
     this.frame = requestAnimationFrame(() => {
       this.frame = 0;
-      if (this.at && this.samples === 599) {
-        this.onLimit();
-        return;
-      } else if (this.at && this.idle < 2) {
-        this.sample(false);
-        this.idle++;
-      } else return;
-      this.waitNext();
+      this.flush();
     });
+  }
+
+  private flush() {
+    if (this.at && this.samples === 599) {
+      this.onLimit();
+      return;
+    } else if (this.at && this.idle < 2) {
+      this.sample(false);
+      this.idle++;
+    } else return;
+    this.waitNext();
   }
 
   private waitNext() {
@@ -66,7 +70,10 @@ export class Bending {
     this.client.afterEdits(() => {
       if (generation !== this.generation) return;
       this.waiting = false;
-      this.schedule();
+      // If a newer input arrived during the solve, the display already
+      // has a frame queued. Start the next solve in parallel with paint.
+      if (!this.idle) this.flush();
+      else this.schedule();
     });
   }
 
@@ -76,7 +83,11 @@ export class Bending {
       type: 'pull',
       finish: hold,
       ...(this.samples === 0
-        ? { at: this.at, ...(this.hand ? { hold: true } : { refine: true, quality: true }) }
+        ? {
+            at: this.at,
+            interactive: true,
+            ...(this.hand ? { hold: true } : { refine: true, quality: true }),
+          }
         : {}),
       ...(this.samples === 0 && this.others.length ? { others: this.others } : {}),
       delta: this.delta,

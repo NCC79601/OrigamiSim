@@ -85,10 +85,15 @@ function toggle_anchor(b, a)
     list=copy(b.anchors)
     m=b.mesh
     # A marker can land exactly on a new score after refinement.
-    old=findfirst(t->t.panel==a.panel && t.at==a.at, list)
+    old=findfirst(
+        t->t.panel==a.panel &&
+           (t.at==a.at || (a.exact && t.requested==a.at)), list)
     if isnothing(old)
-        a.exact && (m=pin_mesh(b, a.at))
-        bound=bind_anchor(m, b.scores, a)
+        if a.exact
+            m, bound=_point_anchor(b, a.at)
+        else
+            bound=bind_anchor(m, b.scores, a)
+        end
         mask=anchor_mask(m, bound)
         old=findfirst(t->t.panel==a.panel && anchor_mask(m, t)==mask, list)
         if isnothing(old)

@@ -159,11 +159,32 @@ function clip(face: Face, a: UV, b: UV, samples: { t: number; point: Vector3 }[]
   }
 }
 
-/** A snapshot of a deformed conforming mesh grouped by convex material
- * cells. Rebuild it whenever a different mesh is presented to the user.
- */
+/** Material cells and their current positions on the deformed sheet. */
 export class LayerPick {
   private readonly cells: Cell[];
+  private readonly vertices: Vertex[];
+  private readonly uvs: Float32Array;
+  private readonly indices: Uint32Array;
+  private revision = 0;
+
+  /** The pose number lets cached overlays track motion on fixed topology. */
+  get pose() {
+    return this.revision;
+  }
+
+  /** Refit shared vertex positions when material coordinates and connectivity match. */
+  refit(mesh: Mesh) {
+    if (
+      this.uvs.length !== mesh.uvs.length ||
+      this.indices.length !== mesh.indices.length ||
+      !mesh.indices.every((v, i) => this.indices[i] === v) ||
+      !mesh.uvs.every((v, i) => this.uvs[i] === v)
+    )
+      return false;
+    for (const v of this.vertices) v.point.fromArray(mesh.positions, 3 * v.index);
+    this.revision++;
+    return true;
+  }
 
   /** Assign whole triangles by their material centroids, independent of depth. */
   constructor(mesh: Mesh, panels: UV[][]) {
@@ -172,6 +193,9 @@ export class LayerPick {
       uv: [mesh.uvs[2 * i] ?? 0, mesh.uvs[2 * i + 1] ?? 0],
       point: new Vector3().fromArray(mesh.positions, 3 * i),
     }));
+    this.vertices = vertices;
+    this.uvs = mesh.uvs.slice();
+    this.indices = mesh.indices.slice();
     this.cells = panels.map((polygon) => ({
       polygon,
       triangles: [],

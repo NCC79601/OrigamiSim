@@ -84,6 +84,7 @@ class PanelWash {
   private visiblePanel = -1;
   private outlined = false;
   private pick: LayerPick | null = null;
+  private pose = -1;
 
   constructor(
     private world: THREE.Scene,
@@ -103,8 +104,9 @@ class PanelWash {
   /** Follow all intermediate vertices of the creased perimeter. */
   panel(pick: LayerPick, i: number, poly: UV[], focus?: UV, radius = 0) {
     this.focus.value.set(focus?.[0] ?? 0, focus?.[1] ?? 0, focus ? radius : 0);
-    if (this.pick !== pick || this.visiblePanel !== i) {
+    if (this.pick !== pick || this.pose !== pick.pose || this.visiblePanel !== i) {
       this.pick = pick;
+      this.pose = pick.pose;
       this.visiblePanel = i;
       this.outlined = false;
       const positions = pick.faces(i),
@@ -155,6 +157,7 @@ class PanelWash {
 class StackTint {
   readonly mesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
   private pick: LayerPick | null = null;
+  private pose = -1;
   private group: ReadonlyMap<number, UV> | null = null;
   constructor(index: number) {
     // Golden-angle hue spacing keeps adjacent groups distinguishable.
@@ -184,8 +187,9 @@ class StackTint {
   show(pick: LayerPick, group: ReadonlyMap<number, UV>) {
     const mesh = this.mesh;
     mesh.visible = true;
-    if (pick === this.pick && group === this.group) return;
+    if (pick === this.pick && this.pose === pick.pose && group === this.group) return;
     this.pick = pick;
+    this.pose = pick.pose;
     this.group = group;
     const faces = Array.from(group.keys(), (i) => pick.faces(i));
     const size = faces.reduce((n, x) => n + x.length, 0);

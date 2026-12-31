@@ -725,6 +725,33 @@ test('restore a fully clamped partial stroke and press the rest without losing m
   expect(marks).toHaveLength(18);
   expect(marks.every(({ a, b }) => a[0] === b[0] || a[1] === b[1])).toBe(true);
 });
+test('pin near a corner on a refined sheet and move a free point', async ({ page }) => {
+  const { step, current, to, drag, count } = await freeStudio(page);
+  await page.locator('#wire').click();
+  await page.locator('#refine').click();
+  await step(1);
+  await page.locator('#refine').click();
+  await step(2);
+  expect(current().mesh.positions.length / 3).toBeGreaterThan(180);
+  await page.locator('#pin').click();
+  await page.mouse.click(...to(100.5, 100.3));
+  await step(3);
+  const pin = current().info.fixed[0];
+  if (!pin) throw new Error('Missing pin');
+  expect(Math.hypot(pin[0] - 0.1005, pin[1] - 0.1003)).toBeLessThan(0.002);
+  await page.locator('#pull').click();
+  await drag(to(177, 164), to(155, 137));
+  await step(4);
+  expect(current().info.fixed).toEqual([pin]);
+  expect(current().state.document?.ops.at(-1)).toMatchObject({ op: 'pull', interactive: true });
+  const pose = current().mesh.positions;
+  await page.locator('#undo').click();
+  await expect(count).toHaveText('3 / 4');
+  await page.locator('#redo').click();
+  await step(4);
+  expect(current().mesh.positions).toEqual(pose);
+});
+
 test('pin multiple points without silently releasing a nearby lock', async ({ page }) => {
   const { step, current, to, count } = await freeStudio(page);
   await page.locator('#pin').click();
@@ -1023,6 +1050,7 @@ test('paint a mesh stroke and steer two hands independently without setting a cr
   expect(current().state.document?.ops.at(-1)).toMatchObject({
     op: 'refine',
     quality: true,
+    relax: true,
     radius: 0.023,
   });
   await page.keyboard.press('h');
@@ -1037,6 +1065,7 @@ test('paint a mesh stroke and steer two hands independently without setting a cr
   expect(first()).toEqual(anchor);
   expect(current().info.grips).toHaveLength(2);
   expect(current().info.anchors).toEqual([]);
+  expect(current().state.document?.ops.at(-1)).toMatchObject({ op: 'hold', interactive: true });
   const moving = current().info.grips?.[1];
   if (!moving) throw new Error('Missing second grip');
   const second = () => actual(moving[0] * 1000, moving[1] * 1000);

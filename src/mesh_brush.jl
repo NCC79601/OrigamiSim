@@ -183,7 +183,90 @@ function _local_retile(m, level, n)
     return hinges===m.hinge_edges ? m : _mesh_rebuild(m, faces)
 end
 
-function _quality_level(m, level; retile = false)
+# Double the direction angle to identify an edge with its reverse. The
+# first four circular moments detect repeated directions without favouring
+# specific axes. Comparing moments by an inner product cancels rotations.
+function _edge_moments(a, b)
+    v=b-a
+    z=complex(v[1], v[2])^2/sum(abs2, v)
+    return SVector(z, z*z, z^3, z^4)
+end
+
+# For each new vertex, the opposite edges in winding order identify
+# all incident triangles. On a closed fan each neighbour occurs once
+# as an edge's first vertex.
+function _sample_fans(m, n)
+    fans=[NTuple{2, Int}[] for _ in (n + 1):length(m.rest_uv)]
+    for f in m.triangles, i in 1:3
+
+        v=f[i]
+        v>n && push!(fans[v - n], (f[mod1(i+1, 3)], f[mod1(i+2, 3)]))
+    end
+    return fans
+end
+
+# Balance mean and worst angle against agreement with the current
+# direction distribution. Check signed altitude before dividing by an
+# edge length, including trials that invert or collapse a child.
+function _fan_quality(uv, fan, i, moments)
+    worst=1.0
+    total=0.0
+    for (a, b) in fan
+        s, h=_face_shape(uv, i, a, b)
+        h>=ADAPT_ALTITUDE || return 0.0, -Inf
+        worst=min(worst, s)
+        total+=s-0.5real(sum(conj.(moments) .* _edge_moments(uv[i], uv[a])))
+    end
+    return worst, total/length(fan)+0.5worst
+end
+
+function _relax_samples!(m, n, level, extent)
+    uv=m.rest_uv
+    moments=sum(t->_edge_moments(uv[t[1]], uv[t[2]]), m.hinge_edges)/length(m.hinge_edges)
+    changed=false
+    for (k, fan) in pairs(_sample_fans(m, n))
+        i=n+k
+        p=uv[i]
+        # Edge splitting never inserts on a protected hinge. Keep boundary
+        # samples fixed too, and confine motion to full fans in the brush.
+        (m.pinned[i] || isempty(fan) || !all(0 .< p .< extent)) && continue
+        all(e->!m.pinned[e[1]] && _mesh_covered(level, uv[e[1]]), fan) || continue
+        target=sum(e->uv[e[1]], fan)/length(fan)
+        best=p
+        initial, score=_fan_quality(uv, fan, i, moments)
+        # Backtrack from a modest over-relaxation. A good fan must retain
+        # 30 degrees and a narrower one must not get any narrower.
+        for step in (1.2, 0.6, 0.3, 0.15)
+            q=p+step*(target-p)
+            _mesh_covered(level, q) || continue
+            uv[i]=q
+            worst, trial=_fan_quality(uv, fan, i, moments)
+            if worst>=min(initial, 0.5) && trial>score+1e-12
+                best, score=q, trial
+            end
+        end
+        uv[i]=best
+        changed |= best!=p
+    end
+    return changed
+end
+
+# The coarse sheet has already been checked for registration and zero
+# velocity. Set each new position analytically, including the back face,
+# so that another refinement still sees an exactly registered chart.
+function _relax_chart(m, n, level, extent, back)
+    for _ in 1:2
+        _relax_samples!(m, n, level, extent) || break
+        m=_local_retile(m, level, n)
+    end
+    for i in (n + 1):length(m.rest_uv)
+        u, v=m.rest_uv[i]
+        m.positions[i]=Offset3(back ? extent[1]-u : u, v, 0)
+    end
+    return m
+end
+
+function _quality_level(m, level; retile = false, relax = false)
     pool=_mesh_candidates(m, level)
     n=length(m.rest_uv)
     limit=min(n+(level.automatic ? 32 : 96), DENSE_LIMIT)
@@ -193,6 +276,13 @@ function _quality_level(m, level; retile = false)
         next=_mesh_batch(m, level, pool, min(left, 32))
         next===m && break
         m=retile ? _local_retile(next, level, n) : next
+    end
+    if retile && relax && length(m.rest_uv)>n
+        extent=PointUV(maximum(first, m.rest_uv), maximum(last, m.rest_uv))
+        # Determine the chart side at a left-boundary material vertex.
+        left=argmin(i->first(m.rest_uv[i]), 1:n)
+        back=first(m.positions[left])>first(extent)/2
+        return _relax_chart(m, n, level, extent, back)
     end
     return m
 end

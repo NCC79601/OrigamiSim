@@ -15,7 +15,7 @@ function _gripped(b, grips)
         b.back, b.spread, b.bonds, b.gap, nothing, nothing, grips)
 end
 
-function begin_hand(b, at)
+function begin_hand(b, at; interactive = false)
     isnothing(b.held) || throw(ArgumentError("Release the alignment first."))
     _check_pull_hit(b, at)
     grips=copy(b.grips)
@@ -64,19 +64,27 @@ function begin_hand(b, at)
     w.bonds.stiffness=12000.0
     apply_anchors!(m, b.anchors)
     return HandDraft(
-        m, w, Hold(at, Offset3[]), v, m.positions[v], grips, similar(m.positions))
+        m, w, Hold(at, Offset3[], interactive), v,
+        m.positions[v], grips, similar(m.positions))
 end
 
-function hand_sample!(d, delta)
+function hand_sample!(d, delta; finish = true)
     length(d.op.path)<MAX_SAMPLES || throw(ArgumentError("End this drag first."))
     prev=isempty(d.op.path) ? zero(Offset3) : last(d.op.path)
     step=delta-prev
-    if !iszero(delta) || !iszero(prev)
+    returning=finish && d.op.interactive && length(d.mesh.positions)>ADAPT_LIMIT &&
+              any(!iszero, d.op.path)
+    if !iszero(delta) || !iszero(prev) || returning
+        # Seat a new hand before accelerating. The first increment can
+        # choose which side of a loaded fold opens, even after idle samples.
+        fast=_intermediate(d, finish)
+        first_move=fast && iszero(prev) && all(iszero, d.op.path)
         n=max(1, ceil(Int, sqrt(_normsq(step))/0.006))
         for j in 1:n
             target=d.origin+prev+(j/n)*step
             grip=GrabState(true, d.vertex, target, 80.0)
-            _pressure_trial!(d.mesh, d.work, d.saved, Inf, (grip,), nothing) ||
+            _pressure_trial!(d.mesh, d.work, d.saved, Inf, (grip,), nothing;
+                initial_steps = fast && !(first_move && j==1) ? 1 : 5) ||
                 throw(ArgumentError("The paper is taut. Move the other hand closer."))
         end
     end
@@ -85,9 +93,9 @@ end
 
 hand_result(b, d) = _gripped(bench_result(b, d.mesh, d.work), d.grips)
 function advance(b::BenchState, op::Hold)
-    d=begin_hand(b, op.at)
-    for sample in op.path
-        hand_sample!(d, sample)
+    d=begin_hand(b, op.at; interactive = op.interactive)
+    for (i, sample) in pairs(op.path)
+        hand_sample!(d, sample; finish = i==length(op.path))
     end
     return hand_result(b, d)
 end
@@ -105,11 +113,11 @@ function hand_frame(h, draft, cmd, id, start)
     b=active(h)
     haskey(cmd, "others") && throw(ArgumentError("Hold one point at a time."))
     if haskey(cmd, "at")
-        draft=begin_hand(b, material_point(cmd["at"]))
+        draft=begin_hand(b, material_point(cmd["at"]); interactive = flag(cmd, "interactive"))
     end
     draft isa HandDraft || throw(ArgumentError("Place a hand first."))
     finish=flag(cmd, "finish")
-    hand_sample!(draft, bench_delta(field(cmd, "delta")))
+    hand_sample!(draft, bench_delta(field(cmd, "delta")); finish)
     state=hand_result(b, draft)
     next=finish ? push_state(h, draft.op, state) : h
     pair=render_pair(next, state, !finish, id, state.mesh, state.residual, start)
