@@ -198,7 +198,15 @@ export class PaperScene {
     seated = false,
     standing?: boolean,
   ) {
-    if (standing !== undefined) {
+    this.size = b.paper === 'square' ? [0.2, 0.2] : [0.21, 0.297];
+    this.table = new TableTargets(this.size, b.back);
+    this.camera.setPaper(...this.size);
+    // A free edit may move or refine the mesh. Keep the orbit pivot
+    // fixed so the next click still hits the same point on the paper.
+    if (
+      standing !== undefined &&
+      (standing !== this.standing || b.guided || this.bench?.paper !== b.paper)
+    ) {
       this.standing = standing;
       this.camera.frameModel(mesh.positions, standing);
     }
@@ -235,9 +243,6 @@ export class PaperScene {
 
   private display(mesh: Mesh, b: Bench, seated = false) {
     this.bench = b;
-    this.size = b.paper === 'square' ? [0.2, 0.2] : [0.21, 0.297];
-    this.table = new TableTargets(this.size, b.back);
-    this.camera.setPaper(...this.size);
     if (
       !this.preview &&
       !b.grips?.length &&

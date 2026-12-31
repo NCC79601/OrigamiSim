@@ -4,6 +4,37 @@ import { Vector3 } from 'three';
 import { PaperCamera } from '../src/camera';
 import type { FoldDocument } from '../src/protocol';
 
+test('the same click places and releases a pin on a standing sheet', async ({ page }) => {
+  await page.goto('/');
+  const count = page.locator('#count');
+  await expect(count).toHaveText('0 / 0');
+  const doc: FoldDocument = {
+    version: 2,
+    paper: 'square',
+    cursor: 1,
+    ops: [
+      { op: 'turn', scope: 'sheet', a: [0, 0.1], b: [0.2, 0.1], points: [], angle: Math.PI / 2 },
+    ],
+  };
+  await page.locator('#file').setInputFiles({
+    name: 'upright.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(doc)),
+  });
+  await expect(count).toHaveText('1 / 1');
+  await page.locator('#pin').click();
+  const bounds = await page.locator('canvas').boundingBox();
+  if (!bounds) throw Error('No viewport');
+  const tap = () =>
+    page.mouse.click(bounds.x + bounds.width / 2 - 65, bounds.y + bounds.height / 2 + 52);
+  await tap();
+  await expect(count).toHaveText('2 / 2');
+  await expect(page.locator('#anchors button')).toHaveCount(1);
+  await tap();
+  await expect(count).toHaveText('3 / 3');
+  await expect(page.locator('#anchors button')).toHaveCount(0);
+});
+
 test('two guided folds from blank paper reach four layers and survive history and reopening', async ({
   page,
 }) => {

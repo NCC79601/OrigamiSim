@@ -1,8 +1,8 @@
 import { Ray, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { stepName } from '../src/history';
+import { standingSheet, stepName } from '../src/history';
 import { LayerPick } from '../src/layer-pick';
-import type { UV } from '../src/protocol';
+import type { Op, UV } from '../src/protocol';
 import { bisectFan, type FoldPoint, foldAnchors, foldAxis, makeTurn, snapFold } from '../src/turn';
 
 const pin = (x: number, y: number, z = 0): FoldPoint => ({
@@ -12,6 +12,25 @@ const pin = (x: number, y: number, z = 0): FoldPoint => ({
 const a = pin(0, 0.1),
   b = pin(0.2, 0.1),
   seed = pin(0.04, 0.18);
+it('retains the standing view through edits and respects the history cursor', () => {
+  const turn = makeTurn([a, b], [], -90, 'sheet', false, false);
+  if (!turn) throw Error('Invalid turn');
+  const check = (ops: Op[], cursor = ops.length) =>
+    standingSheet({ version: 2, paper: 'square', ops, cursor });
+  const edited: Op[] = [turn, { op: 'anchor', at: seed.at, panel: false }, { op: 'settle' }];
+  expect(check(edited)).toBe(true);
+  expect(check(edited, 0)).toBe(false);
+  for (const end of [
+    { op: 'unfold' },
+    { op: 'bench' },
+    { op: 'flip' },
+    { ...turn, angle: Math.PI },
+  ] as const) {
+    expect(check([...edited, end])).toBe(false);
+    expect(check([...edited, end], edited.length)).toBe(true);
+  }
+});
+
 describe('projected fold geometry', () => {
   it('uses world positions to match across material panels, preserving the UV picks', () => {
     const start = pin(0.2, 0.2),

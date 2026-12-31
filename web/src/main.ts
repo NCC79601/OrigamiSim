@@ -36,6 +36,7 @@ import { Bending } from './bending';
 import { StudioClient } from './client';
 import { Diagnostics } from './diagnostics';
 import { stillRaised } from './geometry';
+import { standingSheet } from './history';
 import { inspectors } from './inspectors';
 import type { Command, FoldDocument, FrameState, Mesh, Stock } from './protocol';
 import { PaperScene, type Tool } from './scene';
@@ -110,11 +111,7 @@ function show(state: FrameState, mesh: Mesh, start: number) {
     state.motion,
     state.preview,
     lastAction === 'lower' || lastAction === 'press' || lastAction === 'turn',
-    state.document
-      ? lastEdit?.op === 'turn' &&
-          lastEdit.scope === 'sheet' &&
-          Math.abs(Math.abs(lastEdit.angle) - Math.PI) > 1e-10
-      : undefined,
+    state.document ? standingSheet(state.document) : undefined,
   );
   const b = state.bench;
   element('mesh').textContent =
