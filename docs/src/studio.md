@@ -5,6 +5,37 @@ The highlighted tool acts on the paper. Its options appear at the top of the can
 The tool strip moves to the bottom on narrow screens. When space is tight, the selected
 face count opens the same list as the full **selected** label.
 
+## Guide a fold through a stack
+
+Use **Fold** (`T`) on blank paper or after another guided turn.
+
+1. With **Axis**, click two points on the sheet. At a corner, the blue
+   dots offer angle bisectors. With **Match**, click a source and a
+   destination instead. The axis bisects the segment between those points
+   at right angles. Both constructions use the current tabletop projection.
+2. Choose **Flap**, then click inside the piece to turn. Connected material
+   beyond the fold line moves with it. Click additional pieces on the same
+   side to include them. Click a selected face again to remove it. **Next**
+   cycles through hidden layers. **Only** keeps the focused face.
+   **Stack** takes all the layers on the chosen side.
+3. Use a positive travel to lift the selected side or a negative one to
+   take it underneath. The sign here describes motion relative to the table.
+   A crease's mountain or valley sign depends on the paper's material front.
+   To put a doubled edge inside a packet, use a full turn with **Inside**.
+   **Apply** records the edit. If the solver cannot separate the layers,
+   try a different axis. **Esc** discards the pending edit.
+4. Finish the flat folds before raising individual flaps. A remaining flat
+   flap can still turn independently. **Sheet** rotates the model as a unit
+   about the directed line. **Grab** hides crease ink on the standing model.
+   Show the mesh or use **Angle** to see it again. Reset the view with **R**.
+
+To review a saved sequence, open **History**, move back and choose
+**Preview next fold**. The studio shows the material picks and the line.
+**Next step** reuses the saved result. **Apply edit** replaces that step
+and the remaining recording. Save a copy before branching. A free edit,
+such as pinning or pulling, takes the sheet out of guided construction.
+Use Undo to return to the last guided state.
+
 ## Pick a face or a stack
 
 1. Choose **Layer** (`L`) and click a face. The first hit joins the selection.

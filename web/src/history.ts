@@ -2,6 +2,17 @@ import type { Op } from './protocol';
 /** Describe user actions independently of the selected view. */
 export function stepName(op: Op): string {
   switch (op.op) {
+    case 'turn': {
+      const kind =
+        op.scope === 'sheet'
+          ? 'Turn sheet'
+          : op.inside
+            ? 'Fold inside'
+            : op.scope === 'stack'
+              ? 'Fold stack'
+              : 'Fold flap';
+      return `${kind} · ${Math.round((op.angle * 180) / Math.PI)}°${op.match ? ' · Match' : ''}`;
+    }
     case 'bench':
       return op.paper === 'square' ? 'Square sheet' : 'A4 sheet';
     case 'resume':

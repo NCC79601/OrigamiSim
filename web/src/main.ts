@@ -2,6 +2,7 @@ import 'bootstrap/dist/css/bootstrap.min.css';
 import './style.css';
 import {
   Activity,
+  ArrowUpDown,
   Brush,
   CircleHelp,
   createIcons,
@@ -12,6 +13,7 @@ import {
   Fingerprint,
   FlipHorizontal2,
   FolderOpen,
+  FoldHorizontal,
   FoldVertical,
   Grab,
   Grid2x2,
@@ -54,6 +56,8 @@ createIcons({
     FilePlus,
     Fingerprint,
     FlipHorizontal2,
+    ArrowUpDown,
+    FoldHorizontal,
     FoldVertical,
     Move,
     UnfoldHorizontal,
@@ -89,19 +93,28 @@ function hint(message: string) {
 }
 function choose(next: Tool) {
   if (current && !toolAllowed(next, current.bench)) return;
+  if (next === 'fold' && !current?.bench.guided) return;
   tool = next;
   scene.configure(tool, input('mountain').checked);
   if (current) describeTool(tool, current.bench, scene.layers, !!scene.flapTip);
+  scene.fold.refresh();
 }
 function show(state: FrameState, mesh: Mesh, start: number) {
   diagnostics.accept(state, start);
-  const lastAction = state.document?.ops[state.document.cursor - 1]?.op;
+  if (state.document && tool === 'fold') scene.fold.reset();
+  const lastEdit = state.document?.ops[state.document.cursor - 1];
+  const lastAction = lastEdit?.op;
   scene.show(
     mesh,
     state.bench,
     state.motion,
     state.preview,
-    lastAction === 'lower' || lastAction === 'press',
+    lastAction === 'lower' || lastAction === 'press' || lastAction === 'turn',
+    state.document
+      ? lastEdit?.op === 'turn' &&
+          lastEdit.scope === 'sheet' &&
+          Math.abs(Math.abs(lastEdit.angle) - Math.PI) > 1e-10
+      : undefined,
   );
   const b = state.bench;
   element('mesh').textContent =
@@ -154,12 +167,14 @@ function show(state: FrameState, mesh: Mesh, start: number) {
     scene.layers.clear();
     if (!element('selectionMenu').hidden) closeInspector();
   }
-  if (b.grips?.length) choose('hold');
+  if (tool === 'fold' && b.guided) choose('fold');
+  else if (b.grips?.length) choose('hold');
   else if (b.hand) choose('grab');
   else if (b.held) choose('brush');
   else if ((last === 'anchor' || last === 'unpin') && (tool === 'pin' || tool === 'clamp'))
     choose(tool === 'clamp' && b.panels.length === 1 ? 'pin' : tool);
   else if (
+    tool === 'fold' ||
     wasHeld ||
     clearSelection ||
     last === 'sweep' ||
@@ -209,7 +224,7 @@ function show(state: FrameState, mesh: Mesh, start: number) {
   button('save').disabled = false;
 }
 function seek(cursor: number) {
-  if (!doc) return;
+  if (!doc || cursor === doc.cursor) return;
   scene.angles.reset();
   scene.cancelGesture();
   scene.layers.clear();
@@ -222,11 +237,15 @@ const client = new StudioClient({
     el.textContent = on ? 'Julia connected' : 'Reconnecting…';
     button('metrics').classList.toggle('online', on);
     if (!on) hint('Reconnecting to Julia…');
-    if (!on) scene.cancelGesture();
+    if (!on) {
+      scene.cancelGesture();
+      scene.fold.rejected();
+    }
   },
   frame: show,
   error(message) {
     scene.cancelGesture();
+    scene.fold.rejected();
     if (current && geometry) scene.show(geometry, current.bench);
     if (message.includes('conflicting anchors') && element('showPins').dataset.raised === 'true') {
       if (element('fixedMenu').hidden) button('showPins').click();
@@ -239,13 +258,13 @@ const pull = new Bending(client, () => {
   hint('Pull saved. Grab again to continue.');
 });
 function send(command: Command) {
-  client.send(command);
+  return client.send(command);
 }
 const scene = new PaperScene(document.querySelector('canvas') as HTMLCanvasElement, {
   send,
   pull,
   hint,
-  selected: () => choose('pick'),
+  selected: () => choose(tool === 'fold' ? 'fold' : 'pick'),
   rendered: (id) => diagnostics.rendered(id),
 });
 for (const item of document.querySelectorAll<HTMLButtonElement>('[data-tool]')) {
@@ -258,9 +277,24 @@ for (const item of document.querySelectorAll<HTMLButtonElement>('[data-tool]')) 
     choose(next === 'refine' && tool === next ? 'grab' : next);
   };
 }
+button('previewFold').onclick = () => {
+  // Capture the acknowledged prefix. A seek may still have several replies queued.
+  scene.angles.reset();
+  scene.cancelGesture();
+  client.afterEdits(() => {
+    const base = doc;
+    const next = base?.ops[base.cursor];
+    if (!base || next?.op !== 'turn' || !current?.bench.guided) return;
+    closeInspector();
+    hint('');
+    choose('fold');
+    if (!scene.fold.preview(next, () => doc === base && client.send({ type: 'redo' })))
+      hint('This fold cannot be located on the current sheet. Use Next step in History.');
+  });
+};
 button('toggleFace').onclick = () => {
   scene.layers.toggle();
-  choose('pick');
+  choose(tool === 'fold' ? 'fold' : 'pick');
 };
 element('selectionList').onclick = (event) => {
   if (!(event.target instanceof Element)) return;
@@ -268,7 +302,7 @@ element('selectionList').onclick = (event) => {
   if (index === undefined) return;
   scene.layers.remove(Number(index));
   if (!scene.layers.selected.length) closeInspector();
-  choose('pick');
+  choose(tool === 'fold' ? 'fold' : 'pick');
 };
 button('merge').onclick = () => {
   const points = scene.layers.selected;
@@ -323,7 +357,7 @@ button('next').onclick = () => {
 };
 button('unlock').onclick = () => {
   scene.layers.clear();
-  choose(current?.bench.grips?.length ? 'hold' : 'grab');
+  choose(tool === 'fold' ? 'fold' : current?.bench.grips?.length ? 'hold' : 'grab');
 };
 button('done').onclick = () => choose('grab');
 button('clearRaised').onclick = () => {
@@ -343,6 +377,7 @@ for (const op of ['unfold', 'flip', 'press', 'resume'] as const) {
       current?.bench.held ||
       current?.bench.hand ||
       current?.bench.grips?.length ||
+      (tool === 'fold' && element('handling').hidden) ||
       button(op).hidden
     )
       return;
@@ -459,7 +494,11 @@ window.addEventListener('keydown', (e) => {
     }
     return;
   }
-  if (e.target instanceof HTMLInputElement && e.target.type === 'number') return;
+  if (
+    e.target instanceof HTMLSelectElement ||
+    (e.target instanceof HTMLInputElement && e.target.type === 'number')
+  )
+    return;
   if (e.ctrlKey || e.metaKey) {
     if (e.key.toLowerCase() === 'z') {
       e.preventDefault();
@@ -471,6 +510,7 @@ window.addEventListener('keydown', (e) => {
   const id = (
     {
       g: 'grab',
+      t: 'fold',
       h: 'hold',
       m: 'meshBrush',
       a: 'angle',

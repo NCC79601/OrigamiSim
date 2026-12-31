@@ -171,3 +171,14 @@ it('keeps the brush radius independent of the whole-sheet refinement control', (
     flatten: false,
   });
 });
+
+it('keeps guide picks separate from restraints and pressure commands', () => {
+  expect(toolState('fold', folded, selection(1, false))).toMatchObject({
+    locked: true,
+    toggle: true,
+    merge: false,
+    lower: false,
+    flatten: false,
+    context: true,
+  });
+});

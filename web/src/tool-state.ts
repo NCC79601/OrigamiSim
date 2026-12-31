@@ -3,6 +3,7 @@ import type { Bench } from './protocol';
 import type { Tool } from './scene';
 
 const tips: Record<Tool, string> = {
+  fold: 'Choose two points on the fold line',
   grab: 'Drag a corner or edge to fold',
   hold: 'Click or drag to hold a point · Scroll to adjust its depth',
   refine: 'Drag to refine the mesh · Press M to finish',
@@ -47,14 +48,15 @@ export function toolState(
   const hasFocus = !!layers.active;
   const count = layers.selected.length;
   const picking = tool === 'pick';
+  const folding = tool === 'fold';
   const pinning = tool === 'pin' || tool === 'clamp';
   const guiding = tool === 'align' || tool === 'through';
   const turning = tool === 'angle';
   const locked = !turning && !painting && !b.held && !hand && (hasFocus || count > 0);
-  const actions = locked && !held && !guiding && !pinning && !b.spread;
+  const actions = !folding && locked && !held && !guiding && !pinning && !b.spread;
   const split = actions && picking && layers.isSelected ? layers.merged : undefined;
   const merge = actions && picking && (!split || count > 1);
-  const context = painting || turning || guiding || pinning || locked;
+  const context = folding || painting || turning || guiding || pinning || locked;
   let hint = tips[tool];
   if (grips) {
     hint = picking
@@ -115,7 +117,7 @@ export function toolState(
     split,
     grips,
     painting,
-    toggle: picking && locked && hasFocus && !layers.isSelected,
+    toggle: (picking || folding) && locked && hasFocus && !layers.isSelected,
     canToggle: layers.isSelected || count < 8,
     canMerge: count >= 2 && count <= 8,
     lift: hand
@@ -124,6 +126,7 @@ export function toolState(
     spread: !!hand && hand.spread < 1,
     canSpread: !!hand && hand.lift >= 1 && hand.spread < 1,
     lower: grips === 2 || !!hand || actions,
-    flatten: !painting && !split && !turning && !held && !pinning && !guiding && !b.spread,
+    flatten:
+      !folding && !painting && !split && !turning && !held && !pinning && !guiding && !b.spread,
   };
 }

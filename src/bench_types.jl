@@ -174,6 +174,23 @@ struct Sampling
     mesh::SheetMesh
     levels::Vector{SamplingLevel}
 end
+# The exact, zero-thickness working layout is derived from the operation
+# prefix. It keeps coincident targets stable across repeated layer picks.
+struct TurnLayout
+    uv::Vector{PointUV}
+    x::Vector{Offset3}
+    cells::Vector{Vector{Int}}
+    normals::Vector{Offset3}
+end
+struct Turn
+    a::PointUV
+    b::PointUV
+    points::Vector{PointUV}
+    angle::Float64
+    scope::Symbol
+    match::Bool
+    inside::Bool
+end
 struct BenchState
     scores::Vector{Score}
     anchors::Vector{Anchor}
@@ -189,6 +206,12 @@ struct BenchState
     hand::Union{Nothing, LipHand}
     sampling::Union{Nothing, Sampling}
     grips::Vector{PointUV}
+    layout::Union{Nothing, TurnLayout}
+end
+function BenchState(
+        s, a, m, moved, count, r, held, back, spread, bonds, gap, hand, sampling, grips)
+    BenchState(s, a, m, moved, count, r, held, back, spread,
+        bonds, gap, hand, sampling, grips, nothing)
 end
 function BenchState(
         s, a, m, moved, count, r, held, back, spread, bonds, gap, hand, sampling)
@@ -202,6 +225,6 @@ function BenchState(s, a, m, moved, count, r, held, back, spread)
     BenchState(s, a, m, moved, count, r, held, back, spread, FaceBond[], CONTACT_GAP)
 end
 const HandAction = Union{
-    Score, Mark, Anchor, Hold, LetGo, MergeFaces, SplitFaces, RefineMesh, LipGrip,
+    Turn, Score, Mark, Anchor, Hold, LetGo, MergeFaces, SplitFaces, RefineMesh, LipGrip,
     FacePair, SetAngle, Unpin, Pull, Lower, Press, Settle,
     EdgeGrip, PointGrip, Sweep, Unfold, Flip}

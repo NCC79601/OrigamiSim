@@ -34,21 +34,25 @@ function path(line: THREE.Line, points: THREE.Vector3[]) {
 // Localize the wash in material space to distinguish the chosen layer.
 const coverage = `
   varying vec2 materialUV;
+  varying vec3 worldPoint;
+  uniform vec3 halfPlane;
   uniform vec3 focus;
   uniform bool secondary;
   float coverage() {
+    if (dot(halfPlane, vec3(worldPoint.xy, 1.)) < 0.) return 0.;
     if (focus.z <= 0.) return 1.;
     return 1.-smoothstep(.6,1.,distance(materialUV,focus.xy)/focus.z);
   }
 `;
 
 class PanelWash {
+  private readonly plane = { value: new THREE.Vector3() };
   private readonly focus = { value: new THREE.Vector3() };
   private readonly wash = new THREE.Mesh(
     new THREE.BufferGeometry(),
     new THREE.ShaderMaterial({
       vertexShader,
-      uniforms: { focus: this.focus },
+      uniforms: { focus: this.focus, halfPlane: this.plane },
       fragmentShader: `${coverage} void main(){
         vec3 color=secondary?vec3(.0,.58,.86):vec3(.0,.75,.68);
         gl_FragColor=vec4(color,.28*coverage());
@@ -66,7 +70,7 @@ class PanelWash {
     this.wash.geometry,
     new THREE.ShaderMaterial({
       vertexShader,
-      uniforms: { focus: this.focus },
+      uniforms: { focus: this.focus, halfPlane: this.plane },
       fragmentShader: `${coverage} void main(){
       float y=secondary ? -gl_FragCoord.y : gl_FragCoord.y;
       if (mod(gl_FragCoord.x + y, 18.)>1.5) discard;
@@ -101,8 +105,12 @@ class PanelWash {
   clear() {
     this.hidden.visible = this.wash.visible = this.border.visible = this.occluded.visible = false;
   }
+  clip(x: number, y: number, offset: number) {
+    this.plane.value.set(x, y, offset);
+  }
   /** Follow all intermediate vertices of the creased perimeter. */
   panel(pick: LayerPick, i: number, poly: UV[], focus?: UV, radius = 0) {
+    this.plane.value.set(0, 0, 0);
     this.focus.value.set(focus?.[0] ?? 0, focus?.[1] ?? 0, focus ? radius : 0);
     if (this.pick !== pick || this.pose !== pick.pose || this.visiblePanel !== i) {
       this.pick = pick;
@@ -262,6 +270,10 @@ export class LayerView {
     layer.panel(pick, i, poly, focus, radius);
   }
 
+  /** Limit selection colour to one side of a projected line, keeping the full perimeter. */
+  clip(x: number, y: number, offset: number) {
+    for (const wash of this.washes) wash.clip(x, y, offset);
+  }
   /** Shade every visible member of a merged stack with the same tint. */
   tint(pick: LayerPick, group: ReadonlyMap<number, UV>, index: number) {
     let entry = this.tints[index];

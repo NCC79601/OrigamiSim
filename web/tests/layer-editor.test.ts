@@ -407,3 +407,53 @@ it('uses current member polygons after an old bonded face has split', () => {
   expect(tint?.visible).toBe(false);
   editor.dispose();
 });
+
+it('can keep just the focused hidden depth for the next guided fold', () => {
+  const { editor, ray } = fold(0.2, 0.2);
+  editor.configure('pick', false);
+  editor.down(ray(0.1, 0.25), 0.005);
+  const top = editor.active;
+  editor.next();
+  const back = editor.active;
+  expect(top).not.toEqual(back);
+  editor.only();
+  expect(editor.selected).toEqual([back]);
+  editor.next();
+  editor.toggle();
+  expect(editor.selected).toEqual([back, top]);
+  editor.dispose();
+});
+
+it('shows hidden saved corners with a nearby interior handle and keeps their true material UV', () => {
+  const { editor } = ribbon(4);
+  const ray = (p: Vector3) => new Ray(new Vector3(p.x, p.y, 1), new Vector3(0, 0, -1));
+  expect(editor.restoreSeeds([[0, 0]], ray, (p) => 0.0003 - p.y)).toBe(true);
+  expect(editor.selection).toEqual({ index: 3, count: 4 });
+  expect(editor.active?.[0]).toBeGreaterThan(0);
+  expect(editor.active?.[1]).toBeGreaterThan(0);
+  expect(editor.active?.[1]).toBeLessThan(0.0003);
+  expect(editor.turnSeeds).toEqual([[0, 0]]);
+  editor.next();
+  expect(editor.turnSeeds).toEqual([[0, 0]]);
+  editor.only();
+  expect(editor.turnSeeds).toEqual([editor.active]);
+  editor.dispose();
+});
+
+it('shades both faces at a shared seed without duplicating the recorded point', () => {
+  const { editor, width, world } = ribbon(3);
+  const ray = (p: Vector3) => new Ray(new Vector3(p.x, p.y, 1), new Vector3(0, 0, -1));
+  const at: UV = [width, 0.08];
+  expect(editor.restoreSeeds([at], ray, () => 1)).toBe(true);
+  expect(editor.turnSeeds).toEqual([at]);
+  expect(editor.active).not.toEqual(at);
+  editor.render(1500, 0.004);
+  expect(
+    world.children.filter(
+      (o) => o instanceof Surface && o.visible && o.material.depthFunc === EqualDepth,
+    ),
+  ).toHaveLength(2);
+  expect(editor.restoreSeeds([at, [1, 0.05]], ray, () => 1)).toBe(false);
+  expect(editor.selected).toEqual([]);
+  editor.dispose();
+});

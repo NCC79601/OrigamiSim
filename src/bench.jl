@@ -29,6 +29,7 @@ function other_hits(raw, at)
 end
 
 function read_hand(raw, kind)
+    kind=="turn" && return read_turn(raw)
     kind=="bench" && return Bench(paper_name(get(raw, "paper", "a4")))
     if kind in ("edge", "point")
         progress=number(field(raw, "progress"))
@@ -206,8 +207,11 @@ function record(s::Score)
         kind = s.kind==VALLEY ? "valley" : "mountain")
 end
 function bench_info(b::BenchState)
-    cells=isempty(b.bonds) ? bench_panels(b.scores, b.mesh) : _bond_cells(b)
-    return (; paper = string(stock(b.mesh)), scores = map(record, b.scores),
+    cells=isnothing(b.layout) ?
+          (isempty(b.bonds) ? bench_panels(b.scores, b.mesh) : _bond_cells(b)) :
+          [b.layout.uv[c] for c in b.layout.cells]
+    return (; guided = can_turn(b), paper = string(stock(b.mesh)),
+        scores = map(record, b.scores),
         grips = map(Tuple, b.grips), lips = isempty(b.grips) ? lip_sites(b) : LipSite[],
         hand = isnothing(b.hand) ? nothing :
                (;
