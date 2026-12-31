@@ -457,3 +457,26 @@ it('shades both faces at a shared seed without duplicating the recorded point', 
   expect(editor.selected).toEqual([]);
   editor.dispose();
 });
+
+it('filters a nearby existing grip against the locked material face', () => {
+  const { editor } = ribbon(4);
+  const first = editor.active;
+  editor.next();
+  const second = editor.active;
+  if (!first || !second) throw Error('Missing ribbon depth');
+  expect(editor.acceptsGrip(first)).toBe(false);
+  expect(editor.acceptsGrip(second)).toBe(true);
+  editor.clear();
+  expect(editor.acceptsGrip(first)).toBe(true);
+  editor.dispose();
+});
+
+it('distinguishes two hands even on the same unscored material panel', () => {
+  const { editor, ray } = fold(0.2, 0.2);
+  editor.configure('pick', false);
+  editor.down(ray(0.125, 0.2), 0.005);
+  editor.next();
+  expect(editor.acceptsGrip([0.175, 0.04])).toBe(false);
+  expect(editor.acceptsGrip([0.025, 0.04])).toBe(true);
+  editor.dispose();
+});

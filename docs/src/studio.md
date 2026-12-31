@@ -59,22 +59,38 @@ The focus and the selection serve different tasks. **Pin**, **Pull** and a singl
 acts on the selected faces. **Flatten** acts on the whole sheet. The pinned and
 merged indicators remain available after deselection and reopening a file.
 
-## Hold two points
+## Hold and press a pocket
 
-Choose **Hold** (`H`). Click a point to keep it still or drag it to a new position.
-Pick a second point to open a pocket. To grab a hidden layer, use **Layer** and
-**Next** first, then switch to **Hold**. The first hand stays in place.
+Choose **Hold** (`H`). Click a point to keep it still or drag it to a new
+position. Use **Layer** and **Next** to reach a hidden sheet. Hold up to five
+points. Dragging one leaves the others fixed. Scroll while dragging for depth.
+Hold Shift for fine steps. Disable **Lift** to avoid adding height to a new drag.
 
-Drag either hand to adjust it and scroll during the drag to change depth.
-Click a hand to release it, or use **Let go** to release both. To flatten the
-paper under both hands, choose **Press down** or select **Press** and click
-the sheet. Holding alone leaves no permanent crease.
+For simultaneous motion, hold two or more points and turn on **Together**.
+Drag the numbered markers to set their targets. Click a marker to clear its
+target. Choose **Move** or press Enter. Each finger acts like a spring, so
+the paper may stop short of a target. Only the fingers move toward goals.
+A crease can turn through flat without changing its stored angle.
+
+**Press** with active fingers applies a brush to the selected layer. A stroke
+can lower a finger within its footprint. Remote fingers stay fixed. Without
+fingers, check **Local** to use the same brush. Adjust **Radius** and make
+several passes if needed. **Press down** compresses the stack and lets go of
+the fingers. **Flatten** can retry a seat that springs open under old crease
+memory. A press can relax an old bend in the compressed region.
+
+Click a single marker to release it, or use **Let go** to release all.
+Release pins separately. Once free of pins, grips and merges, **Turn over**
+makes the bottom of a folded stack accessible, preserving its shape.
 
 Use **Pin** (`P`) for a fixed point that survives a press. Near a narrow triangle,
 the lock can shift up to 1.25 mm on the material to keep the mesh usable.
 In Grab, Pull or Pin, click
 the centre of a solid or hollow lock to release it. An exposed lock takes
 priority when two overlap. Clear any face selection to reach all locks.
+With two point pins on one face, **Refine span** adds neutral material samples
+between the last two pins and toward the paper corners on that face. Use it
+when a coarse triangle resists bending between your supports.
 
 ## Open a folded corner
 

@@ -4,6 +4,7 @@ import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import type { PaperCamera } from './camera';
 import { nearestVertex } from './geometry';
+import { MAX_FINGERS } from './hand-plan';
 import { LayerPick } from './layer-pick';
 import { markerMaterial } from './paper';
 import type { Bench, Mesh, UV } from './protocol';
@@ -75,6 +76,7 @@ function extent(mesh: Mesh): UV {
 export class PaperHandles {
   private readonly marks: SupportMarks;
   private readonly target = new THREE.Sprite(markerMaterial(false, '#0e9775'));
+  private readonly goals = new Map<number, { dot: THREE.Sprite; spring: Line2 }>();
   private readonly ridge: Line2[] = [];
   private readonly guides = { grip: line('grip'), target: line('target'), force: line('force') };
   private readonly material = markerMaterial(false, '#137968');
@@ -101,6 +103,7 @@ export class PaperHandles {
   clear() {
     for (const g of this.grabs) g.sprite.visible = false;
     this.target.visible = false;
+    for (const { dot, spring } of this.goals.values()) dot.visible = spring.visible = false;
     for (const stroke of Object.values(this.guides)) stroke.visible = false;
     for (const stroke of this.ridge) stroke.visible = false;
     this.marks.clear();
@@ -108,6 +111,12 @@ export class PaperHandles {
   /** Return the spring's nearest simulation node, in world space. */
   point(mesh: Mesh, at: UV) {
     return new THREE.Vector3().fromArray(mesh.positions, 3 * nearestVertex(mesh.uvs, at));
+  }
+
+  /** Locate a new fingertip on the actual hit triangle before the server
+   * has inserted or reused a material node. */
+  surfacePoint(mesh: Mesh, at: UV) {
+    return this.path(mesh, at, at)[0] ?? this.point(mesh, at);
   }
 
   // Grip edges and panel-clamp locations are material samples, not nodes.
@@ -137,12 +146,37 @@ export class PaperHandles {
     this.marks.show(false, fixed, (uv) => this.point(mesh, uv));
   }
   /** Place the larger anchor icons and optional grip spring on the moving sheet. */
-  supports(mesh: Mesh, pins: readonly UV[], at: UV | null, target?: THREE.Vector3) {
+  supports(
+    mesh: Mesh,
+    pins: readonly UV[],
+    at: UV | null,
+    target?: THREE.Vector3,
+    contact?: THREE.Vector3,
+  ) {
     this.marks.show(true, pins, (uv) => this.path(mesh, uv, uv)[0] ?? this.point(mesh, uv));
     if (at && target) {
       this.show(this.target, target, 12);
-      draw(this.guides.force, [this.point(mesh, at), target], this.camera.scaleAt(target));
+      draw(
+        this.guides.force,
+        [contact ?? this.point(mesh, at), target],
+        this.camera.scaleAt(target),
+      );
     }
+  }
+  /** Show a proposed joint displacement without moving the actual grip.
+   * These sprites share the live spring marker's texture. */
+  goal(index: number, contact: THREE.Vector3, target: THREE.Vector3) {
+    let cue = this.goals.get(index);
+    if (!cue) {
+      const dot = new THREE.Sprite(this.target.material),
+        spring = line('force');
+      dot.renderOrder = 7;
+      this.scene.add(dot, spring);
+      cue = { dot, spring };
+      this.goals.set(index, cue);
+    }
+    this.show(cue.dot, target, 13);
+    draw(cue.spring, [contact, target], this.camera.scaleAt(target));
   }
   /** Pick a visible anchor in CSS pixels. Use the inner disc for release and the halo for hints. */
   pinAt(ray: THREE.Ray, radius = 13) {
@@ -254,6 +288,13 @@ export class PaperHandles {
   dispose() {
     this.marks.dispose();
     this.target.removeFromParent();
+    for (const { dot, spring } of this.goals.values()) {
+      dot.removeFromParent();
+      spring.removeFromParent();
+      spring.geometry.dispose();
+      spring.material.dispose();
+    }
+    this.goals.clear();
     for (const g of this.grabs) g.sprite.removeFromParent();
     for (const m of [this.target.material, this.material]) {
       m.map?.dispose();
@@ -263,6 +304,168 @@ export class PaperHandles {
       stroke.removeFromParent();
       stroke.geometry.dispose();
       stroke.material.dispose();
+    }
+  }
+}
+
+/** Fingertip label and contact centres in canvas CSS pixels. */
+export interface HandLabel {
+  index: number;
+  x: number;
+  y: number;
+  contactX: number;
+  contactY: number;
+  hidden: boolean;
+}
+
+/** Keep the front contact under its badge. Place obscured or overlapping
+ * badges on short leaders so every hand remains independently reachable. */
+export function handLabels(
+  points: readonly THREE.Vector3[],
+  camera: PaperCamera,
+  width: number,
+  height: number,
+  visible: (point: THREE.Vector3) => boolean,
+): HandLabel[] {
+  const labels: HandLabel[] = [];
+  const projected = points.map((point, index) => ({
+    hidden: !visible(point),
+    index,
+    p: point.clone().project(camera.active),
+  }));
+  // Reserve space at visible contacts before placing any displaced badge.
+  projected.sort((a, b) => Number(a.hidden) - Number(b.hidden) || a.p.z - b.p.z);
+  for (const { hidden, index, p } of projected) {
+    if (Math.abs(p.x) > 1 || Math.abs(p.y) > 1 || Math.abs(p.z) > 1) continue;
+    const contactX = ((1 + p.x) * width) / 2,
+      contactY = ((1 - p.y) * height) / 2;
+    let x = THREE.MathUtils.clamp(contactX, 11, width - 11),
+      y = THREE.MathUtils.clamp(contactY, 11, height - 11);
+    const available = (cx: number, cy: number) =>
+      cx >= 11 &&
+      cy >= 11 &&
+      cx <= width - 11 &&
+      cy <= height - 11 &&
+      labels.every((l) => Math.hypot(l.x - cx, l.y - cy) >= 27);
+    if (hidden || !available(x, y)) {
+      for (let i = 0; i < 64; i++) {
+        const a = (Math.PI * (i % 16)) / 8,
+          r = 30 * (1 + Math.floor(i / 16));
+        const cx = contactX + r * Math.cos(a),
+          cy = contactY + r * Math.sin(a);
+        if (!available(cx, cy)) continue;
+        x = cx;
+        y = cy;
+        break;
+      }
+    }
+    labels.push({ index, x, y, contactX, contactY, hidden });
+  }
+  return labels;
+}
+
+/** Only the displayed badge owns a hit. Hidden contacts never intercept a
+ * tap on visible paper, and a lock excludes hands on other layers. */
+export function handAt(
+  labels: readonly HandLabel[],
+  x: number,
+  y: number,
+  allowed: (i: number) => boolean,
+) {
+  let best = 12,
+    index = -1;
+  for (const label of labels) {
+    const distance = Math.hypot(label.x - x, label.y - y);
+    if (distance < best && allowed(label.index)) {
+      best = distance;
+      index = label.index;
+    }
+  }
+  return index;
+}
+
+/** Shared marker layout for viewing and picking the current held points. */
+export class FingerMarks {
+  private readonly markers = Array.from({ length: MAX_FINGERS }, (_, i) => {
+    const n = i + 1;
+    const badge = document.createElement('span');
+    badge.hidden = true;
+    badge.textContent = String(n);
+    badge.dataset.hand = String(n);
+    badge.className =
+      'badge border shadow-sm rounded-pill position-absolute translate-middle pe-none';
+    const leader = document.createElement('span');
+    leader.hidden = true;
+    leader.className = 'position-absolute pe-none';
+    leader.style.transformOrigin = 'left center';
+    return { badge, leader };
+  });
+  private readonly height = document.createElement('span');
+  private showing = false;
+
+  /** Add noninteractive annotation nodes to the canvas container. */
+  constructor(stage: HTMLElement) {
+    for (const { leader } of this.markers) stage.append(leader);
+    for (const { badge } of this.markers) stage.append(badge);
+    this.height.hidden = true;
+    this.height.className = 'badge text-bg-dark position-absolute translate-middle pe-none';
+    stage.append(this.height);
+  }
+  /** Show measured height during a drag, independent of the spring target. */
+  show(
+    labels: HandLabel[],
+    active: number | undefined,
+    measured: number | undefined,
+    planned: ReadonlyMap<number, number>,
+  ) {
+    // Most frames have no hand at all. Avoid mutating the DOM on those frames.
+    if (!this.showing && !labels.length) return;
+    this.showing = labels.length > 0;
+    for (const { badge, leader } of this.markers) badge.hidden = leader.hidden = true;
+    this.height.hidden = true;
+    for (const { index, x, y, contactX, contactY, hidden } of labels) {
+      const marker = this.markers[index];
+      if (!marker) continue;
+      const { badge, leader } = marker;
+      const goal = planned.get(index);
+      badge.hidden = false;
+      badge.classList.toggle('border-success', goal !== undefined);
+      badge.classList.toggle('border-2', goal !== undefined);
+      badge.classList.toggle('text-bg-success', goal !== undefined && !hidden);
+      badge.style.left = `${x}px`;
+      badge.style.top = `${y}px`;
+      badge.classList.toggle('text-bg-primary', !hidden && goal === undefined);
+      badge.classList.toggle('text-bg-light', hidden);
+      badge.classList.toggle('border-primary', hidden && goal === undefined);
+      badge.classList.toggle('border-white', !hidden && goal === undefined);
+      if (x !== contactX || y !== contactY) {
+        leader.hidden = false;
+        leader.style.left = `${contactX}px`;
+        leader.style.top = `${contactY}px`;
+        leader.style.width = `${Math.hypot(x - contactX, y - contactY)}px`;
+        leader.style.borderTop = `1px ${hidden ? 'dashed' : 'solid'} var(--bs-primary)`;
+        leader.style.transform = `rotate(${Math.atan2(y - contactY, x - contactX)}rad)`;
+      }
+      const z = goal ?? measured;
+      if (index === active && z !== undefined) {
+        this.height.hidden = false;
+        this.height.textContent = `${goal !== undefined ? 'Target ' : ''}${(1000 * z).toFixed(1)} mm`;
+        const top = [-25, 25, -50, 50, -75, 75]
+          .map((d) => y + d)
+          .find(
+            (v) => v >= 11 && labels.every((l) => Math.abs(l.x - x) > 69 || Math.abs(l.y - v) > 22),
+          );
+        this.height.style.left = `${Math.max(58, x)}px`;
+        this.height.style.top = `${top ?? y + 25}px`;
+      }
+    }
+  }
+  /** Remove only these hand annotations. */
+  dispose() {
+    this.height.remove();
+    for (const { badge, leader } of this.markers) {
+      badge.remove();
+      leader.remove();
     }
   }
 }

@@ -21,7 +21,7 @@ function begin_hand(b, at; interactive = false)
     grips=copy(b.grips)
     old=findfirst(p->sum(abs2, p-at)<=PIN_EPSILON^2, grips)
     if isnothing(old)
-        length(grips)<2 || throw(ArgumentError("Drag a hand, or tap it to let go first."))
+        length(grips)<5 || throw(ArgumentError("Drag a hand, or tap it to let go first."))
         # A tight folded rim needs continuous elastic sampling on both
         # sides before the fingers start moving. No angle is prescribed.
         if isempty(grips)
@@ -117,7 +117,17 @@ function hand_frame(h, draft, cmd, id, start)
     end
     draft isa HandDraft || throw(ArgumentError("Place a hand first."))
     finish=flag(cmd, "finish")
-    hand_sample!(draft, bench_delta(field(cmd, "delta")); finish)
+    delta=bench_delta(field(cmd, "delta"))
+    if haskey(cmd, "via")
+        via=cmd["via"]
+        finish && via isa AbstractVector && 1<=length(via)<=8 &&
+        length(draft.op.path)+length(via)<MAX_SAMPLES ||
+            throw(ArgumentError("Invalid hand release path."))
+        for sample in map(bench_delta, via)
+            hand_sample!(draft, sample; finish = false)
+        end
+    end
+    hand_sample!(draft, delta; finish)
     state=hand_result(b, draft)
     next=finish ? push_state(h, draft.op, state) : h
     pair=render_pair(next, state, !finish, id, state.mesh, state.residual, start)

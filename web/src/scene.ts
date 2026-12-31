@@ -4,7 +4,8 @@ import type { Bending } from './bending';
 import { PaperCamera } from './camera';
 import { PaperDepth } from './depth';
 import { FoldControl } from './fold-control';
-import { PaperHandles } from './handles';
+import { HandPlan, MAX_FINGERS } from './hand-plan';
+import { FingerMarks, handAt, handLabels, PaperHandles } from './handles';
 import { LayerEditor } from './layer-editor';
 import { contains } from './layer-pick';
 import { ViewNavigation } from './navigation';
@@ -38,8 +39,9 @@ export interface SceneCallbacks {
 type Gesture = { id: number; x: number; y: number } & (
   | { type: 'orbit'; pan: boolean }
   | { type: 'guide' }
+  | { type: 'plan'; finger: number; origin: THREE.Vector3; depth: number; active: boolean }
   | { type: 'unpin'; at: UV; panel: boolean }
-  | { type: 'sample'; path: UV[]; radius: number; panel?: UV[] }
+  | { type: 'sample'; press: boolean; path: UV[]; radius: number; panel?: UV[] }
   | {
       type: 'lip';
       at: UV;
@@ -57,6 +59,8 @@ type Gesture = { id: number; x: number; y: number } & (
       at: UV;
       active: boolean;
       hand?: 'new' | 'move';
+      finger?: number;
+      initial?: Mesh;
       origin: THREE.Vector3;
       depth: number;
       target?: THREE.Vector3;
@@ -101,15 +105,43 @@ export class PaperScene {
   private readonly cursor = document.createElement('div');
   /** Material radius of the local mesh brush, in metres. */
   brushRadius = 0.022;
-  private readonly hands = [1, 2].map((n) => {
-    const marker = document.createElement('span');
-    marker.hidden = true;
-    marker.textContent = String(n);
-    marker.className =
-      'badge text-bg-primary border border-white shadow-sm rounded-pill position-absolute translate-middle pe-none';
-    marker.dataset.hand = String(n);
-    return marker;
-  });
+  /** Apply local pressure to free material instead of lowering a whole panel. */
+  localPress = false;
+  private get pressingLocally() {
+    const b = this.bench;
+    return (
+      this.tool === 'brush' &&
+      !!b &&
+      !b.held &&
+      !b.hand &&
+      !b.spread &&
+      (this.localPress || !!b.grips?.length)
+    );
+  }
+  private readonly hands: FingerMarks;
+  private readonly plan = new HandPlan();
+  private coordinated = false;
+  private clearPlan() {
+    if (this.gesture?.type === 'plan') this.endGesture();
+    return this.plan.clear();
+  }
+  /** Draft independent destinations for the current grips in Hold. */
+  get together() {
+    return this.coordinated;
+  }
+  set together(value: boolean) {
+    if (this.coordinated === value) return;
+    this.coordinated = value;
+    this.clearPlan();
+    this.invalidate();
+  }
+  /** Apply all drafted goals relative to the last accepted mesh. */
+  moveTogether() {
+    if (!this.together || this.tool !== 'hold' || this.gesture) return false;
+    if (!this.plan.submit(this.bench?.grips?.length ?? 0, this.callbacks.send)) return false;
+    this.invalidate();
+    return true;
+  }
   /** Keep the hand on the paper between successive strokes. */
   keep = false;
   /** Add clearance to free point drags. */
@@ -150,7 +182,8 @@ export class PaperScene {
     this.world.add(this.sheet);
     this.cursor.id = 'brushCursor';
     this.cursor.hidden = true;
-    canvas.parentElement?.append(this.cursor, ...this.hands);
+    canvas.parentElement?.append(this.cursor);
+    this.hands = new FingerMarks(canvas.parentElement ?? canvas);
     const options = { signal: this.events.signal };
     canvas.addEventListener('contextmenu', (e) => e.preventDefault(), options);
     canvas.addEventListener('pointerdown', this.down, options);
@@ -198,6 +231,7 @@ export class PaperScene {
     seated = false,
     standing?: boolean,
   ) {
+    this.clearPlan();
     this.size = b.paper === 'square' ? [0.2, 0.2] : [0.21, 0.297];
     this.table = new TableTargets(this.size, b.back);
     this.camera.setPaper(...this.size);
@@ -252,6 +286,18 @@ export class PaperScene {
       (seated || b.spread)
     )
       this.camera.protectEdges(mesh.positions);
+    // A thin corner may reuse an existing node instead of inserting the hit.
+    // Correct the origin on the original surface, never on the moving pose.
+    const g = this.gesture;
+    if (g?.type === 'bend' && g.initial && g.finger !== undefined) {
+      const resolved = b.grips?.[g.finger];
+      if (resolved) {
+        const origin = this.handles.surfacePoint(g.initial, resolved);
+        g.target?.sub(g.origin).add(origin);
+        g.origin = origin;
+        delete g.initial;
+      }
+    }
     this.mesh = mesh;
     this.rim = new Rim(mesh, this.size);
     this.layers.configurePanels(b);
@@ -273,6 +319,7 @@ export class PaperScene {
   }
   /** Choose paper input independently of view navigation. */
   configure(tool: Tool, mountain: boolean) {
+    if (this.tool !== tool) this.clearPlan();
     this.tool = tool;
     this.angles.enable(tool === 'angle');
     this.fold.enable(tool === 'fold');
@@ -320,7 +367,7 @@ export class PaperScene {
     this.endGesture();
     cancelAnimationFrame(this.frame);
     this.cursor.remove();
-    for (const hand of this.hands) hand.remove();
+    this.hands.dispose();
     this.navigation.dispose();
     this.points.dispose();
     this.handles.dispose();
@@ -369,14 +416,25 @@ export class PaperScene {
     if (!m || !b) return;
     this.layers.render(this.scale, this.tolerance, this.hoveredPin);
     this.fold.render(m, b);
-    this.hands.forEach((marker, i) => {
-      const at = b.grips?.[i];
-      marker.hidden = !at;
-      if (!at) return;
-      const p = this.handles.point(m, at).project(this.camera.active);
-      marker.style.left = `${(1 + p.x) * 50}%`;
-      marker.style.top = `${(1 - p.y) * 50}%`;
-    });
+    const finger = (g?.type === 'bend' || g?.type === 'plan') && g.active ? g.finger : undefined;
+    const at = finger !== undefined ? b.grips?.[finger] : undefined;
+    const contact = at
+      ? this.handles.point(m, at)
+      : g?.type === 'bend' && g.hand
+        ? g.origin
+        : undefined;
+    const planned = new Map<number, number>();
+    if (this.together) {
+      for (const [i, uv] of (b.grips ?? []).entries()) {
+        const start = this.handles.point(m, uv);
+        const goal = this.plan.goal(i, start);
+        if (goal) {
+          planned.set(i, goal.z);
+          this.handles.goal(i, start, goal);
+        }
+      }
+    }
+    this.hands.show(this.labels(m, b.grips ?? []), finger, contact?.z, planned);
     const focus = b.anchors.find((a) => a.at === this.selected)?.region;
     this.sheet.showMarks(!this.standing || this.wire || this.tool !== 'grab');
     this.sheet.setClamps(
@@ -396,6 +454,7 @@ export class PaperScene {
         : g?.type === 'point' && g.op
           ? g.table.fingertip(g.op)
           : undefined,
+      contact,
     );
     const held = g?.type === 'edge' ? g.op : (b.held ?? this.hoverEdge);
     if (b.hand) {
@@ -526,7 +585,7 @@ export class PaperScene {
     return rim.brush(ray, this.camera, near);
   }
   private trackBrush(e: PointerEvent) {
-    const sampling = this.tool === 'refine';
+    const sampling = this.tool === 'refine' || this.pressingLocally;
     this.cursor.hidden =
       (!sampling && this.tool !== 'brush') || this.navigation.panning || e.shiftKey;
     if (this.cursor.hidden) return;
@@ -561,6 +620,16 @@ export class PaperScene {
     return [(d.x * this.canvas.clientWidth) / 2, (-d.y * this.canvas.clientHeight) / 2];
   }
 
+  private labels(m: Mesh, grips: UV[]) {
+    if (!grips.length) return [];
+    return handLabels(
+      grips.map((p) => this.handles.point(m, p)),
+      this.camera,
+      this.canvas.clientWidth,
+      this.canvas.clientHeight,
+      this.visible,
+    );
+  }
   private down = (e: PointerEvent) => {
     this.finishMotion?.();
     if (
@@ -602,13 +671,6 @@ export class PaperScene {
       ['pin', 'clamp', 'grab', 'pull'].includes(this.tool)
         ? this.bench.anchors[this.handles.releaseAt(ray)]
         : undefined;
-    if (!pan && grips.length && this.tool === 'brush' && this.pick(ray)) {
-      this.callbacks.send({
-        type: 'commit',
-        op: { op: 'press', refine: true, adaptive: true, dense: true, quality: true },
-      });
-      return;
-    }
     if (!pan && hand && this.tool === 'brush' && this.pick(ray)) {
       this.callbacks.send({
         type: 'commit',
@@ -624,13 +686,14 @@ export class PaperScene {
       }
     } else if (pin) {
       this.gesture = { ...base, type: 'unpin', at: pin.at, panel: pin.panel };
-    } else if (!pan && this.tool === 'refine') {
+    } else if (!pan && (this.tool === 'refine' || this.pressingLocally)) {
       const at = this.pick(ray);
       if (at) {
         const panel = this.bench.panels[this.layers.locked ?? -1];
         this.gesture = {
           ...base,
           type: 'sample',
+          press: this.pressingLocally,
           path: [this.clamp(at)],
           radius: this.brushRadius,
           ...(panel ? { panel } : {}),
@@ -638,30 +701,54 @@ export class PaperScene {
       }
     } else if (!pan && this.tool === 'hold') {
       const m = this.mesh;
-      const moving = grips.find((p) => {
-        const pt = this.handles.point(m, p);
-        return ray.distanceToPoint(pt) * this.camera.scaleAt(pt) < 13;
-      });
-      const at =
-        moving ??
-        this.pick(ray) ??
-        (this.layers.locked === undefined
-          ? this.rim.hit(ray, this.tolerance, false, this.visible)
-          : null);
-      if (at) {
-        if (!moving && grips.length === 2) {
-          this.callbacks.hint('Drag a numbered hand or click it to let go.');
-          return;
+      const rect = this.canvas.getBoundingClientRect();
+      const index = handAt(
+        this.labels(m, grips),
+        e.clientX - rect.left,
+        e.clientY - rect.top,
+        (i) => {
+          const p = grips[i];
+          // Together edits only existing numbered contacts. A layer lock
+          // still directs new grips, but cannot isolate one of these goals.
+          return !!p && (this.together || this.layers.acceptsGrip(p));
+        },
+      );
+      const moving = grips[index];
+      if (this.together && grips.length >= 2) {
+        if (moving) {
+          this.gesture = {
+            ...base,
+            type: 'plan',
+            finger: index,
+            origin: this.handles.point(m, moving),
+            depth: 0,
+            active: false,
+          };
         }
-        this.gesture = {
-          ...base,
-          type: 'bend',
-          at: this.clamp(at),
-          origin: this.handles.point(m, at),
-          depth: 0,
-          active: false,
-          hand: moving ? 'move' : 'new',
-        };
+      } else {
+        const at =
+          moving ??
+          this.pick(ray) ??
+          (this.layers.locked === undefined
+            ? this.rim.hit(ray, this.tolerance, false, this.visible)
+            : null);
+        if (at) {
+          if (!moving && grips.length >= MAX_FINGERS) {
+            this.callbacks.hint('Drag a numbered hand or click it to let go.');
+            return;
+          }
+          this.gesture = {
+            ...base,
+            type: 'bend',
+            at: this.clamp(at),
+            origin: moving ? this.handles.point(m, at) : this.handles.surfacePoint(m, at),
+            depth: 0,
+            active: false,
+            finger: moving ? index : grips.length,
+            ...(!moving ? { initial: m } : {}),
+            hand: moving ? 'move' : 'new',
+          };
+        }
       }
     } else if (!pan && lip && (!hand || hand.spread < 1)) {
       const action = hand?.lift === 1 ? 'spread' : 'lift';
@@ -788,9 +875,17 @@ export class PaperScene {
     this.canvas.style.cursor = 'grabbing';
     this.invalidate();
   };
-  private bend(g: Extract<Gesture, { type: 'bend' }>, e: MouseEvent, final: boolean) {
+  private bend(g: Extract<Gesture, { type: 'bend' | 'plan' }>, e: MouseEvent, final: boolean) {
     const dx = e.clientX - g.x,
       dy = g.y - e.clientY;
+    if (g.type === 'plan') {
+      if (Math.hypot(dx, dy) >= 4 || Math.abs(g.depth) >= 1e-6) g.active = true;
+      if (g.active)
+        this.plan.set(g.finger, this.camera.handDelta(dx, dy, g.origin, g.depth, false));
+      else if (final) this.plan.set(g.finger);
+      this.invalidate();
+      return;
+    }
     if (!g.active && Math.hypot(dx, dy) < (g.hand ? 4 : 2) && Math.abs(g.depth) < 1e-6) {
       if (final && g.hand)
         this.callbacks.send({
@@ -806,7 +901,9 @@ export class PaperScene {
       g.active = true;
       this.callbacks.pull.start(g.at, [], !!g.hand);
     }
-    const d = this.camera.pullDelta(dx, dy, g.origin, g.depth, this.lift && g.hand !== 'move');
+    const d = g.hand
+      ? this.camera.handDelta(dx, dy, g.origin, g.depth, this.lift && g.hand === 'new')
+      : this.camera.pullDelta(dx, dy, g.origin, g.depth, this.lift);
     g.target = g.origin.clone().add(new THREE.Vector3(...d));
     this.callbacks.pull.move(d);
     if (final) this.callbacks.pull.end();
@@ -839,7 +936,9 @@ export class PaperScene {
           g.y = e.clientY;
         }
       }
-      if (final)
+      if (final && g.press)
+        this.callbacks.send({ type: 'commit', op: { op: 'dab', path: g.path, radius: g.radius } });
+      else if (final)
         this.callbacks.send({
           type: 'commit',
           op: {
@@ -857,6 +956,12 @@ export class PaperScene {
         return;
       }
       if (!this.mesh) return;
+      const grips = this.bench?.grips ?? [];
+      if (grips.length >= MAX_FINGERS) {
+        this.callbacks.hint('Use Hold to move or release a finger.');
+        this.endGesture();
+        return;
+      }
       const move: Gesture = {
         type: 'bend',
         id: g.id,
@@ -864,8 +969,10 @@ export class PaperScene {
         y: g.y,
         at: g.at,
         active: false,
-        origin: this.handles.point(this.mesh, g.at),
-        ...(this.bench?.grips?.length ? { hand: 'new' as const } : {}),
+        origin: grips.length
+          ? this.handles.surfacePoint(this.mesh, g.at)
+          : this.handles.point(this.mesh, g.at),
+        ...(grips.length ? { hand: 'new' as const, finger: grips.length, initial: this.mesh } : {}),
         depth: 0,
       };
       this.gesture = move;
@@ -884,7 +991,7 @@ export class PaperScene {
     } else if (g.type === 'guide') {
       if (final) this.layers.up(this.ray(e), this.tolerance, Math.hypot(dx, dy) > 4);
       else this.layers.hover(this.ray(e), this.tolerance);
-    } else if (g.type === 'bend') this.bend(g, e, final);
+    } else if (g.type === 'bend' || g.type === 'plan') this.bend(g, e, final);
     else if (g.type === 'point') {
       const snap = g.op?.progress === 1 ? g.op.target : null;
       const op =
@@ -939,7 +1046,13 @@ export class PaperScene {
     this.trackBrush(e);
     const g = this.gesture;
     if (g) {
-      if (g.id === e.pointerId) this.drag(e, g, false);
+      if (g.id !== e.pointerId) return;
+      // Browsers can batch a quick reversal into a single pointermove.
+      // Let the same bounded tail preserve it even before the next paint.
+      if (g.type === 'bend' && g.hand) {
+        for (const sample of e.getCoalescedEvents?.() ?? []) this.bend(g, sample, false);
+      }
+      this.drag(e, g, false);
       return;
     }
     const ray = this.ray(e);
@@ -1001,7 +1114,10 @@ export class PaperScene {
   private interrupt = (event: Event) => {
     const g = this.gesture;
     if (event instanceof PointerEvent && event.pointerId !== g?.id) return;
-    if (g?.type === 'press' && g.stroke.held && g.stroke.path.length) {
+    if (g?.type === 'sample' && g.press) {
+      this.endGesture();
+      this.callbacks.send({ type: 'commit', op: { op: 'dab', path: g.path, radius: g.radius } });
+    } else if (g?.type === 'press' && g.stroke.held && g.stroke.path.length) {
       this.endGesture();
       this.callbacks.send({ type: 'commit', op: g.stroke.sweep(false) });
     } else this.cancelGesture();
@@ -1013,7 +1129,8 @@ export class PaperScene {
   /** Abort an uncommitted motion, restoring the acknowledged sheet. */
   cancelGesture() {
     const g = this.gesture,
-      had = this.layers.reset();
+      had = this.layers.reset(),
+      planned = this.plan.clear();
     this.endGesture();
     this.callbacks.pull.stop();
     if (
@@ -1025,15 +1142,16 @@ export class PaperScene {
         g.type === 'press')
     )
       this.callbacks.send({ type: 'cancel' });
-    return !!g || had;
+    return !!g || had || planned;
   }
   private wheel = (e: WheelEvent) => {
     e.preventDefault();
     const delta = e.deltaY * (e.deltaMode === 0 ? 1 : 16);
-    if (this.gesture?.type === 'bend') {
+    if (this.gesture?.type === 'bend' || this.gesture?.type === 'plan') {
       const g = this.gesture;
       const limit = 0.25;
-      g.depth = THREE.MathUtils.clamp(g.depth - delta * 0.00018, -limit, limit);
+      const amount = g.type === 'plan' || g.hand ? (e.shiftKey ? 0.000005 : 0.00004) : 0.00018;
+      g.depth = THREE.MathUtils.clamp(g.depth - delta * amount, -limit, limit);
       this.bend(g, e, false);
       return;
     }

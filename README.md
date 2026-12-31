@@ -117,12 +117,12 @@ imports version 1 A4 free-fold histories. Save before closing the tab.
 
 ## Continue folding the stack
 
-Press **H** for **Hold**. Drag one side of a folded rim towards the
-centre, then drag the other side away. The numbered markers show where
-the hands are holding. Move either one again or scroll during a drag
-to adjust its depth. Click a marker to let go of just that side.
-Choose **Press** and click the paper to compress the bends. If the
-pocket springs back, adjust the grip spacing and try again.
+Press **H** for **Hold**. Keep one rim still, pick the other and scroll
+while dragging to open the pocket. For simultaneous movement, enable
+**Together**, drag each numbered target and press Enter. You can hold up
+to five points. Use **Press** to push down a local patch while maintaining
+the other grips. **Press down** compresses the stack and releases the
+fingers. To work on the other side, release the pins and choose **Turn over**.
 
 For an assisted motion with **Grab**, drag an exposed folded tip up and inwards. Drag the
 raised tip again to open the pocket. Choose **Press down** to set the

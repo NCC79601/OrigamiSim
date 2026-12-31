@@ -34,17 +34,21 @@ function _sample_fan(m, s; min_altitude = ADAPT_ALTITUDE)
         den=_cross2(ray, chord)
         abs(den)>1e-10 || continue
         axis=(; a = p, b = p+ray*(_cross2(s.at-p, chord)/den))
-        edges=ContactData(m).edges
-        splits=Dict{Tuple{Int, Int}, Float64}()
-        for (i, j) in edges
-            params=_score_parameters(axis, m.rest_uv[i], m.rest_uv[j])
-            length(params)==1 && (splits[(i, j)]=only(params))
-        end
-        length(m.positions)+length(splits)>DENSE_LIMIT && continue
-        cut=_adapt_edges(m, edges, splits; limit = DENSE_LIMIT, min_altitude)
-        isnothing(cut) || (m=cut)
+        m=_sample_chord(m, axis, min_altitude)
     end
     return m
+end
+
+function _sample_chord(m, axis, min_altitude)
+    edges=ContactData(m).edges
+    splits=Dict{Tuple{Int, Int}, Float64}()
+    for (i, j) in edges
+        params=_score_parameters(axis, m.rest_uv[i], m.rest_uv[j])
+        length(params)==1 && (splits[(i, j)]=only(params))
+    end
+    length(m.positions)+length(splits)>DENSE_LIMIT && return m
+    cut=_adapt_edges(m, edges, splits; limit = DENSE_LIMIT, min_altitude)
+    return isnothing(cut) ? m : cut
 end
 
 function _lip_work(b, m, h, gain)

@@ -95,6 +95,10 @@ function hint(message: string) {
 function choose(next: Tool) {
   if (current && !toolAllowed(next, current.bench)) return;
   if (next === 'fold' && !current?.bench.guided) return;
+  if (next !== 'hold' || (current?.bench.grips?.length ?? 0) < 2) {
+    input('together').checked = false;
+    scene.together = false;
+  }
   tool = next;
   scene.configure(tool, input('mountain').checked);
   if (current) describeTool(tool, current.bench, scene.layers, !!scene.flapTip);
@@ -156,6 +160,7 @@ function show(state: FrameState, mesh: Mesh, start: number) {
     last === 'merge' ||
     last === 'split' ||
     last === 'hold' ||
+    last === 'move' ||
     last === 'letgo' ||
     last === 'lower' ||
     last === 'press' ||
@@ -165,6 +170,7 @@ function show(state: FrameState, mesh: Mesh, start: number) {
     if (!element('selectionMenu').hidden) closeInspector();
   }
   if (tool === 'fold' && b.guided) choose('fold');
+  else if (last === 'dab' && tool === 'brush') choose('brush');
   else if (b.grips?.length) choose('hold');
   else if (b.hand) choose('grab');
   else if (b.held) choose('brush');
@@ -193,7 +199,7 @@ function show(state: FrameState, mesh: Mesh, start: number) {
     element('hint').textContent = 'The entire sheet is fixed. Release all pins to continue.';
   }
   button('unfold').hidden = b.spread;
-  button('flip').hidden = !b.spread;
+  button('flip').hidden = false;
   for (const action of ['unfold', 'flip']) {
     button(action).disabled = !!b.anchors.length || !!b.bonds?.length;
     button(action).title = b.bonds?.length
@@ -332,12 +338,12 @@ for (const action of ['lift', 'spread'] as const) {
   };
 }
 button('lower').onclick = () => {
-  if (current?.bench.grips?.length === 2) {
+  if ((current?.bench.grips?.length ?? 0) >= 1) {
     scene.cancelGesture();
     hint('');
     send({
       type: 'commit',
-      op: { op: 'press', refine: true, adaptive: true, dense: true, quality: true },
+      op: { op: 'press', rework: true, refine: true, adaptive: true, dense: true, quality: true },
     });
     return;
   }
@@ -355,6 +361,15 @@ button('next').onclick = () => {
 button('unlock').onclick = () => {
   scene.layers.clear();
   choose(tool === 'fold' ? 'fold' : current?.bench.grips?.length ? 'hold' : 'grab');
+};
+button('span').onclick = () => {
+  const points = current?.bench.anchors
+    .filter((a) => !a.panel)
+    .slice(-2)
+    .map((a) => a.at);
+  if (points?.length !== 2) return;
+  scene.cancelGesture();
+  send({ type: 'commit', op: { op: 'span', points } });
 };
 button('done').onclick = () => choose('grab');
 button('clearRaised').onclick = () => {
@@ -384,7 +399,7 @@ for (const op of ['unfold', 'flip', 'press', 'resume'] as const) {
       type: 'commit',
       op:
         op === 'press'
-          ? { op, refine: true, adaptive: true, dense: true, quality: true }
+          ? { op, rework: true, refine: true, adaptive: true, dense: true, quality: true }
           : op === 'unfold'
             ? { op, quality: true }
             : { op },
@@ -398,6 +413,17 @@ button('fullBend').onclick = () => {
 button('release').onclick = () => {
   scene.cancelGesture();
   send({ type: 'commit', op: { op: 'settle' } });
+};
+input('together').onchange = () => {
+  scene.together = input('together').checked;
+  if (current) describeTool(tool, current.bench, scene.layers);
+};
+button('moveTogether').onclick = () => {
+  if (!scene.moveTogether()) hint('Drag at least one numbered finger first.');
+};
+input('localPress').onchange = () => {
+  scene.localPress = input('localPress').checked;
+  if (current) describeTool(tool, current.bench, scene.layers);
 };
 input('lift').onchange = () => {
   scene.lift = input('lift').checked;
@@ -504,6 +530,11 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (e.altKey || e.repeat) return;
+  if (e.key === 'Enter' && scene.together && !(e.target instanceof HTMLInputElement)) {
+    e.preventDefault();
+    button('moveTogether').click();
+    return;
+  }
   const id = (
     {
       g: 'grab',

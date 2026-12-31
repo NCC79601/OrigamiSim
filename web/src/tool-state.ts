@@ -62,10 +62,12 @@ export function toolState(
     hint = picking
       ? 'Select the layer you want to hold'
       : tool === 'brush'
-        ? 'Click the paper to press down'
+        ? 'Brush a flap down without releasing your grip'
         : grips === 1
           ? 'Hold a second point · Click the first to release'
-          : 'Drag a hand to adjust it · Click to release';
+          : grips < 5
+            ? 'Hold another point or drag a finger · Click to release'
+            : 'Drag a finger to adjust it · Click to release';
   } else if (hand && tool === 'hold') {
     hint = 'Drag the lifted point or hold a second point';
   } else if (hand) {
@@ -125,7 +127,7 @@ export function toolState(
       : actions && picking && !split && canLift && count <= 1,
     spread: !!hand && hand.spread < 1,
     canSpread: !!hand && hand.lift >= 1 && hand.spread < 1,
-    lower: grips === 2 || !!hand || actions,
+    lower: (grips >= 1 && !picking) || !!hand || actions,
     flatten:
       !folding && !painting && !split && !turning && !held && !pinning && !guiding && !b.spread,
   };

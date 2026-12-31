@@ -64,11 +64,13 @@ end
 
 # Only an actual compression pass can create new material memory.
 # An old fold actively opened by the fingers may relax in either direction.
-function _set_pressure!(m, backed, shared, loaded)
+function _set_pressure!(m, backed, shared, loaded; footprint = nothing)
     x=m.positions
     for (e, (i, j, k, l)) in pairs(m.hinge_edges)
         all(v->backed[v], (i, j, k, l)) && continue
         mid=(m.rest_uv[i]+m.rest_uv[j])/2
+        isnothing(footprint) || under_brush(mid, footprint.path, footprint.radius) ||
+            continue
         (loaded[i] || loaded[j] || loaded[k] || loaded[l] ||
          any(n->loaded[n] && sum(abs2, mid-m.rest_uv[n])<=BRUSH_RADIUS^2, eachindex(x))) ||
             continue

@@ -1083,3 +1083,52 @@ test('paint a mesh stroke and steer two hands independently without setting a cr
   expect(current().info.grips).toEqual([]);
   expect(current().info.imprints).toEqual([]);
 });
+
+test('stage several fingers, press one down and keep the other hand', async ({ page }) => {
+  const { current, step, to, actual, xy } = await freeStudio(page);
+  await page.locator('#hold').click();
+  for (const [i, u] of [46, 110, 164].entries()) {
+    await page.mouse.click(...to(u, 119));
+    await step(i + 1);
+  }
+  const hands = current().info.grips;
+  if (!hands?.[0] || !hands[1]) throw new Error('Missing hands');
+  const first = hands[0],
+    second = hands[1];
+  const point = (p: [number, number]) => actual(p[0] * 1000, p[1] * 1000);
+  const before = point(second);
+  await page.locator('#together').check();
+  const mark = page.locator('[data-hand="2"]');
+  const box = await mark.boundingBox();
+  if (!box) throw new Error('Hidden finger');
+  const x = box.x + box.width / 2,
+    y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x - 12, y + 6);
+  await page.mouse.wheel(0, -520);
+  await page.mouse.move(x - 14, y + 6);
+  await page.mouse.up();
+  expect(current().state.document?.cursor).toBe(3);
+  await page.locator('#moveTogether').click();
+  await step(4);
+  expect(current().state.document?.ops.at(-1)?.op).toBe('move');
+  expect(point(second).z - before.z).toBeGreaterThan(0.002);
+  const anchor = point(first);
+  await page.locator('#brush').click();
+  await page.mouse.click(...xy(point(second)));
+  await step(5);
+  expect(current().state.document?.ops.at(-1)?.op).toBe('dab');
+  expect(current().info.grips).toEqual(hands);
+  expect(point(first)).toEqual(anchor);
+  await page.locator('#lower').click();
+  await step(6);
+  expect(current().info.grips).toEqual([]);
+  expect(current().state.document?.ops.at(-1)).toMatchObject({ op: 'press', rework: true });
+  await page.locator('#flip').click();
+  await step(7);
+  expect(current().info.back).toBe(true);
+  await page.locator('#undo').click();
+  await expect(page.locator('#count')).toHaveText('6 / 7');
+  expect(current().info.back).toBe(false);
+});

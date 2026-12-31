@@ -310,6 +310,17 @@ export class PaperCamera extends OrthographicCamera {
     return flat.addScaledVector(ray, depth).clampLength(0, 0.4).toArray();
   }
 
+  /** Position a held fingertip. Without an initial lift, drag at the
+   * acquired height, with depth adjustment along the viewing ray. Near
+   * edge-on views the screen plane itself provides direct height control. */
+  handDelta(right: number, upward: number, anchor: Vector3, depth: number, lift: boolean) {
+    if (lift) return this.pullDelta(right, upward, anchor, depth, true);
+    const flat = new Vector3(...this.planeDelta(right, upward, anchor));
+    const ray = new Vector3(...this.planeDelta(right, upward, anchor, 1)).sub(flat);
+    if (Math.abs(ray.z) > 0.35) depth -= flat.z / ray.z;
+    return flat.addScaledVector(ray, depth).clampLength(0, 0.4).toArray();
+  }
+
   /** Convert a screen drag to an absolute world offset in metres, bounded by the grip radius. */
   bendDelta(
     right: number,

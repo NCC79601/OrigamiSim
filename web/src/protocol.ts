@@ -95,13 +95,23 @@ export interface Bench {
 export type Op =
   | Turn
   | { op: 'bench'; paper?: Stock }
-  | { op: 'press'; refine?: boolean; adaptive?: boolean; dense?: boolean; quality?: boolean }
+  | {
+      op: 'press';
+      rework?: boolean;
+      refine?: boolean;
+      adaptive?: boolean;
+      dense?: boolean;
+      quality?: boolean;
+    }
   | { op: 'resume' | 'settle' | 'flip' }
   | { op: 'unfold'; quality?: boolean }
   | { op: 'unpin'; raised?: boolean }
   | { op: 'lower'; points: UV[]; adaptive?: boolean; dense?: boolean; quality?: boolean }
   | { op: 'lift' | 'spread'; at: UV; progress: number }
   | { op: 'hold'; at: UV; path: Delta[]; interactive?: boolean }
+  | { op: 'span'; points: UV[] }
+  | { op: 'move'; path: Delta[][] }
+  | { op: 'dab'; path: UV[]; radius: number }
   | { op: 'letgo'; at?: UV }
   | { op: 'merge'; points: UV[]; stack?: boolean }
   | { op: 'split'; points: UV[]; group?: boolean }
@@ -138,6 +148,7 @@ export type Command =
       others?: UV[];
       refine?: boolean;
       hold?: boolean;
+      via?: Delta[];
       interactive?: boolean;
       quality?: boolean;
       delta: Delta;
@@ -163,7 +174,7 @@ export interface FrameState {
   canResume?: boolean;
 }
 /** Current application protocol. Handshake mismatches require a refresh. */
-export const VERSION = '2.10.0';
+export const VERSION = '2.11.0';
 /** Parse a full little-endian mesh, validating sizes before creating views. */
 export function decodeMesh(buffer: ArrayBuffer): Mesh {
   if (buffer.byteLength < 16) throw new Error('Truncated header');

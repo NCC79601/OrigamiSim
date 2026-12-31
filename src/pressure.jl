@@ -34,12 +34,12 @@ function unload_edge(b, held, motion = nothing)
     return bench_result(b, m, w)
 end
 
-function under_brush(p, path)
+function under_brush(p, path, radius = BRUSH_RADIUS)
     a=first(path)
     for b in path
         d=b-a
         t=clamp(sum((p-a) .* d)/max(sum(abs2, d), eps(Float64)), 0.0, 1.0)
-        sum(abs2, p-a-t*d)<=BRUSH_RADIUS^2 && return true
+        sum(abs2, p-a-t*d)<=radius^2 && return true
         a=b
     end
     return false

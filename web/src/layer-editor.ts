@@ -156,6 +156,12 @@ export class LayerEditor {
     const sample = this.stack[this.index];
     return !sample || owns(sample, at);
   }
+  /** A nearby fingertip on another material layer must not intercept a
+   * locked pick, even when an unscored panel folds over itself. */
+  acceptsGrip(at: UV) {
+    const panel = this.locked;
+    return panel === undefined || (contains(this.panels[panel] ?? [], at) && this.onSelection(at));
+  }
   /** Position in the stack sampled at the last explicit pick. */
   get selection() {
     return { count: this.stack.length, index: this.index };
