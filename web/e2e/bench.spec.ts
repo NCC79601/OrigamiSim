@@ -1149,6 +1149,28 @@ test('a saved viewpoint survives loading without changing solver history', async
   expect(current().state.document).not.toHaveProperty('view');
 });
 
+test('refinement endpoints survive a change of layer tool but not cancellation', async ({
+  page,
+}) => {
+  const { step, to, current } = await freeStudio(page);
+  await page.keyboard.press('m');
+  await page.locator('#refineLine').click();
+  await page.mouse.click(...to(120, 135));
+  await page.keyboard.press('Escape');
+  await page.mouse.click(...to(15, 53));
+  expect(current().state.document?.cursor).toBe(0);
+  await page.locator('#pick').click();
+  await page.mouse.click(...to(111, 111));
+  await page.keyboard.press('m');
+  await page.mouse.click(...to(146, 96));
+  await step(1);
+  const op = current().state.document?.ops.at(-1);
+  if (op?.op !== 'subdivide') throw new Error('Missing line');
+  expect(op.a[0]).toBeCloseTo(0.015, 3);
+  expect(op.b[0]).toBeCloseTo(0.146, 3);
+  expect(current().info.imprints).toEqual([]);
+});
+
 test('sample an uncreased line, lift and put the same sheet back down', async ({ page }) => {
   const { step, current, to, drag } = await freeStudio(page);
   const original = current().mesh.positions;

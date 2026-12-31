@@ -46,12 +46,27 @@ function record(op::Pinch)
         pairs = [map(Tuple, p) for p in Iterators.partition(op.contacts, 2)], op.gap)
 end
 
+# The wire mesh uses Float32. An endpoint selected on an existing vertex
+# can drift a few nanometres across an incident edge and create a sliver.
+# Only retry failed cuts, so previously accepted paths replay unchanged.
+function _sample_endpoint(m, p)
+    q=m.rest_uv[bench_node(m, p)]
+    return sum(abs2, q-p)<=PIN_EPSILON^2 ? q : p
+end
+
 function advance(b::BenchState, op::MeshLine)
     free_sheet(b)
     for pt in (op.a, op.b)
         _hit_face(b.mesh, pt)
     end
     m=_sample_chord(b.mesh, op, PIN_LOCAL_ALTITUDE)
+    if length(m.positions)==length(b.mesh.positions)
+        a=_sample_endpoint(m, op.a)
+        c=_sample_endpoint(m, op.b)
+        if (a!=op.a || c!=op.b) && norm(a-c)>PIN_EPSILON
+            m=_sample_chord(b.mesh, MeshLine(a, c), PIN_LOCAL_ALTITUDE)
+        end
+    end
     length(m.positions)>length(b.mesh.positions) ||
         throw(ArgumentError("No safe splits here. Draw across a wider patch."))
     return with_anchors(b, b.anchors, m)

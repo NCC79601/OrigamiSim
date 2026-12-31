@@ -138,6 +138,16 @@ export class PaperScene {
   private pairing = false;
   /** Draw an unbiased segment in the material chart with the mesh tool. */
   refineLine = false;
+  // Across a tight stack the two endpoints may need different layer locks.
+  // Keep only the first UV, never a stale world position or triangle index.
+  private lineStart: UV | undefined;
+  /** Cancel the first tap of a two-point sampling line. */
+  cancelLine() {
+    if (!this.lineStart) return false;
+    this.lineStart = undefined;
+    this.invalidate();
+    return true;
+  }
   private clearPlan() {
     if (this.gesture?.type === 'plan' || this.gesture?.type === 'pair') this.endGesture();
     const paired = this.pairs.clear();
@@ -301,6 +311,7 @@ export class PaperScene {
     standing?: boolean,
   ) {
     this.clearPlan();
+    this.lineStart = undefined;
     this.snapped = null;
     this.size = b.paper === 'square' ? [0.2, 0.2] : [0.21, 0.297];
     this.table = new TableTargets(this.size, b.back);
@@ -391,6 +402,7 @@ export class PaperScene {
   configure(tool: Tool, mountain: boolean) {
     if (this.tool !== tool) this.clearPlan();
     this.tool = tool;
+    if (tool !== 'pick' && (tool !== 'refine' || !this.refineLine)) this.lineStart = undefined;
     this.snapped = null;
     this.angles.enable(tool === 'angle');
     this.fold.enable(tool === 'fold');
@@ -518,7 +530,11 @@ export class PaperScene {
       }
     }
     this.hands.show(this.labels(m, b.grips ?? []), finger, contact?.z, planned, this.pairs);
-    if (g?.type === 'line' && g.b) this.handles.edge(m, 'target', g.a, g.b);
+    if (g?.type === 'line' && g.b) this.handles.edge(m, 'target', this.lineStart ?? g.a, g.b);
+    if (this.lineStart) {
+      const start = this.handles.surfacePoint(m, this.lineStart);
+      if (start) this.handles.goal(-1, start, start);
+    }
     const focus = b.anchors.find((a) => a.at === this.selected)?.region;
     this.sheet.showMarks(!this.standing || this.wire || this.tool !== 'grab');
     this.sheet.setClamps(
@@ -1067,9 +1083,16 @@ export class PaperScene {
     } else if (g.type === 'line') {
       g.b = this.lineHit(this.ray(e), e.altKey);
       if (final) {
-        const op = meshLine(g.a, g.b, Math.hypot(dx, dy));
-        if (op) this.callbacks.send({ type: 'commit', op });
-        else this.callbacks.hint('Drag between two distinct points on the paper.');
+        const travel = Math.hypot(dx, dy);
+        if (!this.lineStart && travel < 3) {
+          this.lineStart = g.a;
+          this.callbacks.hint('Pick the other end · Switch layers if needed · Esc cancels');
+        } else {
+          const op = meshLine(g.a, g.b, travel, this.lineStart);
+          if (op) {
+            if (this.callbacks.send({ type: 'commit', op })) this.lineStart = undefined;
+          } else this.callbacks.hint('Pick two distinct points on the paper.');
+        }
       }
     } else if (g.type === 'unpin') {
       if (Math.hypot(dx, dy) >= 4) this.endGesture();

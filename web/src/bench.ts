@@ -100,7 +100,7 @@ export function describeTool(tool: Tool, b: Bench, layers: ToolSelection, canLif
   const line = state.painting && element('refineLine').getAttribute('aria-pressed') === 'true';
   element('refineMode').hidden = !state.painting;
   element('radiusRow').hidden = (!state.painting || line) && !local;
-  if (line) element('hint').textContent = 'Drag a line to refine the mesh without a crease';
+  if (line) element('hint').textContent = 'Drag or pick two endpoints to refine without a crease';
   if (local) element('hint').textContent = 'Tap or brush a flap down · Other holds stay in place';
   const together = tool === 'hold' && state.grips >= 2;
   const staging = together && element<HTMLInputElement>('together').checked;

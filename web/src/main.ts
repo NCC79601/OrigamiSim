@@ -594,7 +594,7 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     if (closeInspector()) return;
     hint('');
-    if (!scene.cancelGesture() && !current?.bench.held) {
+    if (!scene.cancelGesture() && !scene.cancelLine() && !current?.bench.held) {
       scene.layers.clear();
       choose(current?.bench.grips?.length ? 'hold' : 'grab');
     }

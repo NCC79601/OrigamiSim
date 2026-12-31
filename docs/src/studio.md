@@ -104,7 +104,9 @@ The action releases all fingers and keeps pins. A shallow bend may spring
 open on release.
 
 Use the mesh tool (`M`) and **Line** to sample across a narrow bend without
-scoring it. The solver splits crossed edges where triangle quality allows.
+scoring it. Drag a line or click each end separately. You can switch to
+**Layer** and return to **Line** between clicks. Escape cancels the first
+point. The solver splits crossed edges where triangle quality allows.
 With the mesh visible, **Pin**, **Hold** and **Line** snap to nearby vertices
 on the picked sheet. Hold Alt for a free material point.
 

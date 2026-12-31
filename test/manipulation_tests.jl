@@ -11,6 +11,15 @@
     sample=O.append_op(h, O.MeshLine(a, b))
     m=O.active(sample).mesh
     @test length(m.positions)>length(flat.mesh.positions)
+    target=V(0.1, 1/30)
+    exact=O.advance(flat, O.MeshLine(zero(V), target))
+    from_wire=O.MeshLine(zero(V), V(Float32.(target)))
+    picked=O.append_op(h, from_wire)
+    @test O.active(picked).mesh.rest_uv==exact.mesh.rest_uv
+    @test O.active(picked).mesh.triangles==exact.mesh.triangles
+    @test O.active(O.read_history(wire(O.document(picked)))).mesh.positions==exact.mesh.positions
+    off_vertex=target+V(0.0005, 0)
+    @test O._sample_endpoint(flat.mesh, off_vertex)==off_vertex
     @test flat.mesh.positions==m.positions[eachindex(flat.mesh.positions)]
     @test all(iszero, m.rest_angles) && isempty(O.active(sample).scores)
     @test_throws ArgumentError O.advance(flat, O.MeshLine(a, V(0.25, 0.1)))

@@ -174,5 +174,7 @@ it('refines the exact material segment without creating a fold or sampling an ac
   expect(meshLine(b, a, 40)).toEqual({ op: 'subdivide', a: b, b: a });
   expect(meshLine(a, null, 40)).toBeNull();
   expect(meshLine(a, b, 1)).toBeNull();
+  expect(meshLine(b, b, 0, a)).toEqual({ op: 'subdivide', a, b });
+  expect(meshLine(b, a, 0, a)).toBeNull();
   expect(meshLine(a, [0, a[1] + 1e-8], 40)).toBeNull();
 });

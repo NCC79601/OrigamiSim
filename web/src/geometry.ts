@@ -61,7 +61,9 @@ export function meshLine(
   a: UV,
   b: UV | null,
   travel: number,
+  start?: UV,
 ): Extract<Op, { op: 'subdivide' }> | null {
-  if (!b || travel < 3 || Math.hypot(b[0] - a[0], b[1] - a[1]) <= 5e-8) return null;
+  if (start) a = start;
+  if (!b || (!start && travel < 3) || Math.hypot(b[0] - a[0], b[1] - a[1]) <= 5e-8) return null;
   return { op: 'subdivide', a, b };
 }
