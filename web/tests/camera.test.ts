@@ -10,6 +10,22 @@ import {
 import { expect, it } from 'vitest';
 import { PaperCamera } from '../src/camera';
 
+it('frames standing paper without replacing a manual viewpoint', () => {
+  const c = camera();
+  const original = c.quaternion.clone();
+  const points = new Float32Array([0.04, 0.04, 0, 0.17, 0.23, 0.11]);
+  c.frameModel(points, true);
+  expect(c.quaternion.equals(original)).toBe(false);
+  const middle = new Vector3(0.105, 0.135, 0.055);
+  expect(middle.clone().project(c).length()).toBeLessThan(1e-6);
+  c.frameModel(points, false);
+  expect(c.quaternion.equals(original)).toBe(true);
+  c.orbit(23, 42);
+  const q = c.quaternion.clone();
+  c.frameModel(points, true);
+  expect(c.quaternion.equals(q)).toBe(true);
+});
+
 function camera() {
   const c = new PaperCamera();
   c.resize(1000, 800);

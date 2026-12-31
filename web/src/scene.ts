@@ -3,6 +3,7 @@ import { AngleControl } from './angle-control';
 import type { Bending } from './bending';
 import { PaperCamera } from './camera';
 import { PaperDepth } from './depth';
+import { FoldControl } from './fold-control';
 import { PaperHandles } from './handles';
 import { LayerEditor } from './layer-editor';
 import { contains } from './layer-pick';
@@ -15,6 +16,7 @@ import { BrushPath, grip, Rim, reach, side } from './rim';
 /** Primary paper tools. Camera drags remain available in each mode. */
 export type Tool =
   | 'grab'
+  | 'fold'
   | 'pull'
   | 'pin'
   | 'clamp'
@@ -27,7 +29,7 @@ export type Tool =
   | 'refine';
 /** Hooks for the studio transport and selection UI. */
 export interface SceneCallbacks {
-  send: (command: Command) => void;
+  send: (command: Command) => boolean;
   pull: Bending;
   hint: (s: string) => void;
   selected: () => void;
@@ -78,6 +80,8 @@ export class PaperScene {
   readonly angles: AngleControl;
   private preview = false;
   readonly layers: LayerEditor;
+  /** Construction of a guided edit on the current sheet. */
+  readonly fold: FoldControl;
   private mesh: Mesh | null = null;
   private bench: Bench | null = null;
   private size: UV = [0.2, 0.2];
@@ -129,6 +133,14 @@ export class PaperScene {
       callbacks.selected,
       callbacks.hint,
     );
+    this.fold = new FoldControl(
+      this.world,
+      this.layers,
+      this.camera,
+      this.visible,
+      callbacks.selected,
+      (op) => callbacks.send({ type: 'commit', op }),
+    );
     this.renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
     canvas.style.touchAction = 'none';
     this.navigation = new ViewNavigation(canvas.parentElement ?? canvas, this.camera, () =>
@@ -159,6 +171,7 @@ export class PaperScene {
       'pointerleave',
       () => {
         this.hover = null;
+        this.fold.leave();
         this.hoveredPin = null;
         this.hoveredPanel = undefined;
         this.hoverCorner = null;
@@ -175,8 +188,28 @@ export class PaperScene {
 
   private motion = 0;
   private finishMotion: (() => void) | undefined;
+  private standing = false;
   /** Show accepted solver iterates on release. New input always picks the final state. */
-  show(mesh: Mesh, b: Bench, motion?: number[][], preview = false, seated = false) {
+  show(
+    mesh: Mesh,
+    b: Bench,
+    motion?: number[][],
+    preview = false,
+    seated = false,
+    standing?: boolean,
+  ) {
+    this.size = b.paper === 'square' ? [0.2, 0.2] : [0.21, 0.297];
+    this.table = new TableTargets(this.size, b.back);
+    this.camera.setPaper(...this.size);
+    // A free edit may move or refine the mesh. Keep the orbit pivot
+    // fixed so the next click still hits the same point on the paper.
+    if (
+      standing !== undefined &&
+      (standing !== this.standing || b.guided || this.bench?.paper !== b.paper)
+    ) {
+      this.standing = standing;
+      this.camera.frameModel(mesh.positions, standing);
+    }
     this.preview = preview;
     cancelAnimationFrame(this.motion);
     this.finishMotion = undefined;
@@ -210,9 +243,6 @@ export class PaperScene {
 
   private display(mesh: Mesh, b: Bench, seated = false) {
     this.bench = b;
-    this.size = b.paper === 'square' ? [0.2, 0.2] : [0.21, 0.297];
-    this.table = new TableTargets(this.size, b.back);
-    this.camera.setPaper(...this.size);
     if (
       !this.preview &&
       !b.grips?.length &&
@@ -245,6 +275,7 @@ export class PaperScene {
   configure(tool: Tool, mountain: boolean) {
     this.tool = tool;
     this.angles.enable(tool === 'angle');
+    this.fold.enable(tool === 'fold');
     this.hoveredPin = null;
     this.hoveredPanel = undefined;
     this.hover = null;
@@ -253,7 +284,11 @@ export class PaperScene {
     this.hoverEdge = null;
     this.cursor.hidden = true;
     this.layers.configure(
-      tool === 'pick' || tool === 'through' || tool === 'align' ? tool : null,
+      this.fold.selecting
+        ? 'pick'
+        : tool === 'pick' || tool === 'through' || tool === 'align'
+          ? tool
+          : null,
       mountain,
     );
     this.invalidate();
@@ -272,7 +307,8 @@ export class PaperScene {
   /** Reset the view without touching the material history. */
   resetCamera() {
     this.camera.reset();
-    if (this.mesh) this.camera.protectEdges(this.mesh.positions);
+    if (this.mesh && this.standing) this.camera.frameModel(this.mesh.positions, true);
+    else if (this.mesh) this.camera.protectEdges(this.mesh.positions);
     this.navigation.setPan(false);
     this.invalidate();
   }
@@ -289,6 +325,7 @@ export class PaperScene {
     this.points.dispose();
     this.handles.dispose();
     this.angles.dispose();
+    this.fold.dispose();
     this.layers.dispose();
     this.depth.dispose();
     this.sheet.dispose();
@@ -331,6 +368,7 @@ export class PaperScene {
       g = this.gesture;
     if (!m || !b) return;
     this.layers.render(this.scale, this.tolerance, this.hoveredPin);
+    this.fold.render(m, b);
     this.hands.forEach((marker, i) => {
       const at = b.grips?.[i];
       marker.hidden = !at;
@@ -340,6 +378,7 @@ export class PaperScene {
       marker.style.top = `${(1 - p.y) * 50}%`;
     });
     const focus = b.anchors.find((a) => a.at === this.selected)?.region;
+    this.sheet.showMarks(!this.standing || this.wire || this.tool !== 'grab');
     this.sheet.setClamps(
       b.anchors.flatMap((a) => (a.region ? [a.region] : [])),
       focus ?? this.hoveredPanel,
@@ -577,7 +616,13 @@ export class PaperScene {
       });
       return;
     }
-    if (pin) {
+    if (this.tool === 'fold') {
+      const add = e.button === 0 && e.shiftKey && this.fold.selecting && !this.navigation.panning;
+      if ((!pan || add) && this.fold.down(ray, this.bench, this.tolerance, e.altKey, add)) {
+        this.invalidate();
+        return;
+      }
+    } else if (pin) {
       this.gesture = { ...base, type: 'unpin', at: pin.at, panel: pin.panel };
     } else if (!pan && this.tool === 'refine') {
       const at = this.pick(ray);
@@ -914,6 +959,10 @@ export class PaperScene {
     const free = e.altKey || e.shiftKey || this.navigation.panning;
     this.hoverCorner = free ? null : (this.lipAt(ray) ?? this.cornerAt(ray));
     this.hoverEdge = free || this.hoverCorner ? null : this.gripAt(ray);
+    if (this.tool === 'fold' && this.bench) {
+      if (this.navigation.panning) this.fold.leave();
+      else this.fold.hover(ray, this.bench, e.altKey);
+    }
     if (this.tool === 'angle')
       this.angles.hover(ray, 12 / this.scale, this.bench?.panels[this.layers.locked ?? -1]);
     if (this.layers.editing) this.layers.hover(ray, this.tolerance);

@@ -1,7 +1,31 @@
-import type { Op } from './protocol';
+import type { FoldDocument, Op } from './protocol';
+
+/** The last whole-sheet turn sets the working view until the sheet
+ * returns to the table. Ordinary edits and the redo suffix cannot move it. */
+export function standingSheet(doc: FoldDocument) {
+  for (let i = doc.cursor - 1; i >= 0; i--) {
+    const edit = doc.ops[i];
+    if (edit?.op === 'bench' || edit?.op === 'unfold' || edit?.op === 'flip') return false;
+    if (edit?.op === 'turn' && edit.scope === 'sheet')
+      return Math.abs(Math.abs(edit.angle) - Math.PI) > 1e-10;
+  }
+  return false;
+}
+
 /** Describe user actions independently of the selected view. */
 export function stepName(op: Op): string {
   switch (op.op) {
+    case 'turn': {
+      const kind =
+        op.scope === 'sheet'
+          ? 'Turn sheet'
+          : op.inside
+            ? 'Fold inside'
+            : op.scope === 'stack'
+              ? 'Fold stack'
+              : 'Fold flap';
+      return `${kind} · ${Math.round((op.angle * 180) / Math.PI)}°${op.match ? ' · Match' : ''}`;
+    }
     case 'bench':
       return op.paper === 'square' ? 'Square sheet' : 'A4 sheet';
     case 'resume':

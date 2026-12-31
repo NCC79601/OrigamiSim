@@ -229,6 +229,43 @@ A pressure imprint changes individual hinge rest angles. After
 divides that cell for clamping and construction. A gap leaves the two
 sides connected. The brush can add more memory on later passes.
 
+## Guided turns
+
+A guided turn records material picks and angular travel. The working
+layout contains convex material cells, their current isometric maps and
+a proposed layer order. It is derived from the operation prefix. The
+displayed mesh includes thickness offsets and elastic deformation, so a
+pick is evaluated in the material chart before locating the next axis.
+Connected components grow through common vertices off the axis. A cut
+interpolates each shared edge once. A normal flat turn reverses the
+moving packet. An inside turn reverses the two subpackets separately
+and inserts them between stationary neighbours at the hinge.
+
+A full geometric turn would place faces exactly on top of each other.
+To initialize a separated shell, nested rims move apart in the working
+plane. The mesh shares corner and midpoint samples across the seam.
+Projected vertex–face and edge–edge constraints lift the layers in
+order. A bounded position projection tests triangle normals and edge
+cross products as candidate separating axes, limits strain and opens
+hinges away from the angle branch cut. Four initial spacings are tried
+at most. The layout is limited to 128 cells, 640 vertices and 24,000
+nearby triangle pairs per projection. These are interactive resource
+limits. A failure leaves the preceding state intact.
+
+The relaxed mesh uses the ordinary elastic, contact and table terms.
+Up to three batches of three damped iterations are accepted if energy
+falls after clearance correction, no vertex moves more than 2 mm from
+the guided pose and the resulting shell passes the geometry checks.
+These include the 5% edge strain bound, hinge clearance, disjoint
+feature distance and edge penetration through triangle interiors.
+
+This is an endpoint construction. It does not establish a collision-free
+trajectory through a closed pocket or prove that every intermediate
+state can be reached by hand. A legal fold may be rejected if the
+proposed layer order or the local separation solver fails. The working
+layout ends at a free edit. Subsequent tools receive the connected
+shell, its crease memory and its material coordinates.
+
 ## Replay the experiment
 
 **Save** stores a JSON operation history. **Open** validates the operations,

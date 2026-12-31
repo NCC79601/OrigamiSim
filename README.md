@@ -18,6 +18,21 @@ Open [the studio](http://127.0.0.1:8765). The server binds to loopback.
 Stop it with Ctrl+C. For live frontend editing run `make serve` after a build
 and run `make dev` in a second terminal.
 
+## Fold a packet or turn up one flap
+
+Choose **Fold** (`T`) on a new sheet. Click two points for the axis, click
+the part to move and choose **Apply**. Use **Match** to bring two points
+together. **Flap** follows the connected material up to the axis. **Stack**
+folds every layer on that side. **Inside** tucks a doubled rim between its
+neighbours. Try a smaller angle to leave a flap standing, then **Sheet** to
+turn the model on the table.
+
+This tool constructs a target and relaxes the resulting shell. It checks
+each pose. The motion between poses is not simulated. You can continue
+with the free tools. To resume guided folds, undo any intervening free edits.
+Open **History** and go back a step to **Preview next fold** in a recording.
+See [Studio controls](docs/src/studio.md) for layer selection and editing.
+
 ## Try a partial fold
 
 Start with the blank 200 × 200 mm square. A4 (210 × 297 mm) is also

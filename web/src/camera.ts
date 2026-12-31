@@ -54,6 +54,7 @@ export class PaperCamera extends OrthographicCamera {
 
   /** Switch projection while preserving the scale and location of the centre plane. */
   setPerspective(enabled: boolean) {
+    this.automatic = false;
     this.usePerspective = enabled;
   }
 
@@ -112,8 +113,51 @@ export class PaperCamera extends OrthographicCamera {
     this.lens.updateProjectionMatrix();
   }
 
+  // A model stood on edge needs an orbit centre on the folded paper.
+  // Keep a manually chosen view untouched when the document changes.
+  private modelCenter: Vector3 | null = null;
+  private automatic = true;
+
+  /** Frame a turned sheet from an oblique angle and restore the editing view on return. */
+  frameModel(positions: Float32Array, standing: boolean) {
+    if (!standing) {
+      if (this.modelCenter && this.automatic) this.reset();
+      else if (this.modelCenter) {
+        this.modelCenter = null;
+        this.place();
+      }
+      return;
+    }
+    if (!this.automatic || !positions.length) return;
+    this.shift.set(0, 0);
+    this.follow.set(0, 0);
+    this.quaternion
+      .setFromAxisAngle(this.axis.set(0, 0, 1), -0.28)
+      .multiply(this.step.setFromAxisAngle(this.axis.set(1, 0, 0), 1.11));
+    const inverse = this.quaternion.clone().invert();
+    const min = new Vector3(Infinity, Infinity, Infinity);
+    const max = new Vector3(-Infinity, -Infinity, -Infinity);
+    const point = new Vector3();
+    for (let i = 0; i < positions.length; i += 3) {
+      point.fromArray(positions, i).applyQuaternion(inverse);
+      min.min(point);
+      max.max(point);
+    }
+    this.modelCenter = min.clone().lerp(max, 0.5).applyQuaternion(this.quaternion);
+    const size = max.sub(min);
+    const { x, y } = this.canvasSize;
+    this.zoom = Math.min(
+      2.5,
+      Math.max(0.45, Math.min((x * 0.64) / size.x, (y * 0.61) / size.y) / this.fit),
+    );
+    this.updateLenses();
+    this.place();
+  }
+
   /** Restore the current sheet’s initial framing, projection and orientation. */
   reset() {
+    this.modelCenter = null;
+    this.automatic = true;
     this.usePerspective = false;
     this.shift.set(0, 0);
     this.follow.set(0, 0);
@@ -125,6 +169,7 @@ export class PaperCamera extends OrthographicCamera {
 
   /** Centre the sheet and look along a world axis, keeping the current zoom. */
   align(view: AxisView) {
+    this.automatic = false;
     const xTurn = view === 'top' || view === 'bottom';
     const axis = this.axis.set(xTurn ? 1 : 0, xTurn ? 0 : 1, 0);
     const quarterTurns = { front: 0, back: 2, left: -1, right: 1, top: -1, bottom: 1 };
@@ -138,6 +183,7 @@ export class PaperCamera extends OrthographicCamera {
   orbit(dx: number, dy: number) {
     const distance = Math.hypot(dx, dy);
     if (!distance) return;
+    this.automatic = false;
     // The camera moves opposite the visible near side of the sheet.
     this.axis.set(-dy, -dx, 0).divideScalar(distance);
     this.step.setFromAxisAngle(this.axis, distance * radiansPerPixel);
@@ -147,6 +193,7 @@ export class PaperCamera extends OrthographicCamera {
 
   /** Move the image by CSS pixels, positive right and down. */
   pan(dx: number, dy: number) {
+    this.automatic = false;
     this.shift.x -= dx / this.pixelsPerMeter;
     this.shift.y += dy / this.pixelsPerMeter;
     this.place();
@@ -189,13 +236,16 @@ export class PaperCamera extends OrthographicCamera {
 
   private place() {
     const { x, y } = this.shift;
-    this.position.set(x, y, 1).applyQuaternion(this.quaternion).add(this.center);
+    this.position
+      .set(x, y, 1)
+      .applyQuaternion(this.quaternion)
+      .add(this.modelCenter ?? this.center);
     this.up.set(0, 1, 0).applyQuaternion(this.quaternion);
     this.updateMatrixWorld();
     this.lens.position
       .set(x, y, perspectiveRadius)
       .applyQuaternion(this.quaternion)
-      .add(this.center);
+      .add(this.modelCenter ?? this.center);
     this.lens.quaternion.copy(this.quaternion);
     this.lens.up.copy(this.up);
     this.lens.updateMatrixWorld();
@@ -218,6 +268,7 @@ export class PaperCamera extends OrthographicCamera {
 
   /** Zoom optically, keeping an optional world point fixed under the pointer. */
   magnify(delta: number, focus?: Vector3) {
+    this.automatic = false;
     const old = this.zoom;
     this.zoom = Math.max(0.45, Math.min(4, old * Math.exp(-0.0015 * delta)));
     if (focus) {

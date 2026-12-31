@@ -32,6 +32,7 @@
   </header>
   <nav class="toolbar nav nav-pills bg-body" aria-label="Paper tools">
     <button type="button" class="nav-link" id="grab" data-tool="grab" title="Match corners or edges · G"><i data-lucide="hand"></i>Grab</button>
+    <button type="button" class="nav-link" id="fold" data-tool="fold" title="Guided fold · T" disabled><i data-lucide="fold-horizontal"></i>Fold</button>
     <button type="button" class="nav-link" id="pick" data-tool="pick" title="Select one or more faces · L"><i data-lucide="layers"></i>Layer</button>
     <button type="button" class="nav-link" id="hold" data-tool="hold" title="Hold up to two points · H"><i data-lucide="grab"></i>Hold</button>
     <button type="button" class="nav-link" id="pull" data-tool="pull" title="Move a single point freely · D"><i data-lucide="move"></i>Pull</button>
@@ -54,15 +55,35 @@
         <button type="button" class="btn btn-light" id="zero" title="Set zero degrees">Flat</button>
         <button type="button" class="btn-close" id="endTurn" aria-label="Deselect crease"></button>
       </div>
+      <div id="foldOptions" class="hstack gap-1 flex-wrap justify-content-center" hidden>
+        <fieldset class="btn-group" aria-label="Fold construction">
+          <button type="button" id="foldAxis" class="btn btn-light" title="Pick two points on the fold line" aria-pressed="true">Axis</button>
+          <button type="button" id="foldMatch" class="btn btn-light" title="Bisect the gap between two points" aria-pressed="false">Match</button>
+        </fieldset>
+        <select class="form-select form-select-sm w-auto" id="foldScope" aria-label="What to move" title="Flap moves connected pieces. Stack moves everything on one side. Sheet turns the entire model.">
+          <option value="flap">Flap</option>
+          <option value="stack">Stack</option>
+          <option value="sheet">Sheet</option>
+        </select>
+        <div class="input-group input-group-sm">
+          <input class="form-control text-end" type="number" id="foldDegrees" min="-180" max="180" step="any" value="180" aria-label="Fold travel in degrees" title="Positive lifts, negative lowers">
+          <span class="input-group-text">°</span>
+        </div>
+        <button type="button" id="foldReverse" class="btn btn-light" title="Reverse travel" aria-label="Reverse fold"><i data-lucide="arrow-up-down"></i></button>
+        <label class="form-check" id="insideRow" title="Insert the flap between layers on a full fold"><input type="checkbox" class="form-check-input" id="foldInside">Inside</label>
+        <button type="button" class="btn btn-light" id="foldReset" title="Clear the fold line and faces">Reset</button>
+      </div>
       <div id="lock" class="hstack" hidden>
         <span id="layer" class="text-body-secondary px-2" aria-live="polite"></span>
         <button type="button" class="btn btn-light" id="next" title="Cycle through the layers at this point">Next</button>
         <button type="button" class="btn btn-light" id="toggleFace" title="Add the focused face">Add</button>
+        <button type="button" class="btn btn-light" id="foldOnly" title="Use just the focused face" hidden>Only</button>
         <button type="button" class="btn btn-light dropdown-toggle" id="selectionCount" aria-controls="selectionMenu" title="Review selected faces"><span id="selectedNumber"></span> <span class="detail">selected</span></button>
         <button type="button" class="btn btn-primary" id="merge" title="Merge selected faces until split">Merge</button>
         <button type="button" class="btn btn-light" id="split" title="Detach the focused face from this stack" hidden>Split face</button>
         <button type="button" class="btn btn-light" id="splitStack" title="Separate the entire stack" hidden>Split stack</button>
       </div>
+      <button type="button" class="btn btn-primary" id="foldApply" title="Apply this geometric fold" hidden disabled>Apply</button>
       <button type="button" class="btn btn-primary" id="liftFlap" title="Lift this folded corner" hidden>Lift</button>
       <button type="button" class="btn btn-primary" id="spread" title="Open the lifted fold" hidden>Spread</button>
       <button type="button" class="btn btn-light" id="lower" title="Press the selection toward the table" hidden>Press down</button>
@@ -129,6 +150,11 @@
     </section>
     <section class="popup card shadow" id="timeline" hidden>
       <div class="d-flex justify-content-between align-items-center"><h2>History</h2><span class="badge text-bg-light" id="count"></span></div>
+      <fieldset class="btn-group" aria-label="Step through history">
+        <button type="button" id="previousStep" class="btn btn-light" title="Show the preceding step">Previous</button>
+        <button type="button" id="nextStep" class="btn btn-light" title="Show the following step">Next step</button>
+      </fieldset>
+      <button type="button" class="btn btn-light text-primary border" id="previewFold" hidden>Preview next fold</button>
       <ol class="list-group list-group-flush" id="history"></ol>
     </section>
     <section id="diagnostics" class="popup bottom card shadow" hidden>
@@ -136,6 +162,12 @@
       <p id="mesh"></p><p id="memory"></p><div id="readout"></div>
     </section>
     <section id="instructions" class="popup bottom card shadow" hidden>
+      <h2>Guided folds</h2>
+      <p><kbd>T</kbd> Start on blank paper. Pick two points along the Axis or Match two points. Click the side to move. Use Next and Only to reach a hidden flap, or Add for several faces.</p>
+      <p>Start an Axis at a corner. Blue dots bisect its angles. Hold Alt for a free point. Reset clears the line and faces. Escape leaves Fold.</p>
+      <p>Flap moves connected paper. Stack folds the whole side. Sheet turns everything. Enter degrees to lift, negative to lower. Inside tucks a full fold between layers. Apply checks the resulting shape. Collisions along the motion between folds can still occur.</p>
+      <p>Continue with Fold or switch to free folding. Undo free edits to resume guided folds. Click any History step to revisit it.</p>
+      <p>In History, go back one step and choose Preview next fold. Next step preserves the remaining steps. Applying an edit replaces them. Escape closes the preview.</p>
       <h2>Fold by hand</h2>
       <p><kbd>G</kbd> Grab a corner or edge. Brush along the bend in one or more passes or press the full bend. Let go to stop early.</p>
       <p><kbd>H</kbd> Hold up to two points. Drag either one to adjust it. Scroll for depth. Click a held point to release it.</p>

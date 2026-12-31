@@ -53,6 +53,10 @@ export function describeTool(tool: Tool, b: Bench, layers: ToolSelection, canLif
   const toggle = element<HTMLButtonElement>('toggleFace');
   toggle.hidden = !state.toggle;
   toggle.disabled = !state.canToggle;
+  element('foldOnly').hidden =
+    tool !== 'fold' || !layers.active || (layers.isSelected && layers.selected.length === 1);
+  element('foldOptions').hidden = tool !== 'fold';
+  element('foldApply').hidden = tool !== 'fold';
   const merge = element<HTMLButtonElement>('merge');
   merge.hidden = !state.merge;
   merge.disabled = !state.canMerge;
@@ -96,6 +100,11 @@ export function describeTool(tool: Tool, b: Bench, layers: ToolSelection, canLif
     btn.classList.toggle('active', active);
     btn.disabled = !toolAllowed(btn.dataset.tool as Tool, b);
   }
+  const fold = element<HTMLButtonElement>('fold');
+  fold.disabled ||= !b.guided;
+  fold.title = fold.disabled
+    ? 'Start on a blank sheet or undo free edits to continue guided folds'
+    : 'Guided fold · T';
   const clamp = element<HTMLButtonElement>('clamp');
   element<HTMLButtonElement>('angle').disabled = held || !b.creases?.length;
   clamp.disabled = held || b.panels.length < 2;
@@ -156,20 +165,41 @@ export function timeline(doc: FoldDocument, jump: (cursor: number) => void) {
   element('count').textContent = `${cursor} / ${ops.length}`;
   element<HTMLButtonElement>('undo').disabled = cursor === 0;
   element<HTMLButtonElement>('redo').disabled = cursor === ops.length;
+  const previous = element<HTMLButtonElement>('previousStep');
+  const next = element<HTMLButtonElement>('nextStep');
+  element('previewFold').hidden = ops[cursor]?.op !== 'turn';
+  previous.disabled = cursor === 0;
+  previous.onclick = () => jump(cursor - 1);
+  next.disabled = cursor === ops.length;
+  next.onclick = () => jump(cursor + 1);
+
+  // Keep the current step and a few upcoming actions in view. Long histories
+  // are paged locally without seeking or assembling thousands of DOM nodes.
   const list = element('history');
-  list.replaceChildren();
-  const last = Math.min(ops.length, cursor + 4);
-  for (let i = last; i >= Math.max(0, last - 30); i--) {
-    const entry = document.createElement('li'),
-      button = row(''),
-      number = document.createElement('span');
-    number.textContent = String(i).padStart(2, '0');
-    const op = ops[i - 1];
-    button.append(number, op ? stepName(op) : 'Blank paper');
-    if (cursor === i) button.setAttribute('aria-current', 'step');
-    if (i > cursor) button.classList.add('text-body-secondary');
-    button.onclick = () => jump(i);
-    entry.append(button);
-    list.append(entry);
+  function page(last: number) {
+    const first = Math.max(0, last - 30);
+    list.replaceChildren();
+    const item = (label: string, click: () => void) => {
+      const entry = document.createElement('li'),
+        button = row(label);
+      button.onclick = click;
+      entry.append(button);
+      list.append(entry);
+      return button;
+    };
+    if (last < ops.length) item('Later steps ↑', () => page(Math.min(ops.length, last + 30)));
+    for (let i = last; i >= first; i--) {
+      const number = document.createElement('span');
+      number.textContent = String(i).padStart(2, '0');
+      const op = ops[i - 1];
+      const button = item(op ? stepName(op) : 'Blank paper', () => jump(i));
+      button.prepend(number);
+      button.dataset.step = String(i);
+      if (cursor === i) button.setAttribute('aria-current', 'step');
+      if (i > cursor) button.classList.add('text-body-secondary');
+    }
+    if (first > 0) item('Earlier steps ↓', () => page(first));
+    element('timeline').scrollTop = 0;
   }
+  page(Math.min(ops.length, cursor + 4));
 }

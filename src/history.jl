@@ -47,7 +47,7 @@ function read_op(raw)::Operation
     kind=field(raw, "op")
     kind=="resume" && return Resume()
     kind in
-    ("bench", "score", "mark", "anchor", "unpin", "pull",
+    ("turn", "bench", "score", "mark", "anchor", "unpin", "pull",
         "lower", "press", "angle", "merge", "split",
         "hold", "letgo", "lift", "spread", "refine", "settle",
         "edge", "sweep", "point", "unfold", "flip") ||

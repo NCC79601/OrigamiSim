@@ -1,11 +1,11 @@
-import type { Ray, Scene } from 'three';
+import type { Ray, Scene, Vector3 } from 'three';
 import { contains, LayerPick } from './layer-pick';
 import { LayerView } from './layer-view';
 import { alignEdges, nearestEdge, snapPoint, through } from './panel-guides';
 import type { Bench, Mesh, Op, UV } from './protocol';
 
 const gap = (a: UV, b: UV) => Math.hypot(a[0] - b[0], a[1] - b[1]);
-type Sample = { panel: number; at: UV; others?: UV[] };
+type Sample = { panel: number; at: UV; others?: UV[]; saved?: { at: UV; linked: number[] } };
 // Before a complete crease exists, one material panel can appear at
 // several depths. Match each hit to the nearest UV on that same panel.
 function owns(sample: Sample, at: UV) {
@@ -135,7 +135,8 @@ export class LayerEditor {
     this.mesh = mesh;
     this.reset();
   }
-  private get pick() {
+  /** Shared ray and material lookup for projected fold guides. */
+  get pick() {
     if (!this.mesh) throw new Error('No mesh');
     this.cache ??= new LayerPick(this.mesh, this.panels);
     return this.cache;
@@ -170,10 +171,99 @@ export class LayerEditor {
     return this.members.map(({ at }) => [...at]);
   }
 
+  /** Preserve exact history coordinates when a seam handle was drawn inside a face. */
+  get turnSeeds(): UV[] {
+    return this.members.map((sample) => [...(sample.saved?.at ?? sample.at)]);
+  }
+
+  /** Restore a fold's material seeds without redirecting hidden ones onto the
+   * first ray hit. A shared seed still denotes one point in the document. */
+  restoreSeeds(
+    points: readonly UV[],
+    rayThrough: (p: Vector3) => Ray,
+    side: (p: Vector3) => number,
+  ) {
+    this.clear();
+    if (!this.mesh) return false;
+    const seeds: Sample[] = [];
+    for (const original of points) {
+      const owners = this.panels.flatMap((poly, i) => (contains(poly, original) ? [i] : []));
+      const source = this.position(original);
+      if (!source) return false;
+      let chosen: Sample | undefined;
+      for (const panel of owners) {
+        const poly = this.panels[panel];
+        if (!poly) continue;
+        const middle = centroid(poly);
+        const boundary = poly.some(([x, y], i) => {
+          const q = poly[(i + 1) % poly.length];
+          if (!q) return false;
+          const dx = q[0] - x,
+            dy = q[1] - y;
+          return (
+            Math.abs((original[0] - x) * dy - (original[1] - y) * dx) <= 5e-8 * Math.hypot(dx, dy)
+          );
+        });
+        // Inset only the handle. Stay on the original moving side even for
+        // a thin tip, where the panel centroid may be across the fold axis.
+        let at: UV = [...original];
+        if (boundary) {
+          let t = Math.min(0.12, 0.003 / gap(original, middle));
+          const signed = side(source);
+          for (let n = 0; n < 16; n++, t /= 2) {
+            const inset: UV = [
+              original[0] + (middle[0] - original[0]) * t,
+              original[1] + (middle[1] - original[1]) * t,
+            ];
+            const p = this.pick.path(panel, inset, inset)[0];
+            if (
+              p &&
+              side(p) * signed > 0 &&
+              owners.every((i) => i === panel || !contains(this.panels[i] ?? [], inset))
+            ) {
+              at = inset;
+              break;
+            }
+          }
+        }
+        if (!this.pick.path(panel, at, at).length) continue;
+        chosen = {
+          panel,
+          at,
+          saved: { at: [...original], linked: owners.filter((i) => i !== panel) },
+        };
+        if (!boundary || gap(at, original) > 5e-8) break;
+      }
+      if (!chosen) return false;
+      seeds.push(chosen);
+    }
+    const first = seeds[0];
+    if (first) {
+      const pos = this.pick.path(first.panel, first.at, first.at)[0];
+      if (!pos) return false;
+      const stack = this.hits(rayThrough(pos));
+      const i = stack.findIndex((s) => s.panel === first.panel && gap(s.at, first.at) < 5e-7);
+      // A tangent view may not intersect the selected triangle. Keep the UV
+      // focus even then, rather than inventing an unrelated visible sample.
+      this.stack = i < 0 ? [first] : stack;
+      this.index = Math.max(0, i);
+      this.stack[this.index] = first;
+    }
+    this.members = seeds;
+    return true;
+  }
+
   /** Whether the focused face already belongs to the selection. */
   get isSelected(): boolean {
     const hit = this.stack[this.index];
     return !!hit && this.members.some((sample) => sameFace(sample, hit));
+  }
+
+  /** Keep only the focused layer, even when it is behind the visible paper. */
+  only() {
+    const hit = this.stack[this.index];
+    if (hit) this.members = [hit];
+    this.reset();
   }
 
   /** Add or remove the focused layer without changing depth. */
@@ -218,8 +308,12 @@ export class LayerEditor {
   /** Locate a saved pin or bond between mesh nodes using its material UV. */
   position(at: UV) {
     if (!this.mesh) return undefined;
-    const i = this.panels.findIndex((poly) => contains(poly, at));
-    return i < 0 ? undefined : this.pick.path(i, at, at)[0];
+    for (const [i, panel] of this.panels.entries()) {
+      if (!contains(panel, at)) continue;
+      const p = this.pick.path(i, at, at)[0];
+      if (p) return p;
+    }
+    return undefined;
   }
 
   /** Return an interior sample of the selected face. A Next preview alone
@@ -400,6 +494,17 @@ export class LayerEditor {
       this.showFace(sample, scale);
       this.view.dot(this.position(sample.at), 9 / scale, 'member');
     }
+    // A material seam may carry two or more connected panels. Show all
+    // owners without duplicating the seed in the selection list.
+    const painted = new Set(this.members.map((s) => s.panel));
+    if (current) painted.add(current.panel);
+    for (const sample of this.members) {
+      for (const panel of sample.saved?.linked ?? []) {
+        if (painted.has(panel)) continue;
+        painted.add(panel);
+        this.showFace({ panel, at: sample.at }, scale);
+      }
+    }
     const cursor = this.cursor;
     if (this.mode !== 'pick' || !cursor || (current && sameFace(cursor, current))) return;
     if (!this.members.some((s) => sameFace(s, cursor))) this.showFace(cursor, scale);
@@ -454,6 +559,10 @@ export class LayerEditor {
       dot(chord.a);
       dot(chord.b);
     }
+  }
+  /** Restrict the current wash to the selected side of a projected fold axis. */
+  clipSelection(x: number, y: number, offset: number) {
+    this.view.clip(x, y, offset);
   }
   /** Release the preview resources. */
   dispose() {

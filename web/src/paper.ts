@@ -117,8 +117,22 @@ export class Sheet extends THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial
     this.grid.visible = enabled;
   }
 
+  private markVisible = true;
+
+  /** Hide editing ink when inspecting the assembled model. */
+  showMarks(on: boolean) {
+    if (on === this.markVisible) return;
+    this.markVisible = on;
+    this.syncOverlay();
+  }
+
   private get overlayEnabled() {
-    return this.showGrid.value || !!this.marks || !!this.clamps.length || !!this.hover;
+    return (
+      this.showGrid.value ||
+      (this.markVisible && !!this.marks) ||
+      !!this.clamps.length ||
+      !!this.hover
+    );
   }
 
   private updateTint() {

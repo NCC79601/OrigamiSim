@@ -55,8 +55,20 @@ export interface CreaseRun {
   rest: number;
   pressed: boolean;
 }
+/** Geometric travel about a projected line. The picks are in material metres. */
+export interface Turn {
+  op: 'turn';
+  a: UV;
+  b: UV;
+  points: UV[];
+  angle: number;
+  scope: 'flap' | 'stack' | 'sheet';
+  match?: boolean;
+  inside?: boolean;
+}
 /** Derived information for free folding on a table. */
 export interface Bench {
+  guided?: boolean;
   paper: Stock;
   held: EdgeGrip | PointGrip | null;
   back: boolean;
@@ -81,6 +93,7 @@ export interface Bench {
 }
 /** One atomic user edit. */
 export type Op =
+  | Turn
   | { op: 'bench'; paper?: Stock }
   | { op: 'press'; refine?: boolean; adaptive?: boolean; dense?: boolean; quality?: boolean }
   | { op: 'resume' | 'settle' | 'flip' }
@@ -150,7 +163,7 @@ export interface FrameState {
   canResume?: boolean;
 }
 /** Current application protocol. Handshake mismatches require a refresh. */
-export const VERSION = '2.9.0';
+export const VERSION = '2.10.0';
 /** Parse a full little-endian mesh, validating sizes before creating views. */
 export function decodeMesh(buffer: ArrayBuffer): Mesh {
   if (buffer.byteLength < 16) throw new Error('Truncated header');
