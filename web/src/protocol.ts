@@ -88,17 +88,25 @@ export type Op =
   | { op: 'unpin'; raised?: boolean }
   | { op: 'lower'; points: UV[]; adaptive?: boolean; dense?: boolean; quality?: boolean }
   | { op: 'lift' | 'spread'; at: UV; progress: number }
-  | { op: 'hold'; at: UV; path: Delta[] }
+  | { op: 'hold'; at: UV; path: Delta[]; interactive?: boolean }
   | { op: 'letgo'; at?: UV }
   | { op: 'merge'; points: UV[]; stack?: boolean }
   | { op: 'split'; points: UV[]; group?: boolean }
-  | { op: 'refine'; points: UV[]; quality?: boolean; path?: UV[]; radius?: number }
+  | { op: 'refine'; relax?: boolean; points: UV[]; quality?: boolean; path?: UV[]; radius?: number }
   | { op: 'merge' | 'split'; a: UV; b: UV }
   | { op: 'angle'; a: UV; b: UV; angle: number; stack?: boolean }
   | ({ op: 'mark'; inside: UV; guide: 'through' | 'align' } & Score)
   | ({ op: 'score' } & Score)
   | ({ op: 'anchor' } & Anchor)
-  | { op: 'pull'; at: UV; others?: UV[]; path: Delta[]; refine?: boolean; quality?: boolean }
+  | {
+      op: 'pull';
+      interactive?: boolean;
+      at: UV;
+      others?: UV[];
+      path: Delta[];
+      refine?: boolean;
+      quality?: boolean;
+    }
   | PointGrip
   | EdgeGrip
   | Sweep;
@@ -117,6 +125,7 @@ export type Command =
       others?: UV[];
       refine?: boolean;
       hold?: boolean;
+      interactive?: boolean;
       quality?: boolean;
       delta: Delta;
       finish: boolean;
@@ -141,7 +150,7 @@ export interface FrameState {
   canResume?: boolean;
 }
 /** Current application protocol. Handshake mismatches require a refresh. */
-export const VERSION = '2.8.0';
+export const VERSION = '2.9.0';
 /** Parse a full little-endian mesh, validating sizes before creating views. */
 export function decodeMesh(buffer: ArrayBuffer): Mesh {
   if (buffer.byteLength < 16) throw new Error('Truncated header');

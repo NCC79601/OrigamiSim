@@ -128,8 +128,11 @@ Choose **Pull** or hold Alt while grabbing to lift a single node. Scroll during 
 Letting go pauses the shape at the last iteration so you can move your
 hand elsewhere. On an unsupported sheet a point pull can move the entire
 sheet. Use **Pin** to fix the picked material location. A point inside a face
-or along an edge inserts a vertex there. A pick that would create a
-sliver can be rejected. Move it slightly or choose a nearby vertex.
+or along an edge inserts a vertex there. If the ordinary cut would create a sliver, the
+solver first tries a local cut with a 0.4 mm minimum altitude. It can
+also snap to a safe point on the same triangle within 1.25 mm on the
+flat sheet and 1.5 mm in space. The lock shows the actual pin site.
+If no such site exists, choose a nearby vertex.
 
 Stay in **Pin** and click several times to hold up to 32 points or panels.
 Click a lock to remove it. **Clamp panel** becomes available when a
@@ -176,7 +179,10 @@ the connections of a larger group. Pull one flap after splitting to
 open the gap. Release all groups before unfolding.
 
 The solver looks for unobstructed overlap in a common projection and
-joins adjacent pairs in order of estimated travel. Temporary springs
+joins adjacent pairs in order of estimated travel. When a curved edge
+alone appears to obstruct a join, the studio tests the local normals
+of the selected faces. Each alternative must retain at least 98% of
+the projected area and pass the complete obstruction test. Temporary springs
 bring the faces together under contact. A second registration on the
 seated overlap tightens permanent springs to 500 N/m. The entire
 operation rolls back if the selected faces cannot connect or a sampled
@@ -324,7 +330,15 @@ on a clamp, a point pin or a fully constrained triangle is rejected.
 The recorded path contains absolute target displacements from the initial
 grab position, each at most 400 mm. Each change is divided into nominal
 8 mm increments, capped at 24. Each increment allows up to six damped
-Gauss–Newton iterations. During pulls an existing score or opened imprint remembers
+Gauss–Newton iterations. On meshes above 180 vertices, interactive
+pulls and holds use one iteration per intermediate increment and
+the regular budget for the last target. A hold also uses the full budget
+for its first moving increment to seat the grip. When a step would stretch or
+compress an edge by more than 5%, the solver retries it with a stiffer
+membrane, as it does under pressure. Fewer intermediate iterations can
+change the trajectory. The recorded schedule and displacement samples
+are replayed in order. Older paths retain their full budgets.
+During pulls an existing score or opened imprint remembers
 a stronger bend in its original direction.
 
 An edge grip uses springs at the entire moving boundary and temporary
@@ -395,7 +409,10 @@ packs only the free rows and columns and evaluates energy alone during
 backtracking. A cached set of candidate pairs remains valid while each
 vertex and trial endpoint stay inside its buffered box. Rebuilding the
 set includes the full swept segment. This retains the step limits and
-the order of the contact forces.
+the order of the contact forces. Each bond indexes its material overlap
+triangles in 8 mm cells padded by the contact clearance. This limits
+the search for a contact witness without changing the final point
+and edge distance tests.
 
 **Flatten** applies the whole-sheet `press` operation. It lowers the platen towards 3 mm in 24 increments and updates
 existing scores and opened imprints. A local `sweep` can create memory on previously unscored
@@ -475,9 +492,12 @@ or rim grip can replace that last unused automatic level before cutting a panel.
 **Refine** chooses up to 96 samples from a deterministic low-discrepancy
 sequence, favouring clearance and well-shaped children. On registered
 flat stock, unconstrained interior edges can flip to improve the angles.
+The studio can also redistribute new interior samples before loading
+that sheet. Existing vertices stay in place. A redistributed flat mesh
+becomes the new basis for subsequent grips.
 Press **M** to paint a smaller area. The brush uses distances along
 the material chart of the starting panel. Manual samples persist.
-In a run of these subdivisions the parent has exactly the same linear
+In a run of subdivisions on a loaded sheet the parent has the same linear
 surface. Lift and spread use that parent to avoid locking the grip with
 extra in-plane constraints. Each accepted motion frame is interpolated
 to the requested resolution. Pressing and unloading solve on the full

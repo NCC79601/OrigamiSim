@@ -541,6 +541,15 @@ export class PaperScene {
     this.hoveredPin = null;
     this.hoveredPanel = undefined;
     this.callbacks.hint('');
+    // A reply can install a new mesh between paints. Hit-test against
+    // its locks even when the next animation frame has not run yet.
+    if (this.frame && !pan && this.bench.anchors.length) {
+      this.handles.supports(
+        this.mesh,
+        this.bench.anchors.map((a) => a.at),
+        null,
+      );
+    }
     const hand = this.bench.hand;
     const lip = e.altKey ? undefined : this.lipAt(ray);
     const grips = this.bench.grips ?? [];
@@ -790,6 +799,7 @@ export class PaperScene {
           type: 'commit',
           op: {
             op: 'refine',
+            relax: true,
             points: g.panel ? [g.path[0] as UV] : [],
             path: g.path,
             radius: g.radius,

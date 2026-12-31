@@ -112,6 +112,9 @@ export class PaperHandles {
 
   // Grip edges and panel-clamp locations are material samples, not nodes.
   private path(mesh: Mesh, a: UV, b: UV) {
+    if (this.sampling?.mesh !== mesh && this.sampling?.pick.refit(mesh)) {
+      this.sampling.mesh = mesh;
+    }
     if (this.sampling?.mesh !== mesh) {
       const [w, h] = extent(mesh);
       this.sampling = {

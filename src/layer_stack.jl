@@ -1,14 +1,14 @@
 # A bent hinge has a preferred closing direction even before its flap
 # passes vertical. The difference of the oriented normals points across
 # its opening. Unrelated panels use the nearer common projection instead.
-function _approach_pair(m, pa, pb, a, b)
+function _approach_pair(m, pa, pb, a, b; retry = false)
     x=m.positions
     na, nb=_bond_normal(x, _hit_face(m, a)), _bond_normal(x, _hit_face(m, b))
     dot=_dot3(na, nb)
     shared=count(p->in_panel(pa, p) && in_panel(pb, p), m.rest_uv)>=2
     across=dot<0 || (shared && dot<1-1e-10)
     n=across ? na-nb : na+nb
-    return _bond_region(m, pa, pb, a, b, n/sqrt(_normsq(n)), Inf)
+    return _bond_region(m, pa, pb, a, b, n/sqrt(_normsq(n)), Inf; retry)
 end
 
 function _bond_join!(group, i, j)
@@ -21,7 +21,7 @@ end
 # Solve on the adjacent layers, never across a third one. A minimum spanning
 # tree chooses the least travel among unobstructed overlaps. Sorting the input
 # by material position fixes the tie order independently of click order.
-function _bond_tree(b, points; stack = false)
+function _bond_tree(b, points; stack = false, retry = false)
     2<=length(points)<=8 || throw(ArgumentError("Choose two to eight faces."))
     m=b.mesh
     cells=_bond_cells(b)
@@ -40,7 +40,7 @@ function _bond_tree(b, points; stack = false)
             continue
         end
         pa, pb=panels[i], panels[j]
-        face=_approach_pair(m, pa, pb, a, c)
+        face=_approach_pair(m, pa, pb, a, c; retry = stack && (retry || length(uv)==2))
         if face isa ArgumentError
             length(uv)==2 && throw(face)
             continue
@@ -52,6 +52,11 @@ function _bond_tree(b, points; stack = false)
     selected=FaceBond[]
     for (_, i, j, face) in sort!(edges; by = first)
         _bond_join!(group, i, j) && push!(selected, face)
+    end
+    # Preserve the existing tree and click order on all successful replays.
+    # New candidate interfaces are considered only after a disconnected pass.
+    if !allequal(group) && stack && !retry
+        return _bond_tree(b, points; stack, retry = true)
     end
     allequal(group) ||
         throw(ArgumentError("Choose one stack of overlapping faces, including the layers between them."))
@@ -81,7 +86,7 @@ function apply_bonds(b, points, motion = nothing; stack = false)
     _close_bonds!(m, w, trial, (0.15, 0.8, 3.0, 12.0))
     bonds=copy(b.bonds)
     for g in guide
-        face=_approach_pair(m, g.left, g.right, g.a, g.b)
+        face=_approach_pair(m, g.left, g.right, g.a, g.b; retry = stack)
         face isa ArgumentError && throw(face)
         push!(bonds, face)
     end

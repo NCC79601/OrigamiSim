@@ -85,3 +85,98 @@ end
     @test_throws ArgumentError O.pin_mesh(cap, at)
     @test O.pin_mesh(full, V(0, 0)).positions==dense.positions
 end
+
+@testitem "Exact point pins keep the intended site near an edge and can be refined again" tags=[:unit] begin
+    const O=OrigamiSim
+    const V=O.PointUV
+    pin(p) = O.Anchor(p, false, V[], true)
+    b=O.active(O.History())
+    p=V(0.018, 0.00065)
+    @test_throws ArgumentError O.pin_mesh(b, p)
+    fixed=O.advance(b, pin(p))
+    @test only(fixed.anchors).at==p
+    @test fixed.mesh.rest_uv[fixed.mesh.pinned]==[p]
+    @test O.PIN_LOCAL_ALTITUDE<=O._min_altitude(fixed.mesh)<O.ADAPT_ALTITUDE
+    @test sheet_area(fixed.mesh)≈sheet_area(b.mesh)
+    refined=O.refine_sheet(
+        fixed, V[]; quality = true, path = [V(0.131, 0.16)], radius = 0.026)
+    @test length(refined.mesh.positions)>length(fixed.mesh.positions)
+    @test refined.mesh.rest_uv[refined.mesh.pinned]==[p]
+    q=V(0.066, 0.00017)
+    next=O.advance(refined, pin(q))
+    @test count(next.mesh.pinned)==2
+    @test p in next.mesh.rest_uv[next.mesh.pinned]
+    @test last(next.anchors).at[2]==0
+    @test abs(last(next.anchors).at[1]-q[1])<1e-12
+    @test O._min_altitude(next.mesh)>=O.PIN_LOCAL_ALTITUDE
+    @test O.advance(next, pin(q)).mesh.pinned[1:length(refined.mesh.pinned)]==refined.mesh.pinned
+end
+
+@testitem "Projected pins retain material memory, replay the request and toggle only by identity" tags=[:unit] begin
+    const O=OrigamiSim
+    const V=O.PointUV
+    const X=O.Offset3
+    pin(p) = O.Anchor(p, false, V[], true)
+    h=O.append_op(O.History(), O.Score(V(0, 0.1), V(0.2, 0.1), VALLEY))
+    b=O.active(h)
+    m=b.mesh
+    e=findfirst(==(VALLEY), m.crease_kinds)
+    i, j, _, _=m.hinge_edges[e]
+    mid=(m.rest_uv[i]+m.rest_uv[j])/2
+    p=mid+V(0, 0.00016)
+    @test_throws ArgumentError O.pin_mesh(b, p)
+    log=O.append_op(h, pin(p))
+    state=O.active(log)
+    anchor=only(state.anchors)
+    @test anchor.at≈mid
+    @test anchor.requested==p
+    @test only(O.bench_info(state).anchors).at==Tuple(anchor.at)
+    @test state.mesh.rest_uv[state.mesh.pinned]==[anchor.at]
+    @test count(==(VALLEY), state.mesh.crease_kinds)==count(==(VALLEY), m.crease_kinds)+1
+    @test O._min_altitude(state.mesh)>=O.PIN_LOCAL_ALTITUDE
+    replay=O.read_history(O.JSON.parse(O.JSON.json(O.document(log))))
+    @test O.active(replay).mesh.positions==state.mesh.positions
+    @test O.active(replay).mesh.pinned==state.mesh.pinned
+    @test isempty(O.active(O.append_op(replay, pin(p))).anchors)
+    @test isempty(O.advance(state, O.Anchor(anchor.at, false)).anchors)
+    @test_throws ArgumentError O.advance(state, pin(mid+V(0, 0.0002)))
+    @test count(state.mesh.pinned)==1
+    bent=deepcopy(b)
+    for (v, (u, w)) in pairs(bent.mesh.rest_uv)
+        bent.mesh.positions[v]=X(u, w, 0.2u*w)
+        bent.mesh.velocities[v]=X(w, u, u*w)
+    end
+    child=O.advance(bent, pin(p)).mesh
+    @test child.positions[end]≈(bent.mesh.positions[i]+bent.mesh.positions[j])/2
+    @test child.velocities[end]≈(bent.mesh.velocities[i]+bent.mesh.velocities[j])/2
+    @test child.positions[eachindex(m.positions)]==bent.mesh.positions
+end
+
+@testitem "Point pin fallback stays on the picked face and obeys distance and mesh limits" tags=[:unit] begin
+    const O=OrigamiSim
+    const V=O.PointUV
+    pin(p) = O.Anchor(p, false, V[], true)
+    b=O.active(O.History())
+    # Orthogonal projection here would make a sub-0.4 mm child.
+    # The closest feasible site lies slightly farther along that edge.
+    near=V(0.00029, 0.00026)
+    clipped=O.advance(b, pin(near))
+    @test length(clipped.mesh.positions)==length(b.mesh.positions)+1
+    @test sum(abs2, only(clipped.anchors).at-near)<sum(abs2, near)
+    @test O._min_altitude(clipped.mesh)≈O.PIN_LOCAL_ALTITUDE atol=1e-10
+    p=V(0.00013, 0.00010)
+    c=O.advance(b, pin(p))
+    @test only(c.anchors).at==V(0, 0)
+    @test c.mesh.rest_uv==b.mesh.rest_uv
+    @test !any(O.advance(c, pin(p)).mesh.pinned)
+    @test_throws ArgumentError O.advance(c, pin(0.8p))
+    @test_throws ArgumentError O.advance(b, pin(V(-0.0001, 0.0)))
+    stretched=deepcopy(b)
+    stretched.mesh.positions .*= 11
+    @test_throws ArgumentError O.advance(stretched, pin(p))
+    full=create_rect_mesh(paper_spec(:square); nx = 19, ny = 31)
+    sheet=O.BenchState(O.Score[], O.Anchor[], full, false, 0, 0.0, nothing, false, true)
+    @test length(full.positions)==O.DENSE_LIMIT
+    @test O.advance(sheet, pin(p)).mesh.pinned[1]
+    @test_throws ArgumentError O.advance(sheet, pin(V(0.002, 0.0)))
+end

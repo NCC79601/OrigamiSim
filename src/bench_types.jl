@@ -52,7 +52,9 @@ struct Anchor
     panel::Bool
     region::Vector{PointUV}
     exact::Bool
+    requested::PointUV
 end
+Anchor(at, panel, region, exact) = Anchor(at, panel, region, exact, at)
 Anchor(at, panel, region) = Anchor(at, panel, region, false)
 Anchor(at, panel) = Anchor(at, panel, PointUV[])
 struct Pull
@@ -61,12 +63,16 @@ struct Pull
     refine::Bool
     others::Vector{PointUV}
     quality::Bool
+    interactive::Bool
 end
+Pull(at, path, refine, others, quality) = Pull(at, path, refine, others, quality, false)
 Pull(at, path, refine, others) = Pull(at, path, refine, others, false)
 struct Hold
     at::PointUV
     path::Vector{Offset3}
+    interactive::Bool
 end
+Hold(at, path) = Hold(at, path, false)
 struct LetGo
     at::Union{Nothing, PointUV}
 end
@@ -85,7 +91,9 @@ struct RefineMesh
     quality::Bool
     path::Vector{PointUV}
     radius::Float64
+    relax::Bool
 end
+RefineMesh(points, quality, path, radius) = RefineMesh(points, quality, path, radius, false)
 RefineMesh(points) = RefineMesh(points, false, PointUV[], 0.0)
 struct LipGrip
     at::PointUV

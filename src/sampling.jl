@@ -13,7 +13,8 @@ function _refine_level(m, regions)
 end
 
 """Refine the requested material panels or a finite-radius stroke inside a panel."""
-function refine_sheet(b, points; quality = false, path = PointUV[], radius = 0.0)
+function refine_sheet(
+        b, points; quality = false, path = PointUV[], radius = 0.0, relax = false)
     m=b.mesh
     cells=bench_panels(b.scores, m)
     regions=[locate_panel(b.scores, p, stock(m); cells) for p in points]
@@ -28,12 +29,21 @@ function refine_sheet(b, points; quality = false, path = PointUV[], radius = 0.0
     width=maximum(first, m.rest_uv)
     registered=isempty(b.bonds) && all(eachindex(m.rest_uv)) do i
         u, v=m.rest_uv[i]
-        m.positions[i]==Offset3(b.back ? width-u : u, v, 0) && iszero(m.velocities[i])
+        # Interpolation at a pin can round the in-plane coordinates.
+        # Even a tiny out-of-plane displacement still disables retessellation.
+        p=m.positions[i]
+        expected=Offset3(b.back ? width-u : u, v, 0)
+        planar=relax && iszero(p[3]) && maximum(abs, p-expected)<=8eps(width)
+        (p==expected || planar) && iszero(m.velocities[i])
     end
-    refined=quality ? _quality_level(m, level; retile = registered) :
+    refined=relax && registered ? _quality_level(m, level; retile = true, relax = true) :
+            quality ? _quality_level(m, level; retile = registered) :
             _refine_level(m, regions)
     refined===m && throw(ArgumentError("No more safe subdivisions in this area."))
-    return _sampled_state(b, refined, level)
+    state=_sampled_state(b, refined, level)
+    # A redistributed flat mesh is a new basis. Its faces can cross
+    # parent edges and cannot be prolonged from a folded parent.
+    return relax && registered ? with_grip(state, nothing, nothing) : state
 end
 
 function _sampled_state(b, refined, level)

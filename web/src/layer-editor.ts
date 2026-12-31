@@ -131,7 +131,7 @@ export class LayerEditor {
   }
   /** A new wire frame invalidates all world coordinates but preserves UV selection. */
   update(mesh: Mesh) {
-    this.cache = null;
+    if (!this.cache?.refit(mesh)) this.cache = null;
     this.mesh = mesh;
     this.reset();
   }

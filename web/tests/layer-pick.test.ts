@@ -36,6 +36,26 @@ function folded(): Mesh {
   };
 }
 
+it('refits shared vertices but requires a rebuild after remeshing', () => {
+  const mesh = folded();
+  const pick = new LayerPick(mesh, [left, right]);
+  const ray = down(0.05, 0.05);
+  const old = pick.hits(ray);
+  const changed = folded();
+  changed.positions[8] = -0.01;
+  changed.positions[17] = -0.01;
+  expect(pick.refit(changed)).toBe(true);
+  expect(pick.hits(ray).map((h) => h.panel)).toEqual([0, 1]);
+  expect(pick.path(1, [0.15, 0.05], [0.15, 0.05])[0]?.z).toBeCloseTo(-0.005, 7);
+  expect(old[0]?.point.z).toBeCloseTo(0.001, 8);
+  const other = folded();
+  other.indices.reverse();
+  expect(pick.refit(other)).toBe(false);
+  mesh.uvs[0] = 0.05;
+  expect(pick.refit(mesh)).toBe(false);
+  expect(pick.pose).toBe(1);
+});
+
 it('orders two-sided hits by depth and keeps distinct folds of an unscored cell', () => {
   const mesh = folded();
   const pick = new LayerPick(mesh, [left, right]);

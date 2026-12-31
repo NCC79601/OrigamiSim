@@ -52,6 +52,7 @@ it('coalesces movement and sends the final displacement even while waiting', () 
       at: [0.1, 0.2],
       refine: true,
       quality: true,
+      interactive: true,
       delta: [0, 0, 0.02],
       finish: false,
     },
@@ -63,6 +64,25 @@ it('coalesces movement and sends the final displacement even while waiting', () 
   expect(sent[1]).toEqual({ type: 'pull', delta: [0, 0, -0.01], finish: true });
   expect(stepName({ op: 'pull', at: [0.1, 0.2], path: [[0, 0, 0.03]] })).toBe('Lift paper');
 });
+it('sends the latest queued target on acknowledgement without waiting for paint', () => {
+  const { controls, sent, tick, reply } = fixture();
+  controls.start([0.1, 0.1], [], true);
+  controls.move([0, 0, 0.002]);
+  tick();
+  controls.move([0, 0, 0.003]);
+  controls.move([0, 0, 0.005]);
+  expect(sent).toHaveLength(1);
+  expect(sent[0]).toMatchObject({ interactive: true, hold: true });
+  reply();
+  expect(sent[1]).toEqual({ type: 'pull', delta: [0, 0, 0.005], finish: false });
+  reply();
+  expect(sent).toHaveLength(2);
+  controls.end();
+  tick();
+  expect(sent).toHaveLength(3);
+  expect(sent[2]).toMatchObject({ finish: true });
+});
+
 it('records the other UVs only on group pickup and forgets them after splitting', () => {
   const { controls, sent, tick } = fixture();
   controls.start([0.03, 0.04], [[0.17, 0.04]]);

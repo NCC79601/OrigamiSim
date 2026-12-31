@@ -65,7 +65,8 @@ pins and clamps before using either action.
 ## Work with overlapping layers
 
 - Choose **Pin** and click anywhere inside a face or on an edge. The
-  mesh splits at each pick, subject to triangle quality and node limits.
+  mesh splits at the pick when safe. A lock near a thin triangle may snap
+  to its edge or corner within 1.25 mm. The mesh budget still applies.
   Click a solid or hollow lock in **Grab**, **Pull** or **Pin** to remove it. The pin count opens a list, including hidden pins.
   **Release raised pins** frees supports above 5 mm while keeping the
   ones on the table. **Release all** clears the set in one undoable edit.

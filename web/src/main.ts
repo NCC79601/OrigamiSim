@@ -414,7 +414,10 @@ input('brushRadius').oninput = () => {
 };
 button('refine').onclick = () => {
   scene.cancelGesture();
-  send({ type: 'commit', op: { op: 'refine', points: scene.layers.points(), quality: true } });
+  send({
+    type: 'commit',
+    op: { op: 'refine', points: scene.layers.points(), quality: true, relax: true },
+  });
 };
 button('save').onclick = () => {
   scene.angles.flush();
