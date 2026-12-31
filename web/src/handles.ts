@@ -4,7 +4,7 @@ import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import type { PaperCamera } from './camera';
 import { nearestVertex } from './geometry';
-import { MAX_FINGERS } from './hand-plan';
+import { MAX_FINGERS, type PinchPlan } from './hand-plan';
 import { LayerPick } from './layer-pick';
 import { markerMaterial } from './paper';
 import type { Bench, Mesh, UV } from './protocol';
@@ -165,7 +165,7 @@ export class PaperHandles {
   }
   /** Show a proposed joint displacement without moving the actual grip.
    * These sprites share the live spring marker's texture. */
-  goal(index: number, contact: THREE.Vector3, target: THREE.Vector3) {
+  goal(index: number, contact: THREE.Vector3, target: THREE.Vector3, path?: THREE.Vector3[]) {
     let cue = this.goals.get(index);
     if (!cue) {
       const dot = new THREE.Sprite(this.target.material),
@@ -176,7 +176,29 @@ export class PaperHandles {
       this.goals.set(index, cue);
     }
     this.show(cue.dot, target, 13);
-    draw(cue.spring, [contact, target], this.camera.scaleAt(target));
+    draw(cue.spring, path ?? [contact, target], this.camera.scaleAt(target));
+  }
+  /** Return the closest eligible simulation vertex in a seven-pixel disc.
+   * A lock allows an explicitly chosen layer through the nearer surface. */
+  snapVertex(mesh: Mesh, ray: THREE.Ray, allowed: (at: UV) => boolean, locked: boolean) {
+    const p = new THREE.Vector3(),
+      scratch = new THREE.Vector3();
+    let best = 7,
+      depth = Infinity,
+      at: UV | null = null;
+    for (let i = 0; i < mesh.positions.length / 3; i++) {
+      p.fromArray(mesh.positions, 3 * i);
+      const d = this.camera.screenDistance(ray, p, scratch);
+      if (d > best + 1e-6) continue;
+      const z = p.distanceToSquared(ray.origin);
+      if (Math.abs(d - best) <= 1e-6 && z >= depth) continue;
+      const uv: UV = [mesh.uvs[2 * i] ?? 0, mesh.uvs[2 * i + 1] ?? 0];
+      if (!allowed(uv) || (!locked && !this.camera.sees(p, this.sheet))) continue;
+      at = uv;
+      best = d;
+      depth = z;
+    }
+    return at;
   }
   /** Pick a visible anchor in CSS pixels. Use the inner disc for release and the halo for hints. */
   pinAt(ray: THREE.Ray, radius = 13) {
@@ -348,9 +370,9 @@ export function handLabels(
       cy <= height - 11 &&
       labels.every((l) => Math.hypot(l.x - cx, l.y - cy) >= 27);
     if (hidden || !available(x, y)) {
-      for (let i = 0; i < 64; i++) {
+      for (let i = 0; i < 80; i++) {
         const a = (Math.PI * (i % 16)) / 8,
-          r = 30 * (1 + Math.floor(i / 16));
+          r = 38 + 31 * Math.floor(i / 16);
         const cx = contactX + r * Math.cos(a),
           cy = contactY + r * Math.sin(a);
         if (!available(cx, cy)) continue;
@@ -400,11 +422,20 @@ export class FingerMarks {
     leader.style.transformOrigin = 'left center';
     return { badge, leader };
   });
+  private readonly pairLines = Array.from({ length: MAX_FINGERS / 2 }, (_, i) => {
+    const link = document.createElement('span');
+    link.className = 'position-absolute pe-none';
+    link.dataset.pair = String(i + 1);
+    link.hidden = true;
+    link.style.transformOrigin = 'left center';
+    return link;
+  });
   private readonly height = document.createElement('span');
   private showing = false;
 
   /** Add noninteractive annotation nodes to the canvas container. */
   constructor(stage: HTMLElement) {
+    stage.append(...this.pairLines);
     for (const { leader } of this.markers) stage.append(leader);
     for (const { badge } of this.markers) stage.append(badge);
     this.height.hidden = true;
@@ -417,16 +448,36 @@ export class FingerMarks {
     active: number | undefined,
     measured: number | undefined,
     planned: ReadonlyMap<number, number>,
+    selection: PinchPlan,
   ) {
     // Most frames have no hand at all. Avoid mutating the DOM on those frames.
     if (!this.showing && !labels.length) return;
     this.showing = labels.length > 0;
     for (const { badge, leader } of this.markers) badge.hidden = leader.hidden = true;
     this.height.hidden = true;
+    // Link the offset badges rather than the contacts. Vertically aligned
+    // fingertips often have identical projections in the overhead view.
+    for (const [slot, link] of this.pairLines.entries()) {
+      const pair = selection.pairs[slot];
+      const a = labels.find((l) => l.index === pair?.[0]),
+        b = labels.find((l) => l.index === pair?.[1]);
+      link.hidden = !a || !b;
+      if (!a || !b) continue;
+      link.style.left = `${a.x}px`;
+      link.style.top = `${a.y}px`;
+      link.style.width = `${Math.hypot(b.x - a.x, b.y - a.y)}px`;
+      link.style.borderTop =
+        slot % 2 ? '2px dashed var(--pair-color)' : '2px solid var(--pair-color)';
+      link.style.transform = `rotate(${Math.atan2(b.y - a.y, b.x - a.x)}rad)`;
+    }
     for (const { index, x, y, contactX, contactY, hidden } of labels) {
       const marker = this.markers[index];
       if (!marker) continue;
       const { badge, leader } = marker;
+      const pair = selection.pairs.findIndex((p) => p.includes(index));
+      if (pair >= 0) badge.dataset.pair = String(pair + 1);
+      else if (selection.pending === index) badge.dataset.pair = 'pending';
+      else delete badge.dataset.pair;
       const goal = planned.get(index);
       badge.hidden = false;
       badge.classList.toggle('border-success', goal !== undefined);
@@ -463,6 +514,7 @@ export class FingerMarks {
   /** Remove only these hand annotations. */
   dispose() {
     this.height.remove();
+    for (const link of this.pairLines) link.remove();
     for (const { badge, leader } of this.markers) {
       badge.remove();
       leader.remove();

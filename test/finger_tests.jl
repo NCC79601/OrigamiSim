@@ -21,7 +21,9 @@
         (d, V(0.2, 0), V(0.1, 0), V(0, 0.2)); init = next)
     held=O.active(next)
     @test length(held.grips)==5
-    @test_throws ArgumentError O.begin_hand(held, V(0.1, 0.2))
+    extra=foldl((s, p)->O.advance(s, O.Hold(p, [z])), (V(0.2, 0.1), V(0, 0.1), V(0.1, 0.1)); init = held)
+    @test length(extra.grips)==8
+    @test_throws ArgumentError O.begin_hand(extra, V(0.1, 0.2))
     @test_throws ArgumentError O.advance(held, O.MoveHands([[z, z]]))
     frames=[[z, X(-0.001, 0, 0.007), z, z, z], [z, X(-0.003, 0, 0.015), z, z, z]]
     moved=O.append_op(next, O.MoveHands(frames))
@@ -48,7 +50,7 @@ end
 @testitem "Malformed finger and pressure inputs never change the original" tags=[:unit] begin
     const O=OrigamiSim
     z=[0, 0, 0]
-    for path in ([], [[]], [[z], [z, z]], [fill(z, 6)], fill([z], 25), [[[0.41, 0, 0]]],
+    for path in ([], [[]], [[z], [z, z]], [fill(z, 9)], fill([z], 25), [[[0.41, 0, 0]]],
         [[[(isodd(i) ? -1 : 1)*0.4, 0, 0]] for i in 1:4])
         @test_throws ArgumentError O.read_op(Dict("op"=>"move", "path"=>path))
     end

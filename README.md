@@ -113,14 +113,17 @@ Press **R** to reset the camera. Camera changes leave history untouched.
 
 **Save** downloads a `.origami.json` history. **Open** validates and
 replays it, including any operations available for redo. Version 2 also
-imports version 1 A4 free-fold histories. Save before closing the tab.
+imports version 1 A4 free-fold histories. A manually adjusted view is saved
+alongside the document. Press **R** to reset the view. Save before closing the tab.
 
 ## Continue folding the stack
 
 Press **H** for **Hold**. Keep one rim still, pick the other and scroll
 while dragging to open the pocket. For simultaneous movement, enable
 **Together**, drag each numbered target and press Enter. You can hold up
-to five points. Use **Press** to push down a local patch while maintaining
+to eight points. **Add step** keeps intermediate targets for a continuous
+push. **Together → Pinch** squeezes pairs of fingers while the remaining
+points support the paper. Use **Press** to push down a local patch while maintaining
 the other grips. **Press down** compresses the stack and releases the
 fingers. To work on the other side, release the pins and choose **Turn over**.
 

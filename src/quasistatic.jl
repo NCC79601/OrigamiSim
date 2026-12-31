@@ -262,7 +262,8 @@ function sample_motion!(motion::Motion, x)
 end
 
 function minimize!(
-        x, w, grip, n; ceiling = Inf, damping = 0.12, springs = (), motion = nothing)
+        x, w, grip, n; ceiling = Inf, damping = 0.12,
+        springs = (), motion = nothing, min_gap = 0.0)
     for _ in 1:n
         E, _, _=shell_terms!(w.gradient, w.H, x, w, grip, ceiling, springs, w.cache)
         isfinite(E) ||
@@ -281,9 +282,12 @@ function minimize!(
             end
             if hinge_safe(x, w.trial, w.p.hinge_edges)
                 # Armijo backtracking needs only the scalar energy.
-                trial, _, _=shell_terms!(
+                trial, _, distance=shell_terms!(
                     nothing, nothing, w.trial, w, grip, ceiling, springs, w.cache)
                 if trial<=E+1e-4*alpha*slope
+                    # Stop this loading interval before near-coincident layers
+                    # stall the following solve. Never publish a rejected pose.
+                    distance<min_gap && break
                     copyto!(x, w.trial)
                     isnothing(motion) || sample_motion!(motion, x)
                     accepted=true

@@ -36,6 +36,14 @@ export function stepName(op: Op): string {
       return op.panel ? 'Toggle clamp' : 'Toggle pin';
     case 'span':
       return 'Refine between pins';
+    case 'carry':
+      return op.height ? 'Raise sheet' : 'Set on table';
+    case 'subdivide':
+      return 'Refine along line';
+    case 'pinch':
+      return 'Pinch layers';
+    case 'seat':
+      return 'Lower and press';
     case 'move':
       return 'Move fingers together';
     case 'dab':

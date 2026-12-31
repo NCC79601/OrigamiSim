@@ -693,3 +693,57 @@ canvas {
   border: 1px solid var(--bs-border-color);
   border-radius: var(--bs-border-radius);
 }
+
+#heightMenu {
+  top: 66px;
+  left: 50%;
+  translate: -50% 0;
+}
+#pinchOptions {
+  width: 105px;
+}
+#currentHeight {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 520px) {
+  #handAction,
+  #touch {
+    font-size: 12px;
+    padding-inline: 6px 20px;
+    background-size: 12px;
+    background-position: right 4px center;
+  }
+  #pinchOptions {
+    width: 83px;
+  }
+  #pinchOptions > * {
+    padding-inline: 4px;
+    font-size: 12px;
+  }
+  #brushRadius {
+    width: clamp(52px, 100vw - 286px, 124px);
+  }
+  #stage:has(.context #togetherRow:not([hidden])) .constraints {
+    top: 98px;
+  }
+}
+[data-pair="1"] {
+  --pair-color: var(--bs-success);
+}
+[data-pair="2"] {
+  --pair-color: var(--bs-purple);
+}
+[data-pair="3"] {
+  --pair-color: var(--bs-orange);
+}
+[data-pair="4"] {
+  --pair-color: var(--bs-pink);
+}
+[data-hand][data-pair] {
+  outline: 2px solid var(--pair-color);
+  outline-offset: 1px;
+}
+[data-hand][data-pair="pending"] {
+  outline: 2px dashed var(--bs-primary);
+}

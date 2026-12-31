@@ -67,6 +67,7 @@ struct Pull
 end
 Pull(at, path, refine, others, quality) = Pull(at, path, refine, others, quality, false)
 Pull(at, path, refine, others) = Pull(at, path, refine, others, false)
+const MAX_FINGERS = 8
 struct Hold
     at::PointUV
     path::Vector{Offset3}
@@ -75,6 +76,23 @@ end
 Hold(at, path) = Hold(at, path, false)
 struct MoveHands
     path::Vector{Vector{Offset3}}
+    touch::Symbol
+end
+MoveHands(path) = MoveHands(path, :firm)
+struct MeshLine
+    a::PointUV
+    b::PointUV
+end
+struct CarrySheet
+    height::Float64
+end
+struct SeatSheet
+    touch::Symbol
+    gap::Float64
+end
+struct Pinch
+    contacts::Vector{PointUV}
+    gap::Float64
 end
 struct SupportSpan
     a::PointUV
@@ -238,7 +256,8 @@ function BenchState(s, a, m, moved, count, r, held, back, spread)
     BenchState(s, a, m, moved, count, r, held, back, spread, FaceBond[], CONTACT_GAP)
 end
 const HandAction = Union{
-    Turn, Score, Mark, Anchor, Hold, MoveHands, SupportSpan, Dab, LetGo,
+    Turn, Score, Mark, Anchor, Hold, MoveHands, MeshLine,
+    CarrySheet, SeatSheet, Pinch, SupportSpan, Dab, LetGo,
     MergeFaces, SplitFaces, RefineMesh, LipGrip,
     FacePair, SetAngle, Unpin, Pull, Lower, Press, Settle,
     EdgeGrip, PointGrip, Sweep, Unfold, Flip}

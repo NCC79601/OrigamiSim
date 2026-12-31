@@ -21,7 +21,8 @@ function begin_hand(b, at; interactive = false)
     grips=copy(b.grips)
     old=findfirst(p->sum(abs2, p-at)<=PIN_EPSILON^2, grips)
     if isnothing(old)
-        length(grips)<5 || throw(ArgumentError("Drag a hand, or tap it to let go first."))
+        length(grips)<MAX_FINGERS ||
+            throw(ArgumentError("Drag a hand, or tap it to let go first."))
         # A tight folded rim needs continuous elastic sampling on both
         # sides before the fingers start moving. No angle is prescribed.
         if isempty(grips)

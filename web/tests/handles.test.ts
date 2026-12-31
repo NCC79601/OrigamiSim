@@ -15,15 +15,17 @@ function cameraForSheet() {
 }
 
 for (const perspective of [false, true]) {
-  it(`separates five overlapping hands from either side (perspective ${perspective})`, () => {
+  it(`separates eight overlapping hands from either side (perspective ${perspective})`, () => {
     const c = cameraForSheet();
     c.setPerspective(perspective);
-    const points = [-0.002, -0.001, 0, 0.001, 0.002].map((z) => new THREE.Vector3(0.1, 0.1, z));
+    const points = [-0.004, -0.003, -0.002, -0.001, 0, 0.001, 0.002, 0.003].map(
+      (z) => new THREE.Vector3(0.1, 0.1, z),
+    );
     for (const view of ['front', 'back'] as const) {
       c.align(view);
-      const top = view === 'front' ? 4 : 0;
+      const top = view === 'front' ? 7 : 0;
       const labels = handLabels(points, c, 800, 600, (p) => p === points[top]);
-      expect(labels).toHaveLength(5);
+      expect(labels).toHaveLength(8);
       expect(handAt(labels, 400, 300, () => true)).toBe(top);
       expect(handAt(labels, 400, 300, (i) => i !== top)).toBe(-1);
       for (const l of labels) {
@@ -35,15 +37,15 @@ for (const perspective of [false, true]) {
   });
 }
 
-it('keeps all five hidden markers independently clickable near viewport corners', () => {
+it('keeps all eight hidden markers independently clickable near viewport corners', () => {
   const c = cameraForSheet();
   for (const x of [-0.999, 0.999])
     for (const y of [-0.999, 0.999]) {
       const contact = new THREE.Vector3(x, y, 0).unproject(c.active);
-      const points = Array.from({ length: 5 }, () => contact);
+      const points = Array.from({ length: 8 }, () => contact);
       points.push(new THREE.Vector3(x * 2, y * 2, 0).unproject(c.active));
       const labels = handLabels(points, c, 800, 600, () => false);
-      expect(labels).toHaveLength(5);
+      expect(labels).toHaveLength(8);
       for (const l of labels) {
         expect(l.x).toBeGreaterThanOrEqual(11);
         expect(l.y).toBeGreaterThanOrEqual(11);
@@ -84,3 +86,36 @@ it('starts a new hand on the deformed triangle and reuses a spring for each pend
   handles.dispose();
   expect(scene.children).toHaveLength(0);
 });
+
+for (const perspective of [false, true]) {
+  it(`snaps visible vertices within seven CSS pixels and respects a selected hidden layer (perspective ${perspective})`, () => {
+    const camera = cameraForSheet();
+    camera.setPerspective(perspective);
+    const scene = new THREE.Scene();
+    const surface = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.2, 0.2),
+      new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }),
+    );
+    surface.position.set(0.1, 0.1, 0.001);
+    surface.updateMatrixWorld();
+    const handles = new PaperHandles(scene, camera, surface);
+    const m: Mesh = {
+      id: 1,
+      positions: new Float32Array([0.1, 0.1, 0, 0.1, 0.1, 0.001]),
+      uvs: new Float32Array([0.1, 0.1, 0.14, 0.04]),
+      indices: new Uint32Array(),
+    };
+    const ray = (offset: number) => {
+      const r = new THREE.Raycaster();
+      r.setFromCamera(new THREE.Vector2(offset / 400, 0), camera.active);
+      return r.ray;
+    };
+    expect(handles.snapVertex(m, ray(6.99), () => true, false)?.[0]).toBeCloseTo(0.14, 7);
+    expect(handles.snapVertex(m, ray(7.01), () => true, false)).toBeNull();
+    expect(handles.snapVertex(m, ray(0), (uv) => uv[0] < 0.11, false)).toBeNull();
+    expect(handles.snapVertex(m, ray(0), (uv) => uv[0] < 0.11, true)?.[0]).toBeCloseTo(0.1, 7);
+    handles.dispose();
+    surface.geometry.dispose();
+    surface.material.dispose();
+  });
+}

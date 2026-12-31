@@ -1,4 +1,4 @@
-import type { Mesh, UV } from './protocol';
+import type { Mesh, Op, UV } from './protocol';
 
 /** Material dimensions of the A4 sheet in meters. */
 export const WIDTH = 0.21;
@@ -53,4 +53,15 @@ export function creaseVertices(uvs: Float32Array, crease: { a: UV; b: UV }): num
       hits.push({ index: i / 2, distance });
   }
   return hits.sort((p, q) => p.distance - q.distance).map((p) => p.index);
+}
+
+/** Resolve an intentional line drag on the sheet. Keep the two material
+ * points unchanged, even across a bend. This is a sampling request only. */
+export function meshLine(
+  a: UV,
+  b: UV | null,
+  travel: number,
+): Extract<Op, { op: 'subdivide' }> | null {
+  if (!b || travel < 3 || Math.hypot(b[0] - a[0], b[1] - a[1]) <= 5e-8) return null;
+  return { op: 'subdivide', a, b };
 }

@@ -1,6 +1,43 @@
 import { Vector3 } from 'three';
 import { expect, it, vi } from 'vitest';
-import { HandPlan } from '../src/hand-plan';
+import { carry, clearance, HandPlan, heldPress, PinchPlan, touchSetting } from '../src/hand-plan';
+import type { Delta, UV } from '../src/protocol';
+
+it('reopens a coordinated gesture without changing redo or losing the earlier steps', () => {
+  const plan = new HandPlan();
+  const path: Delta[][] = [
+    [
+      [0.03, 0, 0],
+      [0, 0, 0],
+    ],
+    [
+      [0.05, 0, 0],
+      [0, 0, 0.012],
+    ],
+  ];
+  expect(plan.resume(path, 3)).toBe(false);
+  expect(plan.resume(path, 2)).toBe(true);
+  expect(plan.steps).toBe(1);
+  expect(plan.goal(0, new Vector3())?.x).toBe(0.05);
+  plan.set(0, [0.08, 0, 0]);
+  const send = vi.fn(() => true);
+  expect(plan.submit(2, send, 'soft')).toBe(true);
+  expect(send).toHaveBeenCalledWith({
+    type: 'commit',
+    op: {
+      op: 'move',
+      touch: 'soft',
+      path: [
+        path[0],
+        [
+          [0.08, 0, 0],
+          [0, 0, 0.012],
+        ],
+      ],
+    },
+  });
+  expect(path[1]?.[0]?.[0]).toBe(0.05);
+});
 
 it('moves drafted fingers in grip order and holds every untouched contact stationary', () => {
   const plan = new HandPlan();
@@ -39,7 +76,7 @@ it('does not submit stale, empty, cancelled or invalid targets, and retains draf
     send = vi.fn(() => false);
   plan.set(1, [0.002, 0, 0]);
   expect(plan.submit(1, send)).toBe(false);
-  expect(plan.submit(6, send)).toBe(false);
+  expect(plan.submit(9, send)).toBe(false);
   plan.set(2, [0, 0.005, 0]);
   expect(plan.submit(2, send)).toBe(false);
   expect(send).not.toHaveBeenCalled();
@@ -49,4 +86,228 @@ it('does not submit stale, empty, cancelled or invalid targets, and retains draf
   plan.set(2, [0, 0, 0]);
   expect(plan.submit(3, send)).toBe(false);
   expect(send).toHaveBeenCalledTimes(1);
+});
+
+const grips: UV[] = [
+  [0.02, 0.03],
+  [0.013, 0.16],
+  [0.17, 0.1],
+  [0.143, 0.088],
+  [0.0433, 0.0857455661],
+];
+const free = { held: null, anchors: [] };
+const pin = { at: [0.14, 0.1] as UV, panel: false };
+
+it('sets a free sheet clearance in metres and measures the lowest node in millimetres', () => {
+  expect(clearance(new Float32Array([0, 0, 0.051, 0, 0.2, 0.0447, 0.12, 0.15, 0.05]))).toBe(44.7);
+  expect(clearance(new Float32Array([0, 0, -0.000021]))).toBe(0);
+  for (const mm of [0, 60, 143.5, 200])
+    expect(carry(free, mm)).toEqual({ op: 'carry', height: mm / 1000 });
+  for (const mm of [-1, 200.1, NaN]) expect(carry(free, mm)).toBeNull();
+  expect(carry({ ...free, anchors: [pin] }, 60)).toBeNull();
+  expect(carry({ ...free, grips }, 60)).toBeNull();
+  expect(carry({ ...free, hand: { at: pin.at, lift: 1, spread: 0 } }, 60)).toBeNull();
+  expect(
+    carry({ ...free, held: { op: 'point', at: [0, 0], target: pin.at, progress: 0.7 } }, 60),
+  ).toBeNull();
+});
+
+it('uses the current grip strength for the staged move and subsequent seat', () => {
+  for (const touch of ['soft', 'light', 'fine', 'feather'] as const) {
+    const plan = new HandPlan();
+    const send = vi.fn(() => true);
+    plan.set(1, [0.021, 0, 0.007]);
+    plan.submit(2, send, touchSetting(touch));
+    expect(send).toHaveBeenCalledWith({
+      type: 'commit',
+      op: {
+        op: 'move',
+        path: [
+          [
+            [0, 0, 0],
+            [0.021, 0, 0.007],
+          ],
+        ],
+        touch,
+      },
+    });
+    expect(heldPress({ grips, anchors: [] }, touch)).toEqual({ op: 'seat', gap: 0.0016, touch });
+    expect(heldPress({ grips, anchors: [pin] }, touch)).toBeNull();
+    expect(heldPress({ grips: [], anchors: [] }, touch)).toBeNull();
+  }
+  expect(heldPress({ grips, anchors: [pin] }, touchSetting('firm'))).toEqual({
+    op: 'press',
+    rework: true,
+    refine: true,
+    adaptive: true,
+    dense: true,
+    quality: true,
+  });
+});
+
+it('pairs hands by click order, preserving all material precision and unrelated partners', () => {
+  const p = new PinchPlan();
+  p.toggle(4);
+  expect(p.ready).toBe(false);
+  p.toggle(1);
+  expect(p.operation(grips, 1)).toEqual({ op: 'pinch', pairs: [[grips[4], grips[1]]], gap: 0.001 });
+  p.toggle(0);
+  expect(p.operation(grips, 1)).toBeNull();
+  p.toggle(3);
+  p.toggle(2, 5);
+  expect(p.operation(grips, 0.2)).toEqual({
+    op: 'pinch',
+    pairs: [
+      [grips[4], grips[1]],
+      [grips[0], grips[3]],
+    ],
+    gap: 0.0002,
+  });
+  p.toggle(1);
+  expect(p.operation(grips, 20)).toEqual({ op: 'pinch', pairs: [[grips[0], grips[3]]], gap: 0.02 });
+  expect(p.operation(grips.slice(0, 3), 1)).toBeNull();
+  expect(p.clear()).toBe(true);
+  expect(p.operation(grips, 1)).toBeNull();
+});
+
+it('does not reuse a cancelled pinch pick or silently adjust a bad gap', () => {
+  const p = new PinchPlan();
+  for (const i of [-1, 0, 0, 8, 1.3]) p.toggle(i);
+  expect(p.pending).toBeUndefined();
+  expect(p.ready).toBe(false);
+  p.toggle(1);
+  p.toggle(2);
+  for (const gap of [0, 0.19999, 20.1, NaN]) expect(p.operation(grips, gap)).toBeNull();
+  expect(p.ready).toBe(true);
+  p.toggle(3);
+  p.toggle(1);
+  p.toggle(4);
+  expect(p.pairs).toEqual([[3, 4]]);
+});
+
+it('leaves the third hand supporting the only possible pair', () => {
+  const p = new PinchPlan();
+  p.toggle(2, 3);
+  p.toggle(0, 3);
+  p.toggle(1, 3);
+  expect(p.ready).toBe(true);
+  expect(p.pairs).toEqual([[2, 0]]);
+  p.toggle(0, 3);
+  p.toggle(1, 3);
+  p.toggle(2, 3);
+  expect(p.pairs).toEqual([[1, 2]]);
+});
+
+it('pinches three pairs with two supports or four pairs without a support', () => {
+  const p = new PinchPlan();
+  const points: UV[] = Array.from({ length: 8 }, (_, i) => [i / 100, 0.02]);
+  for (const i of [2, 6, 4, 7, 5, 3]) p.toggle(i);
+  const pairs = [
+    [points[2], points[6]],
+    [points[4], points[7]],
+    [points[5], points[3]],
+  ];
+  expect(p.operation(points, 0.9)).toEqual({ op: 'pinch', pairs, gap: 0.0009 });
+  p.toggle(1);
+  p.toggle(0);
+  expect(p.operation(points, 1)).toEqual({
+    op: 'pinch',
+    pairs: [...pairs, [points[1], points[0]]],
+    gap: 0.001,
+  });
+  p.toggle(5);
+  expect(p.pairs).toEqual([
+    [2, 6],
+    [4, 7],
+    [1, 0],
+  ]);
+});
+
+it('submits one path of absolute offsets and does not duplicate its final step', () => {
+  const plan = new HandPlan(),
+    send = vi.fn(() => true);
+  plan.set(7, [0.02, 0, 0.01]);
+  expect(plan.add(8)).toBe(true);
+  expect(plan.add(8)).toBe(false);
+  plan.set(7, [0.03, 0.01, 0.02]);
+  plan.set(3, [0.015, 0, -0.002]);
+  expect(plan.add(8)).toBe(true);
+  expect(plan.submit(7, send)).toBe(false);
+  expect(send).not.toHaveBeenCalled();
+  expect(plan.trail(7, new Vector3()).map((p) => p.toArray())).toEqual([
+    [0, 0, 0],
+    [0.02, 0, 0.01],
+    [0.03, 0.01, 0.02],
+  ]);
+  const frame = Array.from({ length: 7 }, () => [0, 0, 0]);
+  const second = frame.slice();
+  second[3] = [0.015, 0, -0.002];
+  expect(plan.submit(8, send, 'feather')).toBe(true);
+  expect(send).toHaveBeenCalledWith({
+    type: 'commit',
+    op: {
+      op: 'move',
+      touch: 'feather',
+      path: [
+        [...frame, [0.02, 0, 0.01]],
+        [...second, [0.03, 0.01, 0.02]],
+      ],
+    },
+  });
+  expect(plan.steps).toBe(0);
+  expect(plan.submit(8, send)).toBe(false);
+});
+
+it('enforces the maximum simultaneous distance, with a return to the starting point', () => {
+  const plan = new HandPlan(),
+    send = vi.fn(() => true);
+  plan.set(0, [0.401, 0, 0]);
+  expect(plan.add(2)).toBe(false);
+  plan.set(0, [0.4, 0, 0]);
+  plan.set(1, [-0.4, 0, 0]);
+  expect(plan.add(2)).toBe(true);
+  plan.set(0, [-0.4, 0, 0]);
+  plan.set(1, [0.4, 0, 0]);
+  expect(plan.add(2)).toBe(true);
+  plan.set(1);
+  expect(plan.submit(2, send)).toBe(false);
+  expect(plan.clear()).toBe(true);
+  plan.set(0, [0.12, 0, 0]);
+  plan.add(2);
+  plan.set(0);
+  expect(plan.submit(2, send)).toBe(true);
+  expect(send).toHaveBeenCalledWith({
+    type: 'commit',
+    op: {
+      op: 'move',
+      path: [
+        [
+          [0.12, 0, 0],
+          [0, 0, 0],
+        ],
+        [
+          [0, 0, 0],
+          [0, 0, 0],
+        ],
+      ],
+    },
+  });
+});
+
+it('allows 23 intermediate steps and one final position', () => {
+  const plan = new HandPlan();
+  for (let i = 1; i <= 23; i++) {
+    plan.set(0, [0.006 * i, 0, 0]);
+    expect(plan.add(2)).toBe(true);
+  }
+  plan.set(0, [0.2, 0, 0]);
+  expect(plan.add(2)).toBe(false);
+  expect(
+    plan.submit(2, (command) => {
+      if (command.type !== 'commit' || command.op.op !== 'move') throw Error('Wrong draft type');
+      expect(command.op.path).toHaveLength(24);
+      expect(command.op.path.at(-1)?.[0]).toEqual([0.2, 0, 0]);
+      return true;
+    }),
+  ).toBe(true);
 });

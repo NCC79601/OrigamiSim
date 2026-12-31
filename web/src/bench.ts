@@ -1,3 +1,4 @@
+import { clearance, MAX_FINGERS, type PinchPlan, touchSetting } from './hand-plan';
 import { stepName } from './history';
 import type { Bench, FoldDocument, UV } from './protocol';
 import type { Tool } from './scene';
@@ -42,6 +43,34 @@ function describeSelection(layers: ToolSelection) {
   element('selectionList').replaceChildren(...buttons);
 }
 
+/** Show measured clearance separately from the next target height. */
+export function showClearance(positions: Float32Array, b: Bench) {
+  const mm = clearance(positions);
+  const free = !b.grips?.length && !b.anchors.length && !b.held && !b.hand;
+  element('heightMenuButton').textContent = mm > 0 ? `Height · ${mm} mm` : 'Height · Table';
+  element('currentHeight').textContent = `Now ${mm} mm`;
+  element('heightHint').textContent = free
+    ? 'Set the distance from the lowest point to the table.'
+    : 'Release pins and grips before moving the sheet.';
+  const input = element<HTMLInputElement>('carryHeight');
+  input.disabled = !free;
+  if (mm > 0 && mm <= 200) input.value = String(mm);
+  element<HTMLButtonElement>('carryTable').disabled = !free || mm === 0;
+  element<HTMLButtonElement>('carryApply').disabled = !free;
+}
+
+/** Use the visible grip numbers to make click order and completion explicit. */
+export function showPairs(plan: PinchPlan) {
+  const action = element<HTMLButtonElement>('pinch');
+  action.disabled = !plan.ready;
+  if (action.hidden) return;
+  const labels = plan.pairs.map(([a, b]) => `${a + 1} ↔ ${b + 1}`);
+  if (plan.pending !== undefined) labels.push(`${plan.pending + 1} ↔ ?`);
+  element('hint').textContent = labels.length
+    ? `${labels.join(' · ')} · ${plan.ready ? 'Pinch releases all fingers' : 'Choose a partner'}`
+    : 'Click two fingers per pair · Pinch releases all fingers';
+}
+
 /** Render only actions that apply to the current material focus or selection. */
 export function describeTool(tool: Tool, b: Bench, layers: ToolSelection, canLift = false) {
   const state = toolState(tool, b, layers, canLift);
@@ -68,14 +97,31 @@ export function describeTool(tool: Tool, b: Bench, layers: ToolSelection, canLif
   const canDab = tool === 'brush' && !b.held && !b.hand && !b.spread;
   const local = canDab && (!!state.grips || element<HTMLInputElement>('localPress').checked);
   element('localRow').hidden = !canDab || !!state.grips;
-  element('radiusRow').hidden = !state.painting && !local;
+  const line = state.painting && element('refineLine').getAttribute('aria-pressed') === 'true';
+  element('refineMode').hidden = !state.painting;
+  element('radiusRow').hidden = (!state.painting || line) && !local;
+  if (line) element('hint').textContent = 'Drag a line to refine the mesh without a crease';
   if (local) element('hint').textContent = 'Tap or brush a flap down · Other holds stay in place';
   const together = tool === 'hold' && state.grips >= 2;
   const staging = together && element<HTMLInputElement>('together').checked;
+  const pinching = staging && element<HTMLSelectElement>('handAction').value === 'pinch';
+  const touch = element<HTMLSelectElement>('touch');
+  const soft = !!touchSetting(touch.value);
+  const blocked = !!state.grips && soft && !!b.anchors.length;
+  touch.hidden = !state.grips || pinching || (tool !== 'hold' && !(soft && tool === 'brush'));
+  element('heightMenuButton').hidden = tool !== 'hold' || held;
   element('togetherRow').hidden = !together;
-  element('moveTogether').hidden = !staging;
+  element('handAction').hidden = !staging;
+  element('pinchOptions').hidden = !pinching;
+  element('pinch').hidden = !pinching;
+  element('addStep').hidden = !staging || pinching;
+  element('moveTogether').hidden = !staging || pinching;
   if (staging) element('hint').textContent = 'Drag each target · Scroll for depth · Enter to move';
-  element('letGo').hidden = !state.grips;
+  if (pinching)
+    element('hint').textContent = 'Click two fingers per pair · Pinch releases all fingers';
+  else if (blocked && !staging && state.lower)
+    element('hint').textContent = 'Release pins or choose Firm before pressing down';
+  element('letGo').hidden = !state.grips || staging;
   element('liftFlap').hidden = !state.lift;
   const spread = element<HTMLButtonElement>('spread');
   spread.hidden = !state.spread;
@@ -86,7 +132,13 @@ export function describeTool(tool: Tool, b: Bench, layers: ToolSelection, canLif
   refine.disabled = held;
   refine.title =
     layers.active || layers.selected.length ? 'Refine selected faces' : 'Refine the whole sheet';
-  const lower = element('lower');
+  const lower = element<HTMLButtonElement>('lower');
+  lower.disabled = blocked;
+  lower.title = blocked
+    ? 'Release pins before pressing with a light touch'
+    : state.grips
+      ? 'Press to the table and release the fingers'
+      : 'Press the selection toward the table';
   lower.hidden = !state.lower || staging;
   const pressOpen = state.grips >= 1 || (!!b.hand && !state.spread);
   lower.classList.toggle('btn-primary', pressOpen);
@@ -98,7 +150,8 @@ export function describeTool(tool: Tool, b: Bench, layers: ToolSelection, canLif
   element('span').hidden = tool !== 'pin' || b.anchors.filter((a) => !a.panel).length < 2;
   element('guides').hidden = !guiding;
   element('keepRow').hidden = tool !== 'brush' || !b.held;
-  element('liftRow').hidden = tool !== 'pull' && tool !== 'hold';
+  element('liftRow').hidden =
+    tool !== 'pull' && (tool !== 'hold' || staging || state.grips >= MAX_FINGERS);
   element('handling').hidden = held || contextual;
   element('release').hidden =
     !!state.grips ||
@@ -179,7 +232,15 @@ export function timeline(doc: FoldDocument, jump: (cursor: number) => void) {
   element<HTMLButtonElement>('redo').disabled = cursor === ops.length;
   const previous = element<HTMLButtonElement>('previousStep');
   const next = element<HTMLButtonElement>('nextStep');
-  element('previewFold').hidden = ops[cursor]?.op !== 'turn';
+  const preview = element('previewFold');
+  const op = ops[cursor];
+  const move = op?.op === 'move' && (op.path[0]?.length ?? 0) > 1;
+  preview.hidden = op?.op !== 'turn' && op?.op !== 'pinch' && !move;
+  preview.textContent = move
+    ? 'Adjust next move'
+    : op?.op === 'pinch'
+      ? 'Adjust next pinch'
+      : 'Preview next fold';
   previous.disabled = cursor === 0;
   previous.onclick = () => jump(cursor - 1);
   next.disabled = cursor === ops.length;
