@@ -29,6 +29,19 @@ function other_hits(raw, at)
 end
 
 function read_hand(raw, kind)
+    if kind=="span"
+        points=layer_hits(raw, "points", 2)
+        length(points)==2 || throw(ArgumentError("Choose two pins."))
+        return SupportSpan(points...)
+    end
+    kind=="move" && return read_move(raw)
+    if kind=="dab"
+        radius=number(field(raw, "radius"))
+        path=field(raw, "path")
+        path isa AbstractVector && 1<=length(path)<=MAX_SAMPLES && 0.004<=radius<=0.08 ||
+            throw(ArgumentError("Invalid pressure footprint."))
+        return Dab(PointUV[material_point(x) for x in path], radius)
+    end
     kind=="turn" && return read_turn(raw)
     kind=="bench" && return Bench(paper_name(get(raw, "paper", "a4")))
     if kind in ("edge", "point")
@@ -63,9 +76,12 @@ function read_hand(raw, kind)
             throw(ArgumentError("Dense pressure requires adaptive contact."))
         quality=flag(raw, "quality")
         quality && !dense && throw(ArgumentError("Mesh quality requires dense pressure."))
+        rework=flag(raw, "rework")
+        rework && !(kind=="press" && quality && flag(raw, "refine")) &&
+            throw(ArgumentError("Reworking folds requires full pressure."))
         return kind=="lower" ?
                Lower(layer_hits(raw, "points", 8), adaptive, dense, quality) :
-               Press(flag(raw, "refine"), adaptive, dense, quality)
+               Press(flag(raw, "refine"), adaptive, dense, quality, rework)
     elseif kind in ("merge", "split") && haskey(raw, "points")
         (haskey(raw, "a") || haskey(raw, "b")) &&
             throw(ArgumentError("Use a single face selection."))
@@ -171,6 +187,9 @@ function record(a::Hold)
     op=(; op = "hold", at = Tuple(a.at), path = map(Tuple, a.path))
     return a.interactive ? merge(op, (; interactive = true)) : op
 end
+record(op::SupportSpan) = (; op = "span", points = [Tuple(op.a), Tuple(op.b)])
+record(op::MoveHands) = (; op = "move", path = [map(Tuple, f) for f in op.path])
+record(op::Dab) = (; op = "dab", path = map(Tuple, op.path), radius = op.radius)
 record(a::LetGo) = isnothing(a.at) ? (; op = "letgo") : (; op = "letgo", at = Tuple(a.at))
 function record(a::RefineMesh)
     op=(; op = "refine", points = map(Tuple, a.points))
@@ -180,6 +199,7 @@ function record(a::RefineMesh)
     return isempty(a.path) ? op : merge(op, (; path = map(Tuple, a.path), a.radius))
 end
 function record(p::Press)
+    p.rework && return (; op = "press", p.refine, p.adaptive, p.dense, p.quality, p.rework)
     p.quality &&
         return (; op = "press", p.refine, adaptive = true, dense = true, quality = true)
     p.dense && return (; op = "press", p.refine, adaptive = true, dense = true)
@@ -292,6 +312,7 @@ function advance(b::BenchState, op::FacePair, motion = nothing)
 end
 advance(b::BenchState, ::Flip, motion = nothing) = flip_sheet(free_sheet(b), motion)
 function advance(b::BenchState, a::Press, motion = nothing)
+    a.rework && return press_contacts(b, motion)
     !isempty(b.grips) && a.dense && return press_hands(b, motion)
     !isnothing(b.hand) && a.dense && return seat_hand(b, motion)
     a.adaptive && return lower_layers(
@@ -299,10 +320,11 @@ function advance(b::BenchState, a::Press, motion = nothing)
     compress(free_sheet(b), true, motion, a.refine)
 end
 function advance(b::BenchState, op::Unpin)
-    free_sheet(b)
+    isempty(b.grips) && free_sheet(b)
     retained=op.raised ?
              filter(a->anchor_height(b.mesh, a)<=TABLE_SUPPORT_HEIGHT, b.anchors) : Anchor[]
-    return with_anchors(b, retained)
+    state=with_anchors(b, retained)
+    return isempty(b.grips) ? state : _gripped(state, b.grips)
 end
 function advance(b::BenchState, ::Settle, motion = nothing)
     isempty(b.grips) || return release_hand(b, motion)
@@ -331,6 +353,7 @@ function pull_frame(h, draft, cmd, id)
     if draft isa HandDraft && !haskey(cmd, "at") || flag(cmd, "hold")
         return hand_frame(h, draft, cmd, id, start)
     end
+    haskey(cmd, "via") && throw(ArgumentError("Only a hand can follow a release path."))
     free_sheet(b)
     if haskey(cmd, "at")
         at=material_point(cmd["at"])

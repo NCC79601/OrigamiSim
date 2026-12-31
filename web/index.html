@@ -34,7 +34,7 @@
     <button type="button" class="nav-link" id="grab" data-tool="grab" title="Match corners or edges · G"><i data-lucide="hand"></i>Grab</button>
     <button type="button" class="nav-link" id="fold" data-tool="fold" title="Guided fold · T" disabled><i data-lucide="fold-horizontal"></i>Fold</button>
     <button type="button" class="nav-link" id="pick" data-tool="pick" title="Select one or more faces · L"><i data-lucide="layers"></i>Layer</button>
-    <button type="button" class="nav-link" id="hold" data-tool="hold" title="Hold up to two points · H"><i data-lucide="grab"></i>Hold</button>
+    <button type="button" class="nav-link" id="hold" data-tool="hold" title="Hold up to five points · H"><i data-lucide="grab"></i>Hold</button>
     <button type="button" class="nav-link" id="pull" data-tool="pull" title="Move a single point freely · D"><i data-lucide="move"></i>Pull</button>
     <button type="button" class="nav-link" id="pin" data-tool="pin" title="Add or remove fixed points · P"><i data-lucide="pin"></i>Pin</button>
     <button type="button" class="nav-link" id="brush" data-tool="brush" title="Press along a bend · B"><i data-lucide="fingerprint"></i>Press</button>
@@ -90,6 +90,7 @@
       <fieldset class="btn-group" id="pins" aria-label="Pin mode" hidden>
         <button type="button" class="btn btn-light" id="pointMode" data-tool="pin">Point</button>
         <button type="button" class="btn btn-light" id="clamp" data-tool="clamp"><i data-lucide="lock"></i>Clamp panel</button>
+        <button type="button" class="btn btn-light" id="span" title="Refine between the last two point pins without adding a crease" hidden>Refine span</button>
         <button type="button" class="btn btn-light" id="done" title="Return to Grab · Esc">Done</button>
       </fieldset>
       <div class="hstack" id="guides" hidden>
@@ -101,9 +102,12 @@
       </div>
       <button type="button" class="btn btn-primary" id="fullBend" title="Press the full length of this bend" hidden><i data-lucide="fingerprint"></i><span id="fullBendLabel">Press full bend</span></button>
       <label class="form-check" id="keepRow" title="Keep the grip after pressing the whole bend" hidden><input type="checkbox" class="form-check-input" id="keep">Keep holding</label>
+      <label class="form-check" id="localRow" hidden><input type="checkbox" class="form-check-input" id="localPress">Local</label>
+      <label class="form-check" id="togetherRow" hidden><input type="checkbox" class="form-check-input" id="together">Together</label>
+      <button type="button" class="btn btn-primary" id="moveTogether" title="Move all targets · Enter" hidden>Move</button>
       <label class="form-check" id="liftRow" hidden><input type="checkbox" class="form-check-input" id="lift" checked>Lift</label>
       <button type="button" class="btn btn-light" id="letGo" title="Release all held points" hidden>Let go</button>
-      <label class="hstack gap-2 px-2" id="radiusRow" hidden>Radius<input type="range" class="form-range" id="brushRadius" aria-label="Mesh brush radius in millimetres" min="8" max="65" value="22"><output for="brushRadius" id="radiusLabel">22 mm</output></label>
+      <label class="hstack gap-2 px-2" id="radiusRow" hidden>Radius<input type="range" class="form-range" id="brushRadius" aria-label="Brush radius in millimetres" min="8" max="65" value="22"><output for="brushRadius" id="radiusLabel">22 mm</output></label>
       <button type="button" class="btn btn-light" id="release" hidden><i data-lucide="hand"></i><span>Let go</span></button>
       <fieldset class="btn-group" id="handling" aria-label="Sheet actions">
         <button type="button" class="btn btn-light" id="resume" title="Return to the last held bend" hidden><i data-lucide="fingerprint"></i>Continue pressing</button>
@@ -170,7 +174,8 @@
       <p>In History, go back one step and choose Preview next fold. Next step preserves the remaining steps. Applying an edit replaces them. Escape closes the preview.</p>
       <h2>Fold by hand</h2>
       <p><kbd>G</kbd> Grab a corner or edge. Brush along the bend in one or more passes or press the full bend. Let go to stop early.</p>
-      <p><kbd>H</kbd> Hold up to two points. Drag either one to adjust it. Scroll for depth. Click a held point to release it.</p>
+      <p><kbd>H</kbd> Hold up to five points. Drag to adjust, scroll for depth or click a finger to release it. Turn Lift off for a level drag.</p>
+      <p>Use Together to place several targets before moving. Enter moves the fingers at the same time. Press locally to keep holding the sheet. Press down seats the stack and releases the fingers.</p>
       <p><kbd>D</kbd> Pull a point, or hold Alt while dragging. Scroll to adjust depth. <kbd>P</kbd> Pin a point or clamp a panel. Click a solid or hollow lock to release it.</p>
       <p><kbd>B</kbd> Press a flap down or drag to crease. Flatten applies pressure to the whole sheet.</p>
       <p><kbd>L</kbd> Click faces to select or deselect. Use Next and Add or Shift-click for hidden faces. Select a tinted face to split it from its stack.</p>

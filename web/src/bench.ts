@@ -65,7 +65,16 @@ export function describeTool(tool: Tool, b: Bench, layers: ToolSelection, canLif
   element('split').hidden = !state.split;
   element('splitStack').hidden = !state.split || state.split.count < 3;
   element('splitStack').title = `Split all ${state.split?.count ?? 0} faces in the stack`;
-  element('radiusRow').hidden = !state.painting;
+  const canDab = tool === 'brush' && !b.held && !b.hand && !b.spread;
+  const local = canDab && (!!state.grips || element<HTMLInputElement>('localPress').checked);
+  element('localRow').hidden = !canDab || !!state.grips;
+  element('radiusRow').hidden = !state.painting && !local;
+  if (local) element('hint').textContent = 'Tap or brush a flap down · Other holds stay in place';
+  const together = tool === 'hold' && state.grips >= 2;
+  const staging = together && element<HTMLInputElement>('together').checked;
+  element('togetherRow').hidden = !together;
+  element('moveTogether').hidden = !staging;
+  if (staging) element('hint').textContent = 'Drag each target · Scroll for depth · Enter to move';
   element('letGo').hidden = !state.grips;
   element('liftFlap').hidden = !state.lift;
   const spread = element<HTMLButtonElement>('spread');
@@ -78,17 +87,18 @@ export function describeTool(tool: Tool, b: Bench, layers: ToolSelection, canLif
   refine.title =
     layers.active || layers.selected.length ? 'Refine selected faces' : 'Refine the whole sheet';
   const lower = element('lower');
-  lower.hidden = !state.lower;
-  const pressOpen = state.grips === 2 || (!!b.hand && !state.spread);
+  lower.hidden = !state.lower || staging;
+  const pressOpen = state.grips >= 1 || (!!b.hand && !state.spread);
   lower.classList.toggle('btn-primary', pressOpen);
   lower.classList.toggle('btn-light', !pressOpen);
   element('press').hidden = !state.flatten;
   const press = element('press').querySelector('span');
   if (press) press.textContent = state.locked ? 'Flatten all' : 'Flatten';
   element('pins').hidden = !pinning;
+  element('span').hidden = tool !== 'pin' || b.anchors.filter((a) => !a.panel).length < 2;
   element('guides').hidden = !guiding;
   element('keepRow').hidden = tool !== 'brush' || !b.held;
-  element('liftRow').hidden = tool !== 'pull';
+  element('liftRow').hidden = tool !== 'pull' && tool !== 'hold';
   element('handling').hidden = held || contextual;
   element('release').hidden =
     !!state.grips ||
@@ -123,14 +133,16 @@ export function supports(b: Bench, highlight: (at?: UV) => void, remove: (i: num
     b.anchors.length +
     (b.anchors.length === 1 ? ' pin' : ' pins') +
     (raised ? `\n${raised} raised` : '');
-  const busy = !!b.held || !!b.hand || !!b.grips?.length;
+  const busy = !!b.held || !!b.hand;
   element('clearRaised').hidden = !raised || busy;
   element<HTMLButtonElement>('clearPins').disabled = busy;
   element('support').textContent = busy
     ? 'Let go before changing pins.'
-    : raised
-      ? 'Raised pins can hold the paper up. Release one above or all raised pins below.'
-      : 'Click a lock on the paper or a row here to release it.';
+    : b.grips?.length
+      ? 'Release pins while keeping your grips.'
+      : raised
+        ? 'Raised pins can hold the paper up. Release one above or all raised pins below.'
+        : 'Click a lock on the paper or a row here to release it.';
   const list = element('anchors');
   list.replaceChildren();
   for (const [i, a] of b.anchors.entries()) {
@@ -148,7 +160,7 @@ export function supports(b: Bench, highlight: (at?: UV) => void, remove: (i: num
     const x = document.createElement('span');
     x.textContent = '×';
     button.append(x);
-    button.disabled = busy;
+    button.disabled = busy || !!b.grips?.length;
     button.title = `Release ${button.textContent}`;
     button.onmouseenter = button.onfocus = () => highlight(a.at);
     button.onmouseleave = button.onblur = () => highlight();

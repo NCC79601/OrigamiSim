@@ -73,6 +73,17 @@ struct Hold
     interactive::Bool
 end
 Hold(at, path) = Hold(at, path, false)
+struct MoveHands
+    path::Vector{Vector{Offset3}}
+end
+struct SupportSpan
+    a::PointUV
+    b::PointUV
+end
+struct Dab
+    path::Vector{PointUV}
+    radius::Float64
+end
 struct LetGo
     at::Union{Nothing, PointUV}
 end
@@ -128,7 +139,9 @@ struct Press
     adaptive::Bool
     dense::Bool
     quality::Bool
+    rework::Bool
 end
+Press(a, b, c, d) = Press(a, b, c, d, false)
 Press(a, b, c) = Press(a, b, c, false)
 Press(refine, adaptive = false) = Press(refine, adaptive, false)
 Press() = Press(false)
@@ -225,6 +238,7 @@ function BenchState(s, a, m, moved, count, r, held, back, spread)
     BenchState(s, a, m, moved, count, r, held, back, spread, FaceBond[], CONTACT_GAP)
 end
 const HandAction = Union{
-    Turn, Score, Mark, Anchor, Hold, LetGo, MergeFaces, SplitFaces, RefineMesh, LipGrip,
+    Turn, Score, Mark, Anchor, Hold, MoveHands, SupportSpan, Dab, LetGo,
+    MergeFaces, SplitFaces, RefineMesh, LipGrip,
     FacePair, SetAngle, Unpin, Pull, Lower, Press, Settle,
     EdgeGrip, PointGrip, Sweep, Unfold, Flip}

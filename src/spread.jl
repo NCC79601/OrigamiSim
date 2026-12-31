@@ -43,7 +43,7 @@ end
 function flip_sheet(b, motion)
     isempty(b.bonds) || throw(ArgumentError("Split merged faces before turning the paper."))
     isempty(b.anchors) || throw(ArgumentError("Remove pins before turning the paper."))
-    b.spread || throw(ArgumentError("Unfold the paper before turning it over."))
+    b.spread || return roll_stack(b, motion)
     m=deepcopy(b.mesh)
     x=m.positions
     centre=maximum(first, m.rest_uv)/2
@@ -60,4 +60,27 @@ function flip_sheet(b, motion)
     copyto!(x, _spread_targets(m, !b.back))
     return measure_sheet(
         b.scores, b.anchors, m, b.moved, ShellWork(m); back = !b.back, spread = true)
+end
+
+# Rigid rotation exchanges the exposed faces without flattening a pocket.
+# Translate each display frame just enough to keep it above the table.
+function roll_stack(b, motion)
+    m=deepcopy(b.mesh)
+    src=b.mesh.positions
+    centre=sum(extrema(first, src))/2
+    for j in (isnothing(motion) ? 24 : 1):24
+        s, c=sincospi(j/24)
+        for (i, p) in pairs(src)
+            d=p[1]-centre
+            m.positions[i]=Offset3(centre+c*d-s*p[3], p[2], s*d+c*p[3])
+        end
+        bottom=minimum(last, m.positions)
+        m.positions .-= Ref(Offset3(0, 0, bottom))
+        isnothing(motion) || sample_motion!(motion, m.positions)
+    end
+    for (i, v) in pairs(b.mesh.velocities)
+        m.velocities[i]=Offset3(-v[1], v[2], -v[3])
+    end
+    return measure_sheet(
+        b.scores, b.anchors, m, b.moved, ShellWork(m, b); back = !b.back, spread = false)
 end

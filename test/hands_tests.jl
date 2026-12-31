@@ -25,7 +25,7 @@
         @test pair.grips==[a, d]
         @test material(pair, d)[3]>0.012
         @test material(pair, a)==material(first, a)
-        @test_throws ArgumentError O.advance(pair, O.Hold(V(0, 0), [zero(X)]))
+        @test length(O.advance(pair, O.Hold(V(0, 0), [zero(X)])).grips)==3
         @test_throws ArgumentError O.advance(pair, O.Anchor(a, false))
         other=material(pair, d)
         s=O.append_op(s, O.Hold(a, [X(0.004, 0.004, 0.014)]))

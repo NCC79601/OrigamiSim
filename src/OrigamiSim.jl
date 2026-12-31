@@ -7,7 +7,7 @@ module OrigamiSim
 
 using HTTP: HTTP
 using JSON: JSON
-using LinearAlgebra: Symmetric, cholesky!, ldiv!
+using LinearAlgebra: Symmetric, cholesky!, ldiv!, norm
 using PrecompileTools: @compile_workload
 using StaticArrays: SMatrix, SVector
 
@@ -51,6 +51,7 @@ include("sampling.jl")
 include("lip_grip.jl")
 include("lip_pressure.jl")
 include("hands.jl")
+include("fingers.jl")
 include("turn_layout.jl")
 include("turn_layers.jl")
 include("turn_clearance.jl")

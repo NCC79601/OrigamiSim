@@ -1,0 +1,147 @@
+# A frame is relative to the achieved pickup positions. All its targets
+# advance together. No hinge, panel or axis is inferred from these points.
+function read_move(raw)
+    frames=field(raw, "path")
+    frames isa AbstractVector && 1<=length(frames)<=24 ||
+        throw(ArgumentError("Expected 1 to 24 sets of fingertip targets."))
+    path=Vector{Offset3}[]
+    total=0.0
+    for frame in frames
+        frame isa AbstractVector && 1<=length(frame)<=5 &&
+        (isempty(path) || length(frame)==length(last(path))) ||
+            throw(ArgumentError("Give each finger one target."))
+        offsets=Offset3[bench_delta(v) for v in frame]
+        total+=isempty(path) ? maximum(norm, offsets) : maximum(norm, offsets-last(path))
+        total<=1.2+1e-12 || throw(ArgumentError("Move the fingers in shorter strokes."))
+        push!(path, offsets)
+    end
+    return MoveHands(path)
+end
+
+# Lower the *incremental* resistance of worked creases during manipulation.
+# Neither the stored memory nor the unloaded shell parameters change.
+function finger_work(m, b)
+    w=ShellWork(m, b; gap = min(b.gap, SEATED_GAP))
+    w.p.mem_stiffness .*= 12
+    w.p.mem_compliance ./= 12
+    for e in eachindex(m.rest_angles)
+        if m.crease_kinds[e] in (PRESSED, FLAT) && abs(m.rest_angles[e])>=0.5
+            w.p.hinge_stiffness[e]*=0.02
+        end
+    end
+    return w
+end
+
+function advance(b::BenchState, op::MoveHands, motion = nothing)
+    ids=[bench_node(b.mesh, at) for at in b.grips]
+    !isempty(ids) && all(f->length(f)==length(ids), op.path) ||
+        throw(ArgumentError("Set one target for each held point."))
+    m=deepcopy(b.mesh)
+    w=finger_work(m, b)
+    saved=similar(m.positions)
+    origins=m.positions[ids]
+    prev=origins
+    springs=Vector{GrabState}(undef, length(ids))
+    for offsets in op.path
+        dest=origins+offsets
+        steps=max(1, ceil(Int, maximum(norm, dest-prev)/0.005))
+        for j in 1:steps
+            for (i, v) in pairs(ids)
+                target=prev[i]+(j/steps)*(dest[i]-prev[i])
+                springs[i]=GrabState(true, v, target, 160.0)
+            end
+            _pressure_trial!(m, w, saved, Inf, springs, motion; initial_steps = 7) ||
+                throw(ArgumentError("The paper is taut. Bring the targets closer."))
+        end
+        prev=dest
+    end
+    _check_bonds(m, w.bonds)
+    return _gripped(bench_result(b, m, ShellWork(m, b; gap = w.gap)), b.grips)
+end
+
+# A stroke addresses a material neighbourhood. A lower layer under
+# the same pixel can react through contact but cannot acquire a mark.
+function advance(b::BenchState, op::Dab, motion = nothing)
+    isnothing(b.held) && isnothing(b.hand) ||
+        throw(ArgumentError("Finish the lifted fold before pressing locally."))
+    m=deepcopy(b.mesh)
+    any(p->any(i->p[i]<0 || p[i]>maximum(v->v[i], m.rest_uv)+5e-8, 1:2), op.path) &&
+        throw(ArgumentError("Press within the sheet."))
+    inside=map(p->under_brush(p, op.path, op.radius), m.rest_uv)
+    for at in b.grips
+        v=bench_node(m, at)
+        inside[v] || (m.pinned[v]=true)
+    end
+    ids=findall(inside .& .!m.pinned)
+    isempty(ids) && throw(ArgumentError("Widen the brush over free paper."))
+    loaded=falses(length(inside))
+    w=finger_work(m, b)
+    press_patch!(m, w, ids; motion, loaded, top = 0.001)
+    _set_pressure!(m, m.pinned, Int[], loaded; footprint = op)
+    for at in b.grips
+        m.pinned[bench_node(m, at)]=true
+    end
+    w=ShellWork(m, b; gap = w.gap)
+    minimize!(m.positions, w, GrabState(), 35; motion)
+    _check_edge_strain(m, w)
+    _check_bonds(m, w.bonds)
+    apply_anchors!(m, b.anchors)
+    return _gripped(bench_result(b, m, ShellWork(m, b; gap = w.gap)), b.grips)
+end
+
+# A pressure pass can reverse an existing imprint, including opening
+# it flat. Only hinges in the actual platen reaction zone can yield.
+function seat_contacts(b, motion)
+    m=deepcopy(b.mesh)
+    ids=findall(!, m.pinned)
+    isempty(ids) && throw(ArgumentError("Release a support before pressing."))
+    w=finger_work(m, b)
+    springs=GrabState[]
+    for p in b.grips
+        i=bench_node(m, p)
+        x=m.positions[i]
+        push!(springs, GrabState(true, i, Offset3(x[1], x[2], 0.001), 160.0))
+    end
+    loaded=falses(length(m.positions))
+    press_patch!(m, w, ids; motion, springs, loaded, top = 0.001)
+    maximum(i->last(m.positions[i]), ids)<=0.012 ||
+        throw(ArgumentError("A fold is blocked. Move the grips or free a raised pin."))
+    _set_pressure!(m, m.pinned, eachindex(m.hinge_edges), loaded)
+    w=ShellWork(m, b; gap = w.gap)
+    # Unload the fingers first. A second pass seats the layers
+    # which the fingertips shielded from the initial compression.
+    minimize!(m.positions, w, GrabState(), 25; motion)
+    _check_edge_strain(m, w)
+    fill!(loaded, false)
+    press_patch!(m, w, ids; motion, loaded, top = 0.001)
+    _set_pressure!(m, m.pinned, eachindex(m.hinge_edges), loaded)
+    w=ShellWork(m, b; gap = w.gap)
+    minimize!(m.positions, w, GrabState(), 150; motion)
+    _check_edge_strain(m, w)
+    _check_bonds(m, w.bonds)
+    return bench_result(b, m, w)
+end
+
+# Keep successful adaptive seats. If old memory reopens the stack,
+# restart from the pre-load mesh, never from the rejected candidate.
+function press_contacts(b, motion)
+    isnothing(b.hand) && isnothing(b.held) ||
+        throw(ArgumentError("Finish the lifted fold first."))
+    !isempty(b.grips) && return seat_contacts(b, motion)
+    trial=try
+        lower_layers(b, PointUV[], motion; adaptive = true, dense = true, quality = true)
+    catch err
+        err isa ArgumentError || rethrow()
+        nothing
+    end
+    if !isnothing(trial) && maximum(last, trial.mesh.positions)<=0.012
+        return trial
+    end
+    if !isnothing(motion)
+        motion.used=0
+        for x in motion.frames
+            resize!(x, length(b.mesh.positions))
+        end
+    end
+    return seat_contacts(b, motion)
+end

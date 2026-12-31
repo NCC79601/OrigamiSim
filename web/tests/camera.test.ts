@@ -342,3 +342,26 @@ it('keeps the top and bottom corners clear of tools on short canvases', () => {
       }
   }
 });
+
+for (const perspective of [false, true]) {
+  it(`steers an existing grip at constant height in ${perspective ? 'perspective' : 'parallel'} projection`, () => {
+    const c = camera();
+    c.setPerspective(perspective);
+    const p = new Vector3(0.15, 0.178, 0.023);
+    const offset = new Vector3(...c.handDelta(55, -65, p, 0, false));
+    expect(offset.z).toBeCloseTo(0, 12);
+    for (const depth of [-0.004, 0, 0.004]) {
+      const d = new Vector3(...c.handDelta(55, -65, p, depth, false));
+      const screen = p.clone().add(d).project(c.active).sub(p.clone().project(c.active));
+      expect(screen.x * 500).toBeCloseTo(55, 8);
+      expect(screen.y * 400).toBeCloseTo(-65, 8);
+      expect(Math.sign(d.z)).toBe(Math.sign(depth));
+    }
+    const q = new Vector3(0.12, 0.09, 0);
+    expect(c.handDelta(60, -40, q, 0, true)[2]).toBeGreaterThan(0.005);
+    c.align('right');
+    const edgeOn = new Vector3(...c.handDelta(40, 80, p, 0, false));
+    expect(edgeOn.length()).toBeLessThan(0.1);
+    expect(Math.abs(edgeOn.z)).toBeGreaterThan(0.001);
+  });
+}

@@ -286,3 +286,29 @@ function _quality_level(m, level; retile = false, relax = false)
     end
     return m
 end
+
+# Refinement along a span of support and its free edges preserves
+# the deformed, piecewise-linear surface. No dihedral target is fitted.
+function advance(b::BenchState, op::SupportSpan)
+    free_sheet(b)
+    m=b.mesh
+    for p in (op.a, op.b)
+        any(t->!t.panel && t.at==p, b.anchors) ||
+            throw(ArgumentError("Select two existing point pins."))
+    end
+    cells=bench_panels(b.scores, m)
+    adjacent(a, c) = any(panel->in_panel(panel, a) && in_panel(panel, c), cells)
+    adjacent(op.a, op.b) || throw(ArgumentError("Use pins on a common face."))
+    width=maximum(first, m.rest_uv)
+    height=maximum(last, m.rest_uv)
+    corners=(PointUV(0, 0), PointUV(width, 0), PointUV(0, height), PointUV(width, height))
+    rays=[(; a, b = c) for a in (op.a, op.b) for c in corners if a!=c && adjacent(a, c)]
+    sort!(rays; by = r->sum(abs2, r.a-r.b))
+    pushfirst!(rays, (; op.a, op.b))
+    for axis in rays
+        m=_sample_chord(m, axis, PIN_LOCAL_ALTITUDE)
+    end
+    length(m.positions)>length(b.mesh.positions) ||
+        throw(ArgumentError("No safe additional splits between these pins."))
+    return with_anchors(b, b.anchors, m)
+end
