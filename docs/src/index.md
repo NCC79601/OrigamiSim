@@ -49,7 +49,7 @@ The studio keeps the previous committed shape when it rejects a stroke.
    crease inwards and slightly down, one at a time. Keep the bottom
    triangle still. Draw each side well inside the base. Orbit if the
    lifted triangle appears edge-on.
-5. With **Press**, click the upper triangle once. Or choose **Layer**,
+5. Choose **Press → Flap** and click the upper triangle. Or choose **Layer**,
    select the flap and click **Press down**. Keep the base clamped for
    the next fold. Click **Layer** inside either half of the stack to
    inspect the four layers. Clear the selection with **Esc**. If a corner is still outside, undo the last
@@ -191,8 +191,9 @@ gap reaches 1 mm after tightening. The old two-point command retains its
 pulls, pressure, tool changes and save/load. Springs allow small
 deflections during later motion.
 
-To push down from any camera angle, click a free flap with **Press**.
-Dragging still traces a crease. For a hidden flap, select it first and
+To push a single area down, choose **Press → Point** and click or brush it.
+To lower a whole flap, choose **Press → Flap** and click. Drag in **Flap**
+mode to trace a ridge. For a hidden flap, select it first and
 choose **Press down**. A descending platen loads that panel. Contact and
 any active bonds transmit forces to other layers. On stock without a complete dividing crease,
 the footprint is the picked face plus nodes within 35 mm in material

@@ -7,9 +7,14 @@ import {
   VERSION,
 } from './protocol';
 
+/** Sessions cannot accept edits against the visible sheet during replay. */
+export type ReplayStatus = 'opening' | 'restoring' | 'offline' | 'failed' | 'incompatible';
+
 /** Transport notifications, including the same-clock start time of each request. */
 export interface Listeners {
   ready: (on: boolean) => void;
+  pressure?: (pending: boolean) => void;
+  replay?: (status: ReplayStatus | null, steps?: number) => void;
   frame: (state: FrameState, mesh: Mesh, start: number) => void;
   error: (message: string) => void;
 }
@@ -30,6 +35,11 @@ export class StudioClient {
   private readonly afterReply: Array<() => void> = [];
   private retry = 0;
   private open = false;
+  private pressureId: number | undefined;
+  private loadId: number | undefined;
+  // After reconnect, the server owns a blank sheet until it acknowledges
+  // the restored document. A rejected load must leave edits suspended.
+  private restoring = false;
 
   /** Open an isolated studio session, restoring the most recently acknowledged document on reconnect. */
   constructor(private readonly listeners: Listeners) {
@@ -42,6 +52,7 @@ export class StudioClient {
     this.socket = ws;
     ws.binaryType = 'arraybuffer';
     let hello = false;
+    let incompatible = false;
     let pending: FrameState | null = null;
     ws.onmessage = ({ data }) => {
       if (ws !== this.socket) return;
@@ -53,9 +64,17 @@ export class StudioClient {
             hello = true;
             return;
           }
-          if (!hello) throw new Error('Incompatible studio version');
+          if (!hello) {
+            incompatible = message.type === 'hello';
+            throw new Error('Incompatible studio version');
+          }
           if (message.type === 'error') {
             this.times.delete(message.id);
+            this.finishPressure(message.id);
+            if (message.id === this.loadId && this.loadId !== undefined) {
+              this.loadId = undefined;
+              this.listeners.replay?.(this.restoring ? 'failed' : null);
+            }
             if (message.id === this.barrier) this.afterReply.length = 0;
             // A stroke may cross flat patches. Report errors only when it ends.
             const skipped = this.previewId !== 0 && message.id === this.previewId;
@@ -73,13 +92,23 @@ export class StudioClient {
         pending = null;
         const start = this.times.get(mesh.id) ?? performance.now();
         this.times.delete(mesh.id);
+        this.finishPressure(mesh.id);
         if (mesh.id === 0) {
           this.open = true;
-          this.listeners.ready(true);
           if (this.acknowledged) {
-            this.send({ type: 'load', document: this.acknowledged });
+            this.restoring = true;
+            this.retryRestore();
             return;
           }
+          this.listeners.ready(true);
+          this.listeners.replay?.(null);
+        }
+        if (mesh.id === this.loadId) {
+          if (state.preview || !state.document) throw new Error('Missing replayed document');
+          this.loadId = undefined;
+          if (this.restoring) this.listeners.ready(true);
+          this.restoring = false;
+          this.listeners.replay?.(null);
         }
         if (state.document) this.acknowledged = state.document;
         if (!state.preview || mesh.id >= this.barrier) this.listeners.frame(state, mesh, start);
@@ -95,13 +124,22 @@ export class StudioClient {
     ws.onclose = () => {
       if (this.socket !== ws) return;
       this.open = false;
+      this.finishPressure(this.pressureId);
+      this.loadId = undefined;
       this.queued = null;
       this.previewId = 0;
       this.times.clear();
       this.afterReply.length = 0;
       this.listeners.ready(false);
+      this.listeners.replay?.(incompatible ? 'incompatible' : 'offline');
+      if (incompatible) return;
       this.retry = window.setTimeout(() => this.connect(), 1500);
     };
+  }
+  private finishPressure(id: number | undefined) {
+    if (id === undefined || id !== this.pressureId) return;
+    this.pressureId = undefined;
+    this.listeners.pressure?.(false);
   }
   private finishPreview(id: number) {
     if (!id || id !== this.previewId) return;
@@ -110,9 +148,24 @@ export class StudioClient {
     this.queued = null;
     if (item) this.send(item.command, item.start);
   }
+  /** Retry only the last acknowledged document on a fresh session. */
+  retryRestore() {
+    return (
+      !!this.acknowledged &&
+      this.restoring &&
+      this.send({ type: 'load', document: this.acknowledged })
+    );
+  }
   /** Send a complete command. Return false if the connection has closed. */
   send(command: Command, start = performance.now()): boolean {
     if (!this.open || this.socket?.readyState !== WebSocket.OPEN) return false;
+    if (this.loadId !== undefined || (this.restoring && command.type !== 'load')) return false;
+    // A second tap would pick stale UVs from the previous pose.
+    const pressing =
+      command.type === 'commit' &&
+      (command.op.op === 'dab' || command.op.op === 'press') &&
+      command.op.balanced;
+    if (pressing && this.pressureId !== undefined) return false;
     const preview = command.type === 'preview';
     if (preview && this.previewId) {
       this.queued = { command, start };
@@ -124,6 +177,17 @@ export class StudioClient {
     } else {
       this.queued = null;
       this.barrier = id;
+    }
+    if (pressing) {
+      this.pressureId = id;
+      this.listeners.pressure?.(true);
+    }
+    if (command.type === 'load') {
+      this.loadId = id;
+      this.listeners.replay?.(
+        this.restoring ? 'restoring' : 'opening',
+        command.document.ops?.length,
+      );
     }
     this.times.set(id, start);
     this.socket.send(JSON.stringify({ ...command, id }));

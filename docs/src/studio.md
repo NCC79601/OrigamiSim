@@ -59,6 +59,20 @@ The focus and the selection serve different tasks. **Pin**, **Pull** and a singl
 acts on the selected faces. **Flatten** acts on the whole sheet. The pinned and
 merged indicators remain available after deselection and reopening a file.
 
+## Press a raised spot
+
+On a raised sheet with no active grip or layer lock, press `B` and choose
+**Point**. Set the brush radius and click near the high part of a bend.
+A drag presses a short path on the same layer. Leaving that face ends the
+stroke. Lift the mouse and continue elsewhere. Each pass can be undone.
+
+Point pressure leaves the paper at the last position it reached, just like
+a pull. The tool adds no pins. Choose **Relax paper** to see the elastic
+response or **Flatten** to press and release the stack. A small amount of
+springback is normal. If the tip springs up, work back toward the root of
+the raised area before pressing the whole sheet. Choose **Flap** to lower
+a whole panel in one click or trace a bend.
+
 ## Hold and press a pocket
 
 Choose **Hold** (`H`). Click a point to keep it still or drag it to a new
@@ -146,6 +160,13 @@ the previous layer controls give way to the actions that operate on the held pap
   faces selected, the command requests a local refinement. Clear the selection first
   to request refinement of the whole sheet. For a smaller area, choose the brush (`M`),
   adjust **Radius** (8–65 mm) and paint on the sheet. Press `M` again to finish. Use **Undo** to revert a stroke.
+  On a folded sheet, each split adds physical degrees of freedom, keeps the
+  two sides of an edge connected and preserves crease memory. The sampler
+  favours missing edge directions while checking the shapes of both children.
+  Narrow corners and protected folds still constrain the available directions.
+  If an immediately preceding refinement stalls **Flatten**, the solver can
+  retry on the same surface before subdivision. It then reapplies the brush
+  requests and releases the pressure on the fine mesh. Node counts may change.
 - **Diagnostics** reports mesh size, contact count, solver time and input-to-draw
   latency. The last value measures renderer submission. The display can present the
   frame later.

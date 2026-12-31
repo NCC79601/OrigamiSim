@@ -41,7 +41,7 @@ function read_hand(raw, kind)
         path=field(raw, "path")
         path isa AbstractVector && 1<=length(path)<=MAX_SAMPLES && 0.004<=radius<=0.08 ||
             throw(ArgumentError("Invalid pressure footprint."))
-        return Dab(PointUV[material_point(x) for x in path], radius)
+        return Dab(PointUV[material_point(x) for x in path], radius, flag(raw, "balanced"))
     end
     kind=="turn" && return read_turn(raw)
     kind=="bench" && return Bench(paper_name(get(raw, "paper", "a4")))
@@ -78,11 +78,14 @@ function read_hand(raw, kind)
         quality=flag(raw, "quality")
         quality && !dense && throw(ArgumentError("Mesh quality requires dense pressure."))
         rework=flag(raw, "rework")
+        balanced=flag(raw, "balanced")
+        balanced && !rework &&
+            throw(ArgumentError("Balanced pressure requires reworking the sheet."))
         rework && !(kind=="press" && quality && flag(raw, "refine")) &&
             throw(ArgumentError("Reworking folds requires full pressure."))
         return kind=="lower" ?
                Lower(layer_hits(raw, "points", 8), adaptive, dense, quality) :
-               Press(flag(raw, "refine"), adaptive, dense, quality, rework)
+               Press(flag(raw, "refine"), adaptive, dense, quality, rework, balanced)
     elseif kind in ("merge", "split") && haskey(raw, "points")
         (haskey(raw, "a") || haskey(raw, "b")) &&
             throw(ArgumentError("Use a single face selection."))
@@ -96,6 +99,9 @@ function read_hand(raw, kind)
                layer_hits(raw, "points", 8)
         quality=flag(raw, "quality")
         relax=flag(raw, "relax")
+        balanced=flag(raw, "balanced")
+        balanced && !quality &&
+            throw(ArgumentError("Balanced sampling requires quality refinement."))
         relax && !quality &&
             throw(ArgumentError("Redistribution requires quality refinement."))
         if haskey(raw, "radius") || haskey(raw, "path")
@@ -105,9 +111,9 @@ function read_hand(raw, kind)
             1<=length(path)<=MAX_SAMPLES ||
                 throw(ArgumentError("Invalid mesh brush."))
             return RefineMesh(
-                points, true, PointUV[material_point(v) for v in path], radius, relax)
+                points, true, PointUV[material_point(v) for v in path], radius, relax, balanced)
         end
-        return RefineMesh(points, quality, PointUV[], 0.0, relax)
+        return RefineMesh(points, quality, PointUV[], 0.0, relax, balanced)
     elseif kind in ("lift", "spread")
         progress=number(field(raw, "progress"))
         0<progress<=1 || throw(ArgumentError("Invalid grip travel."))
@@ -193,16 +199,22 @@ function record(op::MoveHands)
     r=(; op = "move", path = [map(Tuple, f) for f in op.path])
     return op.touch==:firm ? r : merge(r, (; touch = string(op.touch)))
 end
-record(op::Dab) = (; op = "dab", path = map(Tuple, op.path), radius = op.radius)
+function record(op::Dab)
+    item=(; op = "dab", path = map(Tuple, op.path), radius = op.radius)
+    return op.balanced ? merge(item, (; balanced = true)) : item
+end
 record(a::LetGo) = isnothing(a.at) ? (; op = "letgo") : (; op = "letgo", at = Tuple(a.at))
 function record(a::RefineMesh)
     op=(; op = "refine", points = map(Tuple, a.points))
     a.quality || return op
     op=merge(op, (; quality = true))
     a.relax && (op=merge(op, (; relax = true)))
+    a.balanced && (op=merge(op, (; balanced = true)))
     return isempty(a.path) ? op : merge(op, (; path = map(Tuple, a.path), a.radius))
 end
 function record(p::Press)
+    p.balanced && return (;
+        op = "press", p.refine, p.adaptive, p.dense, p.quality, p.rework, p.balanced)
     p.rework && return (; op = "press", p.refine, p.adaptive, p.dense, p.quality, p.rework)
     p.quality &&
         return (; op = "press", p.refine, adaptive = true, dense = true, quality = true)
@@ -283,7 +295,7 @@ end
 function advance(b::BenchState, op::RefineMesh)
     return refine_sheet(
         free_sheet(b), op.points; quality = op.quality, path = op.path,
-        radius = op.radius, relax = op.relax)
+        radius = op.radius, relax = op.relax, balanced = op.balanced)
 end
 advance(b::BenchState, op::LipGrip, motion = nothing) = move_lips(b, op, motion)
 function advance(b::BenchState, a::Lower, motion = nothing)
@@ -316,7 +328,7 @@ function advance(b::BenchState, op::FacePair, motion = nothing)
 end
 advance(b::BenchState, ::Flip, motion = nothing) = flip_sheet(free_sheet(b), motion)
 function advance(b::BenchState, a::Press, motion = nothing)
-    a.rework && return press_contacts(b, motion)
+    a.rework && return press_contacts(b, motion; balanced = a.balanced)
     !isempty(b.grips) && a.dense && return press_hands(b, motion)
     !isnothing(b.hand) && a.dense && return seat_hand(b, motion)
     a.adaptive && return lower_layers(

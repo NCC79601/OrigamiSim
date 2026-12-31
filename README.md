@@ -65,7 +65,7 @@ Choose **Let go** at any time to see the unpressed part spring back.
    crease inwards and slightly down, one at a time. Keep the bottom
    triangle still. Draw each side well inside the base. Orbit if the
    lifted triangle appears edge-on.
-5. With **Press**, click the upper triangle once. Or choose **Layer**,
+5. Choose **Press → Flap** and click the upper triangle. Or choose **Layer**,
    select the flap and click **Press down**. Keep the base clamped for
    the next fold. Click **Layer** inside either half of the stack to
    inspect the four layers. Clear the selection with **Esc**. If a corner is still outside, undo the last
@@ -100,8 +100,11 @@ pins and clamps before using either action.
   **Flat** opens the selected crease. The readout shows the measured angle.
   See [Stand and squash a pocket](docs/src/index.md#stand-and-squash-a-pocket)
   to continue folding the triangular base.
-- Clicking with **Press** on a free flap pushes it toward the table.
-  Dragging traces a crease. **Flatten** presses the entire sheet.
+- Choose **Press → Point** (`B`) on a raised sheet. Click a high spot or
+  brush a short path. You can keep pressing in separate strokes, then
+  choose **Flatten** to compress and release the stack. **Relax paper**
+  lets the paper spring back. Choose **Flap** to lower a whole face
+  with one click or trace a ridge to crease it.
 - For an optional straight score, **Guide → Through points** extends a line through two
   points on a material panel. **Align edges** constructs a crease from two
   edges of that panel. Blue denotes a valley and red denotes a mountain,
@@ -141,7 +144,9 @@ The mesh refines at point registration, near a free pull and at sharp
 bends during pressing or unfolding. During a press, the mesh prioritizes
 edges across the bend and frees redundant new points after unloading.
 Use **Show mesh → Refine** to add samples on selected faces or the whole
-sheet. Press **M** to brush more detail onto one area. The budget is
+sheet. Press **M** to brush more detail onto one area. On folded paper
+the brush favours edges in underrepresented directions and adds physical
+bending nodes without moving the original surface. The budget is
 640 nodes. Most subdivisions need 1 mm of triangle altitude. Fine
 elastic samples at folded rims can use down to 0.4 mm. Other parts of the sheet remain mechanically coupled, so their
 recovery depends on nearby creases and restraints. The current model

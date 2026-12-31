@@ -183,12 +183,12 @@ canvas {
 .constraints,
 .utility,
 .popup,
-#hint,
+#guidance,
 #toast {
   position: absolute;
 }
 .context,
-#hint,
+#guidance,
 #toast,
 #selectionMenu {
   left: 50%;
@@ -281,7 +281,7 @@ canvas {
   --bs-btn-hover-color: #b53637;
   --bs-btn-hover-bg: #faecee;
 }
-#hint,
+#guidance,
 #toast {
   bottom: var(--inset);
   text-align: center;
@@ -301,7 +301,10 @@ canvas {
   z-index: 4;
   max-width: min(460px, 95%);
 }
-#stage:has(#toast:not([hidden])) #hint {
+#stage[aria-busy="true"] canvas {
+  cursor: progress !important;
+}
+#stage:has(#toast:not([hidden])) #guidance {
   display: none;
 }
 .utility {
@@ -454,7 +457,7 @@ canvas {
   .toolbar .nav-link {
     gap: 2px;
   }
-  #hint {
+  #guidance {
     font-size: 12px;
   }
 }
@@ -470,7 +473,7 @@ canvas {
     max-width: calc(100% - 2 * var(--inset));
   }
 
-  #hint {
+  #guidance {
     max-width: calc(100% - 310px);
     left: 56%;
   }
@@ -529,7 +532,7 @@ canvas {
   #actual {
     font-size: 12px;
   }
-  #hint,
+  #guidance,
   #toast {
     bottom: 56px;
     max-width: 90%;
@@ -579,7 +582,7 @@ canvas {
     font-size: 0;
     gap: 0;
   }
-  #hint {
+  #guidance {
     display: none;
   }
 }
@@ -624,13 +627,13 @@ canvas {
 }
 
 @media (min-width: 681px) {
-  #stage:has(#refine:not([hidden])) #hint {
+  #stage:has(#refine:not([hidden])) #guidance {
     left: calc(50% + 136px);
     max-width: calc(100% - 494px);
   }
 }
 @media (max-width: 1150px) and (min-width: 681px) {
-  #stage:has(#refine:not([hidden])) #hint {
+  #stage:has(#refine:not([hidden])) #guidance {
     left: calc(50% + 103px);
     max-width: calc(100% - 414px);
   }

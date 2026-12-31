@@ -1,4 +1,5 @@
 include("mesh_brush.jl")
+include("isotropic.jl")
 
 # Refine on the material chart. The longest unconstrained edges receive
 # midpoints, with at most one split per triangle in each pass.
@@ -14,14 +15,18 @@ end
 
 """Refine the requested material panels or a finite-radius stroke inside a panel."""
 function refine_sheet(
-        b, points; quality = false, path = PointUV[], radius = 0.0, relax = false)
+        b, points; quality = false, path = PointUV[],
+        radius = 0.0, relax = false, balanced = false)
     m=b.mesh
     cells=bench_panels(b.scores, m)
     regions=[locate_panel(b.scores, p, stock(m); cells) for p in points]
     if !isempty(path)
         quality && 0.004<=radius<=0.08 || throw(ArgumentError("Invalid mesh brush radius."))
         foreach(at->bench_node(m, at), path)
-        if isempty(regions)
+        if balanced && isempty(regions)
+            append!(regions, filter(p->in_panel(p, first(path)), cells))
+            isempty(regions) && throw(ArgumentError("Start on the paper."))
+        elseif isempty(regions)
             push!(regions, locate_panel(b.scores, first(path), stock(m); cells))
         end
     end
@@ -36,6 +41,13 @@ function refine_sheet(
         planar=relax && iszero(p[3]) && maximum(abs, p-expected)<=8eps(width)
         (p==expected || planar) && iszero(m.velocities[i])
     end
+    if balanced && !registered
+        # New vertices are part of the physical basis. Projecting the next
+        # grip through the old parent would remove their bending modes.
+        fine=_isotropic_refine(m, level)
+        fine===m && throw(ArgumentError("No more safe subdivisions in this area."))
+        return _sampled_state(b, fine, level; balanced = true)
+    end
     refined=relax && registered ? _quality_level(m, level; retile = true, relax = true) :
             quality ? _quality_level(m, level; retile = registered) :
             _refine_level(m, regions)
@@ -46,16 +58,21 @@ function refine_sheet(
     return relax && registered ? with_grip(state, nothing, nothing) : state
 end
 
-function _sampled_state(b, refined, level)
+function _sampled_state(b, refined, level; balanced = false)
     m=b.mesh
     apply_anchors!(refined, b.anchors)
     state=measure_sheet(b.scores, b.anchors, refined, b.moved, ShellWork(refined, b);
         back = b.back, spread = b.spread, bonds = b.bonds)
     parent=b.sampling
+    !isnothing(parent) && parent.balanced!=balanced && (parent=nothing)
     levels=isnothing(parent) ? [level] : push!(copy(parent.levels), level)
-    sampling=Sampling(isnothing(parent) ? m : parent.mesh, levels)
+    sampling=Sampling(isnothing(parent) ? m : parent.mesh, levels, balanced)
     return with_grip(state, nothing, sampling)
 end
+
+# Balanced levels are a fallback for pressure only. A drag always acts
+# directly on their fine nodes, including the new bending modes.
+_grip_sampling(b) = isnothing(b.sampling) || b.sampling.balanced ? nothing : b.sampling
 
 # Consecutive explicit material refinements have a lossless parent.
 # Use its basis to move the fingers without locking the bending mode.

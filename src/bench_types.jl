@@ -101,7 +101,9 @@ end
 struct Dab
     path::Vector{PointUV}
     radius::Float64
+    balanced::Bool
 end
+Dab(path, radius) = Dab(path, radius, false)
 struct LetGo
     at::Union{Nothing, PointUV}
 end
@@ -121,6 +123,10 @@ struct RefineMesh
     path::Vector{PointUV}
     radius::Float64
     relax::Bool
+    balanced::Bool
+end
+function RefineMesh(points, quality, path, radius, relax)
+    RefineMesh(points, quality, path, radius, relax, false)
 end
 RefineMesh(points, quality, path, radius) = RefineMesh(points, quality, path, radius, false)
 RefineMesh(points) = RefineMesh(points, false, PointUV[], 0.0)
@@ -158,7 +164,9 @@ struct Press
     dense::Bool
     quality::Bool
     rework::Bool
+    balanced::Bool
 end
+Press(a, b, c, d, e) = Press(a, b, c, d, e, false)
 Press(a, b, c, d) = Press(a, b, c, d, false)
 Press(a, b, c) = Press(a, b, c, false)
 Press(refine, adaptive = false) = Press(refine, adaptive, false)
@@ -204,7 +212,9 @@ end
 struct Sampling
     mesh::SheetMesh
     levels::Vector{SamplingLevel}
+    balanced::Bool
 end
+Sampling(mesh, levels) = Sampling(mesh, levels, false)
 # The exact, zero-thickness working layout is derived from the operation
 # prefix. It keeps coincident targets stable across repeated layer picks.
 struct TurnLayout
