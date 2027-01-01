@@ -1,6 +1,7 @@
 import { Vector3 } from 'three';
 import { expect, it, vi } from 'vitest';
 import { carry, clearance, HandPlan, heldPress, PinchPlan, touchSetting } from '../src/hand-plan';
+import { stepName } from '../src/history';
 import type { Delta, UV } from '../src/protocol';
 
 it('previews the same three-point arc it submits with a stationary second hand', () => {
@@ -360,4 +361,74 @@ it('allows 23 intermediate steps and one final position', () => {
       return true;
     }),
   ).toBe(true);
+});
+
+it('records a single-finger arc with its exact waypoint and reopens the ten targets unchanged', () => {
+  const plan = new HandPlan();
+  plan.arc = true;
+  const mid: Delta = [0.02, -0.01, 0.01],
+    end: Delta = [0.04, -0.02, 0.002];
+  plan.set(0, mid);
+  expect(plan.problem(1)).toContain('Steps');
+  expect(plan.add(1)).toBe(true);
+  plan.set(0, end);
+  const trail = plan.trail(0, new Vector3());
+  const send = vi.fn((_command: unknown) => true);
+  expect(plan.submit(1, send, 'light')).toBe(true);
+  expect(plan.steps).toBe(0);
+  const path = trail.slice(1).map((p) => [p.toArray()]);
+  expect(path).toHaveLength(10);
+  expect(path[4]).toEqual([mid]);
+  expect(path[9]).toEqual([end]);
+  const op = { op: 'move', path, touch: 'light' } as const;
+  expect(stepName(op)).toBe('Move finger');
+  expect(send).toHaveBeenCalledWith({ type: 'commit', op });
+  expect(plan.resume(path, 1)).toBe(true);
+  expect(plan.steps).toBe(9);
+  expect(plan.arc).toBe(false);
+  expect(plan.submit(1, send, 'light')).toBe(true);
+  expect(send).toHaveBeenNthCalledWith(2, { type: 'commit', op });
+});
+
+it('keeps one-finger steps tied to the same grip count and drops them on cancellation', () => {
+  const plan = new HandPlan();
+  const send = vi.fn(() => true);
+  plan.set(0, [0.02, 0.01, 0]);
+  expect(plan.add(1)).toBe(true);
+  expect(plan.submit(0, send)).toBe(false);
+  expect(plan.submit(2, send)).toBe(false);
+  expect(plan.resume([[]], 0)).toBe(false);
+  expect(plan.resume([Array.from({ length: 9 }, () => [0, 0, 0])], 9)).toBe(false);
+  expect(plan.clear()).toBe(true);
+  expect(plan.submit(1, send)).toBe(false);
+  expect(send).not.toHaveBeenCalled();
+  const origin = new Vector3(0.1, 0.08, 0.04);
+  plan.set(0, [0, 0, 0.01]);
+  expect(plan.add(1)).toBe(true);
+  plan.set(0, [0, 0, 0.03]);
+  expect(plan.goal(0, origin)?.z).toBeCloseTo(0.07, 9);
+  expect(plan.submit(1, send)).toBe(true);
+  expect(send).toHaveBeenCalledWith({
+    type: 'commit',
+    op: { op: 'move', path: [[[0, 0, 0.01]], [[0, 0, 0.03]]] },
+  });
+  expect(plan.trail(0, origin)).toEqual([origin]);
+});
+
+it('requests temporary support for one Feather path only', () => {
+  for (const touch of ['light', 'feather'] as const) {
+    const plan = new HandPlan();
+    const send = vi.fn(() => true);
+    plan.set(0, [0, 0, 0.02]);
+    expect(plan.submit(1, send, touch)).toBe(true);
+    expect(send).toHaveBeenCalledWith({
+      type: 'commit',
+      op: {
+        op: 'move',
+        touch,
+        path: [[[0, 0, 0.02]]],
+        ...(touch === 'feather' ? { steady: true } : {}),
+      },
+    });
+  }
 });

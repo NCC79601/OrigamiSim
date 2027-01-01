@@ -71,12 +71,12 @@ end
     return _nearer_pair(_nearer_pair(acd, bcd), _nearer_pair(cab, dab))
 end
 
-function _add_contact!(g, H, ids, r, w, d, gap, k)
+function _add_contact!(g, H, ids, r, w, d, gap, k, normal = k*(d-gap))
     # Distance has no unique gradient at zero. CCD keeps admissible paths separated.
     d > 0 || return
     n = r/d
     if g!==nothing
-        force = (k*(d-gap))*n
+        force = normal*n
         @inbounds for i in 1:4
             g[ids[i]] += w[i]*force
         end
@@ -95,7 +95,7 @@ function _add_contact!(g, H, ids, r, w, d, gap, k)
     return
 end
 
-@inline function _pair_energy!(g, H, x, ids, kind, gap, k, state, bonds)
+@inline function _pair_energy!(g, H, x, ids, kind, gap, k, state, bonds, compressed = false)
     i, j, h, l = ids
     @inbounds r, w = _closest_pair(kind, x[i], x[j], x[h], x[l])
     d = sqrt(_dot3(r, r))
@@ -104,8 +104,21 @@ end
         gap=_bond_gap(kind, ids, w, gap, bonds)
     end
     if d < gap
-        (g===nothing && H===nothing) || _add_contact!(g, H, ids, r, w, d, gap, k)
-        e += 0.5*k*(gap-d)^2
+        if compressed
+            # The penalty force is bounded at zero distance. Under a stack
+            # press that can stall the entire search at one contact. Keep
+            # its onset stiffness, with logarithmic repulsion near zero.
+            t=d/gap
+            t>0 || return Inf, count+1, d
+            e+=k*gap^2*(t-1-log(t))
+            if g!==nothing || H!==nothing
+                # Bound the search metric only, never the physical force.
+                _add_contact!(g, H, ids, r, w, d, gap, min(1e10, k/t^2), k*(d-gap)/t)
+            end
+        else
+            (g===nothing && H===nothing) || _add_contact!(g, H, ids, r, w, d, gap, k)
+            e += 0.5*k*(gap-d)^2
+        end
         count += 1
     end
     return e, count, min(closest, d)
@@ -113,7 +126,7 @@ end
 
 """
 Accumulate the requested gradient and xyz-interleaved Gauss-Newton matrix of
-the quadratic distance penalty. Return joules, active primitive pairs, and
+the quadratic distance penalty or compressed contact barrier. Return joules, active primitive pairs, and
 the nearest disjoint-feature distance in meters (Inf for no eligible pairs).
 At a tie, use the first minimizing witness in a fixed traversal.
 The optional solver cache restricts traversal to a conservative neighborhood.
@@ -124,7 +137,7 @@ The broad phase and conservative advancement retain their original bounds.
 function contact!(
         gradient::Union{Nothing, Vector{Offset3}}, H::Union{Nothing, Matrix{Float64}},
         x::Vector{Offset3}, data::ContactData, gap::Float64, stiffness::Float64,
-        cache::Union{Nothing, ContactCache} = nothing, bonds = nothing)
+        cache::Union{Nothing, ContactCache} = nothing, bonds = nothing, compressed = false)
     state = (0.0, 0, cache===nothing ? Inf : gap)
     cache===nothing || _contact_candidates!(cache, x, nothing, data, gap)
     @inbounds for (row, (a, b, c)) in pairs(data.faces)
@@ -136,7 +149,7 @@ function contact!(
             maximum(max.(lo-p, p-hi)) >= max(gap, state[3]) && continue
             cache===nothing && (i==a || i==b || i==c) && continue
             state = _pair_energy!(
-                gradient, H, x, (i, a, b, c), Val(:vf), gap, stiffness, state, bonds)
+                gradient, H, x, (i, a, b, c), Val(:vf), gap, stiffness, state, bonds, compressed)
         end
     end
     @inbounds for i in eachindex(data.edges)
@@ -149,7 +162,7 @@ function contact!(
             maximum(lower) >= max(gap, state[3]) && continue
             cache===nothing && (a==c || a==d || b==c || b==d) && continue
             state = _pair_energy!(
-                gradient, H, x, (a, b, c, d), Val(:ee), gap, stiffness, state, bonds)
+                gradient, H, x, (a, b, c, d), Val(:ee), gap, stiffness, state, bonds, compressed)
         end
     end
     return state

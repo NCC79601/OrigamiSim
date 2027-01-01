@@ -8,6 +8,9 @@ const BENCH_MATERIAL = MaterialParams(; youngs_modulus = 2.0e6,
 const CONTACT_GAP = 0.001
 const SEATED_GAP=0.00020
 const CONTACT_K = 12000.0
+# Numerical clearance for a worked stack, independent of the CCD guard.
+const COMPACT_GAP=0.00002
+const HINGE_LIMIT=pi-0.002
 const TABLE_K = 16000.0
 
 # Reuse the CSC storage across load steps. Contact can add or remove
@@ -116,6 +119,38 @@ function table!(g, H, x, ceiling)
     return E
 end
 
+# Disjoint-feature contact does not constrain the angle between incident
+# faces. Repel a closing hinge just before its hard line-search limit,
+# leaving room for neighbouring folds to continue sliding.
+function _hinge_barrier!(g, H, x, p)
+    E=0.0
+    width=0.02
+    scale=1e-6
+    for edge in p.hinge_edges
+        i, j, k, l=edge
+        theta=dihedral_angle(x[i], x[j], x[k], x[l])
+        d=HINGE_LIMIT-abs(theta)
+        d>=width && continue
+        d>0 || return Inf
+        t=d/width
+        E+=scale*(t-1-log(t))
+        g===nothing && H===nothing && continue
+        _, a, b, c, f=dihedral_angle_and_grad(x[i], x[j], x[k], x[l])
+        J=(a, b, c, f)
+        torque=sign(theta)*scale*(1/d-1/width)
+        stiffness=min(scale/d^2, 1e6)
+        for row in 1:4
+            g===nothing || (g[edge[row]]+=J[row]*torque)
+            if H!==nothing
+                for col in 1:4
+                    add_block!(H, edge[row], edge[col], (stiffness*J[row])*transpose(J[col]))
+                end
+            end
+        end
+    end
+    return E
+end
+
 # Superpose hand contacts in the same energy, gradient and search metric.
 function springs!(g, H, x, springs)
     cost=0.0
@@ -139,11 +174,13 @@ function shell_terms!(g, H, x, w, grip, ceiling, springs = (), cache = nothing)
     H===nothing || shell_metric!(H, x, p, grip)
     g===nothing || residual!(g, x, p; grab = grip)
     E=energy(x, p; grab = grip)
+    compact=w.gap<=COMPACT_GAP
+    compact && (E+=_hinge_barrier!(g, H, x, p))
     E+=springs!(g, H, x, springs)
     isempty(w.bonds.samples) || (E+=bond_terms!(g, H, x, w.bonds))
     E+=table!(g, H, x, ceiling)
     cost, count, gap=contact!(g, H, x, w.contact, w.gap, CONTACT_K, cache,
-        isempty(w.bonds.samples) ? nothing : w.bonds)
+        isempty(w.bonds.samples) ? nothing : w.bonds, compact)
     if g!==nothing
         @inbounds for i in eachindex(x)
             p.pinned[i] && (g[i]=zero(Offset3))
@@ -238,7 +275,7 @@ function hinge_safe(x, y, edges)
     @inbounds for (i, j, k, l) in edges
         a=dihedral_angle(x[i], x[j], x[k], x[l])
         b=dihedral_angle(y[i], y[j], y[k], y[l])
-        abs(b-a)<0.65 && abs(b)<pi-0.002 || return false
+        abs(b-a)<0.65 && abs(b)<HINGE_LIMIT || return false
     end
     return true
 end

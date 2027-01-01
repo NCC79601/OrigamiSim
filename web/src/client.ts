@@ -163,8 +163,8 @@ export class StudioClient {
     // A second tap would pick stale UVs from the previous pose.
     const pressing =
       command.type === 'commit' &&
-      (command.op.op === 'dab' || command.op.op === 'press') &&
-      command.op.balanced;
+      (command.op.op === 'iron' ||
+        ((command.op.op === 'dab' || command.op.op === 'press') && command.op.balanced));
     if (pressing && this.pressureId !== undefined) return false;
     const preview = command.type === 'preview';
     if (preview && this.previewId) {

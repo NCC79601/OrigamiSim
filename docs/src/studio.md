@@ -87,19 +87,30 @@ Click or drag there. Move away to cancel. A layer chosen with **Layer** and
 points. Dragging one leaves the others fixed. Scroll while dragging for depth.
 Hold Shift for fine steps. Disable **Lift** to avoid adding height to a new drag.
 
-For simultaneous motion, hold two or more points and turn on **Together**.
-Drag the numbered markers to set their targets. Click a marker to clear its
-target. To change direction mid-gesture, choose **Add step** and drag
-the targets farther. The paper stays still until you choose **Move** or
-press Enter. You can use up to 24 steps in one move. Escape discards the
-draft. Each finger acts like a spring, so
-the paper may stop short of a target. Only the fingers move toward goals.
+To plan a move with one finger, enable **Path**. For two or more points,
+use **Together**. Drag the numbered markers to set their targets. Click a
+marker to clear its target. Choose **Steps** (one finger) or **Targets**
+(several fingers) and use **Add step** between drags for up to 24 steps.
+With one grip and a pin down, **Feather** steadies the rest of the sheet during a path.
+The support fades where the paper needs to move to reach your target. It ends
+when the drag finishes. Choose another strength to let the whole sheet move.
+
+For an **Arc**, drag to one intermediate point, choose **Set waypoint**
+and drag the green target to its destination.
+
+The sheet stays still until you choose **Move** or press Enter. Escape
+discards the draft. With one finger, either action returns you to direct
+dragging with the grip still in place. You can then use **Press down**.
+Each finger acts like a spring, so the paper can stop short of its target.
 A crease can turn through flat without changing its stored angle.
 
 To refine a move or pinch, undo it and open **History**. Choose **Adjust
-next move** to restore the path and edit its last targets, or **Adjust
-next pinch** to restore the pairs and gap. Inspecting the draft leaves
-redo intact. Applying an edit replaces later steps.
+next move** to edit the final targets or **Adjust next pinch** to restore
+the pairs and gap. A saved arc reopens as ten recorded steps, including
+its editable endpoint. Previewing the path leaves redo intact. Applying
+an edit replaces later steps. When the latest step in an opened file is
+a single-finger move, **Hold** restores the grip and its strength.
+**Save** includes committed steps only.
 
 For a small pocket, place one finger on each rim and a third on the tip.
 Separate the rims, add a step, then push the tip through the opening and
@@ -144,7 +155,16 @@ several passes if needed. **Press down** compresses the stack and lets go of
 the fingers. **Flatten** can retry a seat that springs open under old crease
 memory. A press can relax an old bend in the compressed region.
 
-Click a single marker to release it, or use **Let go** to release all.
+To press through overlapping layers, hold a point with **Hold**, choose
+**Press** and check **Press stack**. This clears the layer selection.
+Choose a **Radius** from 4 to 80 mm. Tap or drag on the visible paper.
+The stroke can cross from one face to another and stops at the first
+gap. Release the mouse to apply it. Escape or an interrupted drag
+discards the pass. A successful press releases the fingers and keeps
+the pins. Undo restores the previous grips and shape.
+
+For local pressure, uncheck **Press stack**. To release a point yourself,
+click its numbered marker in **Hold**, or use **Let go** to release all.
 Release pins separately. Once free of pins, grips and merges, **Turn over**
 makes the bottom of a folded stack accessible, preserving its shape.
 

@@ -95,16 +95,19 @@ function hint(message: string) {
     el.hidden = true;
   }, 4200);
 }
+function directHold() {
+  input('together').checked = false;
+  action.value = 'targets';
+  scene.coordinate(false);
+}
 function choose(next: Tool) {
   if (current && !toolAllowed(next, current.bench)) return;
   if (next === 'fold' && !current?.bench.guided) return;
-  if (next !== 'hold' || (current?.bench.grips?.length ?? 0) < 2) {
-    input('together').checked = false;
-    action.value = 'targets';
-    scene.coordinate(false);
-  }
+  if (next !== 'hold' || !current?.bench.grips?.length) directHold();
   if (next !== 'hold' && !element('heightMenu').hidden) closeInspector();
   if (tool !== 'brush' && next === 'brush') setPointPress(true);
+  if (next !== 'brush' || !current?.bench.grips?.length)
+    scene.stackPress = input('pressStack').checked = false;
   if (next === 'refine' && current?.bench.grips?.length) {
     scene.refineLine = false;
     button('refineBrush').setAttribute('aria-pressed', 'true');
@@ -130,6 +133,7 @@ function show(state: FrameState, mesh: Mesh, start: number) {
       lastAction === 'pinch' ||
       lastAction === 'lower' ||
       lastAction === 'dab' ||
+      lastAction === 'iron' ||
       lastAction === 'press' ||
       lastAction === 'turn',
     state.document ? standingSheet(state.document) : undefined,
@@ -186,6 +190,7 @@ function show(state: FrameState, mesh: Mesh, start: number) {
     last === 'letgo' ||
     last === 'lower' ||
     last === 'press' ||
+    last === 'iron' ||
     !doc.cursor;
   if (clearSelection) {
     scene.layers.clear();
@@ -194,8 +199,15 @@ function show(state: FrameState, mesh: Mesh, start: number) {
   if (tool === 'fold' && b.guided) choose('fold');
   else if (last === 'dab' && tool === 'brush') choose('brush');
   else if (last === 'refine' && tool === 'refine') choose('refine');
-  else if (b.grips?.length) choose('hold');
-  else if (last === 'carry' && tool === 'hold') choose('hold');
+  else if (b.grips?.length) {
+    // A single path is a one-off gesture. On acceptance, undo or file load,
+    // resume direct dragging and make Press down available on the held point.
+    if (b.grips.length === 1) {
+      directHold();
+      if (operation?.op === 'move') strength.value = operation.touch ?? 'firm';
+    }
+    choose('hold');
+  } else if (last === 'carry' && tool === 'hold') choose('hold');
   else if (b.hand) choose('grab');
   else if (b.held) choose('brush');
   else if ((last === 'anchor' || last === 'unpin') && (tool === 'pin' || tool === 'clamp'))
@@ -343,10 +355,10 @@ const scene = new PaperScene(document.querySelector('canvas') as HTMLCanvasEleme
     if (action.value === 'arc') {
       step.textContent = count ? 'Waypoint set' : 'Set waypoint';
       step.disabled = count > 0;
-      step.title = 'Set one intermediate position for each finger';
+      step.title = 'Keep this point on the arc';
       return;
     }
-    step.title = 'Keep this step and adjust the next targets';
+    step.title = 'Keep this step and continue dragging';
     step.textContent = count ? `Add step · ${count}` : 'Add step';
     step.disabled = count >= 23;
   },
@@ -373,7 +385,7 @@ button('previewFold').onclick = () => {
     const next = base?.ops[base.cursor];
     if (next?.op === 'move' || next?.op === 'pinch') {
       const grips = current?.bench.grips;
-      if (!grips || grips.length < 2) return;
+      if (!grips?.length || (next.op === 'pinch' && grips.length < 2)) return;
       closeInspector();
       choose('hold');
       scene.coordinate(false);
@@ -387,7 +399,11 @@ button('previewFold').onclick = () => {
         for (const [u, v] of next.pairs.flat())
           scene.pairFinger(grips.findIndex((p) => p[0] === u && p[1] === v));
       }
-      hint('Adjust the targets or pairs. Applying edits replaces later steps.');
+      hint(
+        grips.length === 1
+          ? 'Drag the last target. Applying edits replaces later steps.'
+          : 'Adjust the targets or pairs. Applying edits replaces later steps.',
+      );
       return;
     }
     if (!base || next?.op !== 'turn' || !current?.bench.guided) return;
@@ -562,6 +578,13 @@ input('pinchGap').onkeydown = (e) => {
     button('pinch').click();
   }
 };
+input('pressStack').onchange = () => {
+  scene.cancelGesture();
+  scene.stackPress = input('pressStack').checked;
+  // A stack pass follows the visible surface across material seams.
+  if (scene.stackPress) scene.layers.clear();
+  choose('brush');
+};
 function setPointPress(point: boolean) {
   scene.localPress = point;
   button('localPress').setAttribute('aria-pressed', String(point));
@@ -679,7 +702,11 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     if (closeInspector()) return;
     hint('');
-    if (!scene.cancelGesture() && !scene.cancelLine() && !current?.bench.held) {
+    const cancelled = scene.cancelGesture();
+    if (scene.together && current?.bench.grips?.length === 1) {
+      directHold();
+      choose('hold');
+    } else if (!cancelled && !scene.cancelLine() && !current?.bench.held) {
       scene.layers.clear();
       choose(current?.bench.grips?.length ? 'hold' : 'grab');
     }

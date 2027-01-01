@@ -15,7 +15,11 @@ function read_move(raw)
         total<=1.2+1e-12 || throw(ArgumentError("Move the fingers in shorter strokes."))
         push!(path, offsets)
     end
-    return MoveHands(path, haskey(raw, "touch") ? read_touch(raw) : :firm)
+    touch=haskey(raw, "touch") ? read_touch(raw) : :firm
+    steady=flag(raw, "steady")
+    steady && (touch!=:feather || length(first(path))!=1) &&
+        throw(ArgumentError("Steady a single Feather grip."))
+    return MoveHands(path, touch, steady)
 end
 
 # Lower the *incremental* resistance of worked creases during manipulation.
@@ -32,6 +36,25 @@ function finger_work(m, b)
     return w
 end
 
+# A light fingertip can move a flap while the palm steadies the rest.
+# A site cannot stay still if any target would pull it farther from the
+# fingertip than its material distance. Fade out the temporary support
+# across one drag increment, weighting by lumped area.
+function _steady_palm!(springs, m, w, v, path, stride)
+    weights=w.p.base_inv_mass
+    areal_mass=BENCH_MATERIAL.density*BENCH_MATERIAL.bending_thickness
+    grip=m.positions[v]
+    for i in eachindex(m.positions)
+        (i==v || m.pinned[i]) && continue
+        delta=m.positions[i]-grip
+        reach=norm(m.rest_uv[i]-m.rest_uv[v])
+        excess=maximum(step->norm(delta-only(step))-reach, path)
+        weight=clamp(2-excess/stride, 0.0, 1.0)
+        weight>0 || continue
+        push!(springs, GrabState(true, i, m.positions[i], 18000.0*weight/(weights[i]*areal_mass)))
+    end
+end
+
 function advance(b::BenchState, op::MoveHands, motion = nothing)
     ids=[bench_node(b.mesh, at) for at in b.grips]
     !isempty(ids) && all(f->length(f)==length(ids), op.path) ||
@@ -43,6 +66,8 @@ function advance(b::BenchState, op::MoveHands, motion = nothing)
     origins=m.positions[ids]
     prev=origins
     springs=Vector{GrabState}(undef, length(ids))
+    steady=op.steady && op.touch==:feather && length(ids)==1 && !isempty(b.anchors)
+    steady && _steady_palm!(springs, m, w, only(ids), op.path, stride)
     for offsets in op.path
         dest=origins+offsets
         steps=max(1, ceil(Int, maximum(norm, dest-prev)/stride))
@@ -55,6 +80,10 @@ function advance(b::BenchState, op::MoveHands, motion = nothing)
                 throw(ArgumentError("The paper is taut. Bring the targets closer."))
         end
         prev=dest
+    end
+    if steady
+        _pressure_trial!(m, w, saved, Inf, springs, motion; initial_steps = 50) ||
+            throw(ArgumentError("The paper is taut. Bring the targets closer."))
     end
     _check_bonds(m, w.bonds)
     return _gripped(bench_result(b, m, ShellWork(m, b; gap = w.gap)), b.grips)

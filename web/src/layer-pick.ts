@@ -138,11 +138,9 @@ function worldPoint(face: Face, w: Vector3) {
     .addScaledVector(face[2].point, w.z);
 }
 
-// Barycentric coordinates are affine along a straight UV segment. Clip its
-// parameter interval against all three non-negative weights before lifting.
-function clip(face: Face, a: UV, b: UV, samples: { t: number; point: Vector3 }[]) {
-  const from = barycentric(face, a),
-    to = barycentric(face, b);
+/** Portion of a segment inside a triangle, given the endpoint barycentric
+ * coordinates. Weights vary linearly in either UV or screen space. */
+export function clipInterval(from: Vector3, to: Vector3) {
   let lo = 0,
     hi = 1;
   for (let i = 0; i < 3; i++) {
@@ -152,8 +150,15 @@ function clip(face: Face, a: UV, b: UV, samples: { t: number; point: Vector3 }[]
     if (x < -1e-10) lo = Math.max(lo, x / (x - y));
     if (y < -1e-10) hi = Math.min(hi, x / (x - y));
   }
-  if (lo > hi) return;
-  for (const t of [lo, hi]) {
+  return lo <= hi ? ([lo, hi] as const) : undefined;
+}
+
+function clip(face: Face, a: UV, b: UV, samples: { t: number; point: Vector3 }[]) {
+  const from = barycentric(face, a),
+    to = barycentric(face, b);
+  const span = clipInterval(from, to);
+  if (!span) return;
+  for (const t of span) {
     const w = from.clone().lerp(to, t);
     samples.push({ t, point: worldPoint(face, w) });
   }

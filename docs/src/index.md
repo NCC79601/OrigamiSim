@@ -75,11 +75,15 @@ the failed edit keeps the original holds and pins.
 
 ## Move fingers through a waypoint
 
-In **Hold**, pick at least two points. Enable **Together** and choose
-**Arc**. Drag each hand to its intermediate position. Use the wheel
-during a drag to adjust depth. Click **Set waypoint**. Drag to the
-destinations, inspect the curves and press Enter. An untouched grip
-stays at its starting point. Choose **Targets** for multiple waypoints.
+In **Hold**, pick one point and turn on **Path**. For two to eight points,
+turn on **Together**. Choose **Arc** and drag a numbered finger to an
+intermediate position. Scroll during the drag to adjust depth. Click
+**Set waypoint**, drag to the destination, inspect the curve and press
+Enter. Any untouched finger stays at its starting point.
+
+For multiple waypoints, choose **Steps** with one finger or **Targets**
+with several. Use **Add step** between drags. Escape drops the draft
+while keeping the grips on the sheet.
 
 Each arc passes through the contact, waypoint and destination in space.
 Collinear points, stops and turns over half a circle on either leg use
@@ -237,6 +241,15 @@ after pressing, so some springback is normal. An ordinary press deepens
 existing folds. To create new creases, trace a bend or press a pocket
 while holding it open.
 **Flatten** presses the entire stack.
+
+With one or more fingers in **Hold**, choose **Press → Press stack**
+to follow a narrower path through overlapping layers. The brush tracks
+the visible sheet. It stops at the first gap in the projected triangles.
+History stores up to 600 material samples. Replay maps those samples
+to the table plane at the start of the pass, so crossing onto another
+layer does not draw a line across the unfolded sheet. A successful pass
+can leave a crease where a bend took pressure. It releases the fingers
+and preserves pins.
 
 ## Add a straight score
 

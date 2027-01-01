@@ -50,7 +50,7 @@ function read_op(raw)::Operation
     ("turn", "bench", "score", "mark", "anchor", "unpin", "pull",
         "lower", "press", "angle", "merge", "split",
         "hold", "move", "subdivide", "carry", "pinch", "seat", "span",
-        "dab", "letgo", "lift", "spread", "refine", "settle",
+        "dab", "iron", "letgo", "lift", "spread", "refine", "settle",
         "edge", "sweep", "point", "unfold", "flip") ||
         throw(ArgumentError("This operation is unsupported. Open a free folding document."))
     return read_hand(raw, kind)
@@ -145,7 +145,8 @@ function transition(h::History, cmd, motion = nothing)
         op=read_op(field(cmd, "op"))
         if !isnothing(motion) &&
            op isa Union{Sweep, Settle, Flip, Unfold, Lower, Press,
-            SetAngle, FacePair, MergeFaces, LipGrip, MoveHands, Dab, CarrySheet, Pinch, SeatSheet}
+            SetAngle, FacePair, MergeFaces, LipGrip, MoveHands,
+            Dab, Iron, CarrySheet, Pinch, SeatSheet}
             next=push_state(h, op, advance(active(h), op, motion))
         else
             next=append_op(h, op)

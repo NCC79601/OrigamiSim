@@ -14,7 +14,7 @@ import { contains } from './layer-pick';
 import { ViewNavigation } from './navigation';
 import { Sheet } from './paper';
 import { PointGuides, TableTargets } from './point-grip';
-import { PointStroke, pressMode } from './pressure';
+import { PointStroke, pressMode, StackStroke } from './pressure';
 import type { Bench, Command, Delta, EdgeGrip, Mesh, Op, PointGrip, Touch, UV } from './protocol';
 import { BrushPath, grip, Rim, reach, side } from './rim';
 
@@ -56,6 +56,7 @@ type Gesture = { id: number; x: number; y: number } & (
   | { type: 'pair'; finger: number }
   | { type: 'line'; a: UV; b: UV | null }
   | { type: 'unpin'; at: UV; panel: boolean }
+  | { type: 'iron'; stroke: StackStroke }
   | { type: 'dab'; stroke: PointStroke; locked: boolean }
   | { type: 'sample'; stroke: PointStroke; locked: boolean }
   | {
@@ -124,9 +125,11 @@ export class PaperScene {
   brushRadius = 0.022;
   /** Apply local pressure to free material instead of lowering a whole panel. */
   localPress = true;
+  /** Press all layers at a held point, committing only on pointer up. */
+  stackPress = false;
   private get pressure() {
     return this.tool === 'brush' && this.bench
-      ? pressMode(this.bench, this.layers.locked !== undefined, this.localPress)
+      ? pressMode(this.bench, this.layers.locked !== undefined, this.localPress, this.stackPress)
       : null;
   }
   private readonly hands: FingerMarks;
@@ -216,7 +219,7 @@ export class PaperScene {
     this.callbacks.staged?.(this.plan.steps);
     this.callbacks.hint(
       this.plan.arc
-        ? 'Drag the targets to their destinations · Enter to move'
+        ? 'Drag to the end of the arc · Enter to move'
         : 'Step saved locally. Drag a green target to continue.',
     );
   }
@@ -268,7 +271,7 @@ export class PaperScene {
     this.renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
     canvas.style.touchAction = 'none';
     this.navigation = new ViewNavigation(canvas.parentElement ?? canvas, this.camera, () => {
-      this.layers.depth.clear();
+      this.clearViewPicks();
       this.invalidate();
     });
 
@@ -326,6 +329,7 @@ export class PaperScene {
     seated = false,
     standing?: boolean,
   ) {
+    this.clearViewPicks();
     this.clearPlan();
     this.lineStart = undefined;
     this.snapped = null;
@@ -451,6 +455,11 @@ export class PaperScene {
     this.sheet.setWireframe(on);
     this.invalidate();
   }
+  // Depth targets and the stack silhouette belong to a single projected pose.
+  private clearViewPicks() {
+    this.layers.depth.clear();
+    if (this.gesture?.type === 'iron') this.endGesture();
+  }
   /** Read local viewing metadata for a file download. */
   savedView() {
     return this.camera.snapshot();
@@ -459,14 +468,14 @@ export class PaperScene {
   /** Apply a file view after the corresponding sheet has loaded. */
   restoreView(value: unknown) {
     if (this.camera.restore(value)) {
-      this.layers.depth.clear();
+      this.clearViewPicks();
       this.invalidate();
     }
   }
 
   /** Reset the view without touching the material history. */
   resetCamera() {
-    this.layers.depth.clear();
+    this.clearViewPicks();
     this.camera.reset();
     if (this.mesh && this.standing) this.camera.frameModel(this.mesh.positions, true);
     else if (this.mesh) this.camera.protectEdges(this.mesh.positions);
@@ -495,7 +504,7 @@ export class PaperScene {
   private resize() {
     this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
     this.renderer.setSize(this.canvas.clientWidth, this.canvas.clientHeight, false);
-    this.layers.depth.clear();
+    this.clearViewPicks();
     this.camera.resize(this.canvas.clientWidth, this.canvas.clientHeight);
     this.invalidate();
   }
@@ -740,9 +749,14 @@ export class PaperScene {
   }
   private trackBrush(e: PointerEvent) {
     const sampling =
-      this.tool === 'refine' || this.pressure === 'held' || this.pressure === 'point';
+      this.tool === 'refine' ||
+      this.pressure === 'held' ||
+      this.pressure === 'point' ||
+      this.pressure === 'stack';
     this.cursor.hidden =
-      ((this.gesture?.type === 'dab' || this.gesture?.type === 'sample') &&
+      ((this.gesture?.type === 'dab' ||
+        this.gesture?.type === 'sample' ||
+        this.gesture?.type === 'iron') &&
         !this.gesture.stroke.active) ||
       (this.tool === 'refine' && this.refineLine) ||
       (!sampling && this.tool !== 'brush') ||
@@ -856,6 +870,16 @@ export class PaperScene {
     } else if (!pan && this.tool === 'refine' && this.refineLine) {
       const a = this.lineHit(ray, e.altKey);
       if (a) this.gesture = { ...base, type: 'line', a, b: null };
+    } else if (!pan && this.pressure === 'stack') {
+      const at = this.pick(ray);
+      if (at) {
+        const r = this.canvas.getBoundingClientRect();
+        const stroke = new StackStroke(at, this.brushRadius, this.mesh, (p) => {
+          p.project(this.camera.active);
+          return p.set(r.left + ((1 + p.x) * r.width) / 2, r.top + ((1 - p.y) * r.height) / 2, 0);
+        });
+        this.gesture = { ...base, type: 'iron', stroke };
+      }
     } else if (
       !pan &&
       (this.pressure === 'point' || this.pressure === 'held' || this.tool === 'refine')
@@ -910,7 +934,7 @@ export class PaperScene {
         }
       }
       const moving = grips[index];
-      if (this.together && grips.length >= 2) {
+      if (this.together) {
         if (moving && this.pairing) this.gesture = { ...base, type: 'pair', finger: index };
         else if (moving) {
           const origin = this.handles.point(m, moving);
@@ -1147,6 +1171,14 @@ export class PaperScene {
       if (Math.hypot(dx, dy) >= 4) this.endGesture();
       else if (final)
         this.callbacks.send({ type: 'commit', op: { op: 'anchor', at: g.at, panel: g.panel } });
+    } else if (g.type === 'iron') {
+      g.stroke.trace(g.x, g.y, dx, dy, this.scale, (clientX, clientY) =>
+        this.pick(this.ray({ clientX, clientY })),
+      );
+      g.x = e.clientX;
+      g.y = e.clientY;
+      if (!g.stroke.active) this.cursor.hidden = true;
+      if (final) this.callbacks.send({ type: 'commit', op: g.stroke.operation() });
     } else if (g.type === 'dab' || g.type === 'sample') {
       // Probe between sparse events. A pointer crossing an edge or a hole
       // must never draw a material chord into the next visible layer.
@@ -1275,6 +1307,8 @@ export class PaperScene {
       // Let the same bounded tail preserve it even before the next paint.
       if (g.type === 'bend' && g.hand) {
         for (const sample of e.getCoalescedEvents?.() ?? []) this.bend(g, sample, false);
+      } else if (g.type === 'iron') {
+        for (const sample of e.getCoalescedEvents?.() ?? []) this.drag(sample, g, false);
       }
       this.drag(e, g, false);
       return;
@@ -1336,8 +1370,8 @@ export class PaperScene {
     this.canvas.style.setProperty('--paper-cursor', 'grab');
     this.invalidate();
   }
-  // An OS interruption ends only the current pass. Explicit Escape
-  // still discards previews, including the just-drawn stroke.
+  // Local strokes may retain partial progress. A stack press can release
+  // the user's fingers, so cancellation must never commit it.
   private interrupt = (event: Event) => {
     const g = this.gesture;
     if (event instanceof PointerEvent && event.pointerId !== g?.id) return;

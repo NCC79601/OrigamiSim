@@ -19,7 +19,7 @@ function advance(b::BenchState, op::Pinch, motion = nothing)
         dest[i]+=Offset3(0, 0, dz)
         dest[j]-=Offset3(0, 0, dz)
     end
-    w=ShellWork(m, b; gap = SEATED_GAP)
+    w=ShellWork(m, b; gap = b.gap<=COMPACT_GAP ? b.gap : SEATED_GAP)
     for e in eachindex(m.rest_angles)
         w.p.hinge_stiffness[e]*=abs(m.rest_angles[e])>0.5 ? 0.001 : 0.005
     end
@@ -45,7 +45,7 @@ function advance(b::BenchState, op::Pinch, motion = nothing)
         _set_pressure!(m, m.pinned, shared, loaded;
             footprint = (; path = [m.rest_uv[v]], radius = BRUSH_RADIUS))
     end
-    w=ShellWork(m, b; gap = SEATED_GAP)
+    w=ShellWork(m, b; gap = b.gap<=COMPACT_GAP ? b.gap : SEATED_GAP)
     minimize!(m.positions, w, GrabState(), 120; motion)
     _check_edge_strain(m, w)
     _check_bonds(m, w.bonds)

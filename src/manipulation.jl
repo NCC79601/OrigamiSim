@@ -119,7 +119,7 @@ end
 
 function soft_work(m, b, touch)
     k, gain, bend, fold, gap, step=touch_profile(touch)
-    w=ShellWork(m, b; gap)
+    w=ShellWork(m, b; gap = b.gap<=COMPACT_GAP ? b.gap : gap)
     w.p.mem_stiffness .*= gain
     w.p.mem_compliance ./= gain
     for e in eachindex(m.rest_angles)
@@ -148,7 +148,7 @@ function advance(b::BenchState, op::SeatSheet, motion = nothing)
         loaded=falses(length(ids))
         press_patch!(m, w, ids; springs, loaded, motion, top = op.gap, min_gap = 1e-8)
         _set_pressure!(m, m.pinned, shared, loaded)
-        w=ShellWork(m, b; gap = SEATED_GAP)
+        w=ShellWork(m, b; gap = b.gap<=COMPACT_GAP ? b.gap : SEATED_GAP)
         minimize!(m.positions, w, GrabState(), pass==1 ? 25 : 150; motion)
         _check_edge_strain(m, w)
         empty!(springs)

@@ -1508,7 +1508,11 @@ test('a press inside a coarse triangle and a refinement stroke both preserve the
   expect(pair).toHaveLength(2);
   const old = current().mesh.positions.length;
   await page.locator('#brush').click();
-  await page.locator('#brushRadius').press('Home');
+  const radius = page.locator('#brushRadius');
+  await radius.press('End');
+  await expect(radius).toHaveValue('80');
+  await radius.press('Home');
+  await expect(radius).toHaveValue('4');
   await page.mouse.click(...to(116.67, 116.67));
   await step(3);
   expect(current().info.grips).toEqual(pair);
@@ -1516,7 +1520,7 @@ test('a press inside a coarse triangle and a refinement stroke both preserve the
   expect(current().state.document?.ops.at(-1)).toMatchObject({
     op: 'dab',
     isotropic: true,
-    radius: 0.008,
+    radius: 0.004,
   });
   await page.keyboard.press('m');
   await expect(page.locator('#refineLine')).toBeHidden();
@@ -1561,4 +1565,170 @@ test('one absolute jump revisits a long history without replaying intermediate f
   await step(36);
   expect(commands.slice(n)).toEqual(['seek', 'redo', 'seek', 'seek']);
   expect(current().mesh.positions).toEqual(end);
+});
+
+test('single-finger Steps cancel to direct dragging and Pinch requires two contacts', async ({
+  page,
+}) => {
+  const { current, step, to, commands, drag } = await freeStudio(page);
+  const el = (id: string) => page.locator(`#${id}`);
+  await el('hold').click();
+  await expect(el('togetherRow')).toBeHidden();
+  await page.mouse.click(...to(75, 90));
+  await step(1);
+  const first = current().info.grips;
+  const badge = page.locator('[data-hand="1"]');
+  await expect(badge).toBeVisible();
+  const box = await badge.boundingBox();
+  if (!box) throw Error('Missing grip');
+  const x = box.x + box.width / 2,
+    y = box.y + box.height / 2;
+  const sent = commands.length;
+  const path = page.getByRole('checkbox', { name: 'Path', exact: true });
+  await path.check();
+  await expect(el('handAction').locator('option')).toHaveText(['Steps', 'Arc']);
+  await expect(el('lower')).toBeHidden();
+  await expect(el('letGo')).toBeHidden();
+  await drag([x, y], [x + 15, y - 8]);
+  await el('addStep').click();
+  await expect(el('addStep')).toHaveText('Add step · 1');
+  await page.keyboard.press('Escape');
+  await expect(path).not.toBeChecked();
+  await expect(el('lower')).toBeVisible();
+  await expect(el('letGo')).toBeVisible();
+  expect(commands).toHaveLength(sent);
+  expect(current().info.grips).toEqual(first);
+  await drag([x, y], [x + 15, y - 8]);
+  await step(2);
+  expect(current().state.document?.ops.at(-1)).toMatchObject({ op: 'hold', interactive: true });
+  expect(current().info.grips).toEqual(first);
+  await page.mouse.click(...to(141, 107));
+  await step(3);
+  await page.getByRole('checkbox', { name: 'Together', exact: true }).check();
+  await el('handAction').selectOption('pinch');
+  await expect(el('pinch')).toBeVisible();
+  await el('undo').click();
+  await expect(el('count')).toHaveText('2 / 3');
+  await expect(path).not.toBeChecked();
+  await path.check();
+  await expect(el('handAction').locator('option')).toHaveText(['Steps', 'Arc']);
+  await expect(el('addStep')).toHaveText('Add step');
+  await expect(el('pinch')).toBeHidden();
+});
+
+test('single-finger Arc survives save, reload, history adjustment and press down', async ({
+  page,
+}) => {
+  const { step, current, to } = await freeStudio(page);
+  const el = (id: string) => page.locator(`#${id}`);
+  await el('hold').click();
+  await page.mouse.click(...to(135, 100));
+  await step(1);
+  const hands = current().info.grips;
+  const path = page.getByRole('checkbox', { name: 'Path', exact: true });
+  await path.check();
+  await el('touch').selectOption('soft');
+  await el('handAction').selectOption('arc');
+  const box = await page.locator('[data-hand="1"]').boundingBox();
+  if (!box) throw new Error('Missing grip');
+  const x = box.x + box.width / 2,
+    y = box.y + box.height / 2;
+  async function aim(dx: number, wheel: number) {
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + dx, y + 3);
+    await page.mouse.wheel(0, wheel);
+    await page.mouse.move(x + dx, y + 4);
+    await page.mouse.up();
+  }
+  await aim(-8, -250);
+  await page.getByRole('button', { name: 'Set waypoint' }).click();
+  await aim(-20, -40);
+  await page.keyboard.press('Enter');
+  await step(2);
+  const op = current().state.document?.ops.at(-1);
+  if (op?.op !== 'move') throw new Error('Missing planned arc');
+  expect(op.path).toHaveLength(10);
+  expect(op.path.every((frame) => frame.length === 1)).toBe(true);
+  expect(op.path[4]?.[0]?.[2]).toBeGreaterThan(0.006);
+  expect(op.touch).toBe('soft');
+  expect(current().info.grips).toEqual(hands);
+  await expect(path).not.toBeChecked();
+  await expect(el('lower')).toBeEnabled();
+  const pending = page.waitForEvent('download');
+  await el('save').click();
+  const file = await (await pending).path();
+  await el('touch').selectOption('firm');
+  await path.check();
+  await el('file').setInputFiles(file);
+  await expect(path).not.toBeChecked();
+  await expect(el('touch')).toHaveValue('soft');
+  await el('undo').click();
+  await expect(el('count')).toHaveText('1 / 2');
+  await el('recent').click();
+  await el('previewFold').click();
+  await expect(path).toBeChecked();
+  await expect(el('addStep')).toHaveText('Add step · 9');
+  await el('moveTogether').click();
+  await step(2);
+  expect(current().state.document?.ops.at(-1)).toEqual(op);
+  await el('lower').click();
+  await step(3);
+  expect(current().state.document?.ops.at(-1)).toMatchObject({ op: 'seat', touch: 'soft' });
+  expect(current().info.grips).toEqual([]);
+});
+
+test('Press stack cancels without releasing and commits one reversible pass with the pin intact', async ({
+  page,
+}) => {
+  const { step, current, to, commands, drag } = await freeStudio(page);
+  const el = (id: string) => page.locator(`#${id}`);
+  await el('brush').click();
+  await expect(el('stackRow')).toBeHidden();
+  await el('pin').click();
+  await page.mouse.click(...to(35, 100));
+  await step(1);
+  const pins = current().info.anchors;
+  await el('hold').click();
+  await page.mouse.move(...to(100, 100));
+  await page.mouse.down();
+  await page.mouse.wheel(0, -75);
+  await page.mouse.move(...to(103, 100));
+  await page.mouse.up();
+  await step(2);
+  const grips = current().info.grips;
+  expect(grips).toHaveLength(1);
+  const before = current().mesh.positions;
+  const sent = commands.length;
+  await el('brush').click();
+  await expect(el('pressStack')).not.toBeChecked();
+  await el('pressStack').check();
+  await expect(el('lower')).toBeHidden();
+  await expect(el('touch')).toBeHidden();
+  await expect(el('letGo')).toBeHidden();
+  for (const cancel of ['Escape', 'blur']) {
+    await page.mouse.move(...to(88, 100));
+    await page.mouse.down();
+    await page.mouse.move(...to(111, 100));
+    if (cancel === 'Escape') await page.keyboard.press('Escape');
+    else await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+    await page.mouse.up();
+    expect(commands).toHaveLength(sent);
+    expect(current().info.grips).toEqual(grips);
+    await expect(el('pressStack')).toBeChecked();
+  }
+  await drag(to(88, 100), to(111, 100));
+  await step(3);
+  const op = current().state.document?.ops.at(-1);
+  if (op?.op !== 'iron') throw Error('Missing stack press');
+  expect(op.path.length).toBeGreaterThan(1);
+  expect(op.radius).toBe(0.022);
+  expect(current().info.anchors).toEqual(pins);
+  expect(current().info.grips).toEqual([]);
+  await el('undo').click();
+  await expect(el('count')).toHaveText('2 / 3');
+  await expect(el('hold')).toHaveAttribute('aria-pressed', 'true');
+  expect(current().info.grips).toEqual(grips);
+  expect(current().info.anchors).toEqual(pins);
+  expect(current().mesh.positions).toEqual(before);
 });

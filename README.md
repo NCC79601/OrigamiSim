@@ -126,17 +126,20 @@ alongside the document. Press **R** to reset the view. Save before closing the t
 ## Continue folding the stack
 
 Press **H** for **Hold**. Keep one rim still, pick the other and scroll
-while dragging to open the pocket. For simultaneous movement, enable
-**Together**, drag each numbered target and press Enter. You can hold up
-to eight points. **Add step** keeps intermediate targets for a continuous
-push. For a curved move, select **Together → Arc**. Drag the fingers
-to an intermediate position, using the wheel to set depth. Click
-**Set waypoint**, drag to the final positions and press Enter.
-The displayed curves are fingertip targets. The sheet responds to
-springs and contact. **Together → Pinch** squeezes pairs of fingers while the remaining
-points support the paper. Use **Press** to push down a local patch while maintaining
-the other grips. **Press down** compresses the stack and releases the
-fingers. To work on the other side, release the pins and choose **Turn over**.
+while dragging to open the pocket. To plan a move, turn on **Path** with
+one finger or **Together** with two to eight fingers. Use **Add step** to
+keep intermediate targets. For a curved move, choose **Arc**, drag to an
+intermediate position and use the wheel to set depth. Click **Set waypoint**,
+drag to the destination and press Enter. Escape discards the draft. After
+a single-finger move, you can immediately drag the finger again or press down.
+
+The curves show fingertip targets. Springs and contact determine how far
+the paper moves. **Together → Pinch** squeezes pairs of fingers while the
+remaining points support the paper. Use **Press** to push down a local patch
+while maintaining the other grips. To press through several layers along
+a stroke, check **Press stack** in **Press**. A successful pass releases
+the fingers and keeps the pins. **Press down** compresses the whole stack.
+To work on the other side, release the pins and choose **Turn over**.
 
 For an assisted motion with **Grab**, drag an exposed folded tip up and inwards. Drag the
 raised tip again to open the pocket. Choose **Press down** to set the
