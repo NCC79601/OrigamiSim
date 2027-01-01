@@ -1214,9 +1214,9 @@ test('stage several fingers, press one down and keep the other hand', async ({ p
   await step(6);
   expect(current().info.grips).toEqual([]);
   expect(current().state.document?.ops.at(-1)).toMatchObject({
-    op: 'press',
-    rework: true,
-    supported: true,
+    op: 'seat',
+    touch: 'firm',
+    verified: true,
   });
   expect(current().state.document?.ops.at(-1)).not.toHaveProperty('balanced');
   await page.locator('#flip').click();
@@ -1350,7 +1350,11 @@ test('steer soft fingers through two steps and pinch a pair on the sheet', async
   await page.locator('#touch').selectOption('soft');
   await page.locator('#lower').click();
   await step(5);
-  expect(current().state.document?.ops.at(-1)).toMatchObject({ op: 'seat', touch: 'soft' });
+  expect(current().state.document?.ops.at(-1)).toMatchObject({
+    op: 'seat',
+    touch: 'soft',
+    verified: true,
+  });
   expect(current().info.grips).toEqual([]);
 });
 
@@ -1716,7 +1720,11 @@ test('single-finger Arc survives save, reload, history adjustment and press down
   expect(current().state.document?.ops.at(-1)).toEqual(op);
   await el('lower').click();
   await step(3);
-  expect(current().state.document?.ops.at(-1)).toMatchObject({ op: 'seat', touch: 'soft' });
+  expect(current().state.document?.ops.at(-1)).toMatchObject({
+    op: 'seat',
+    touch: 'soft',
+    verified: true,
+  });
   expect(current().info.grips).toEqual([]);
 });
 
@@ -1918,6 +1926,7 @@ test('one pinned arc samples a free oblique bend without setting a crease', asyn
     op: 'move',
     swept: true,
     glide: true,
+    forceOnly: true,
     adaptive: true,
     steady: true,
   });
@@ -1930,4 +1939,46 @@ test('one pinned arc samples a free oblique bend without setting a crease', asyn
   await el('redo').click();
   await step(3);
   expect(current().mesh.positions).toEqual(moved.mesh.positions);
+});
+
+test('aim at a pin from Hold and press the resulting free bend without drawing a crease', async ({
+  page,
+}) => {
+  const { step, current, to, actual } = await freeStudio(page);
+  const el = (id: string) => page.locator(`#${id}`);
+  await el('pin').click();
+  await page.mouse.click(...to(199.8, 70));
+  await step(1);
+  const pins = current().info.anchors;
+  await el('hold').click();
+  await page.mouse.click(...to(0.3, 0.3));
+  await step(2);
+  await page.mouse.click(...to(199.8, 70));
+  await expect(el('handAction')).toHaveValue('arc');
+  await expect(el('addStep')).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(el('together')).not.toBeChecked();
+  expect(current().state.document?.cursor).toBe(2);
+  await page.mouse.click(...to(199.8, 70));
+  await page.keyboard.press('Enter');
+  await step(3);
+  expect(current().state.document?.ops.at(-1)).toMatchObject({
+    op: 'move',
+    forceOnly: true,
+    adaptive: true,
+  });
+  expect(current().info.imprints).toEqual([]);
+  expect(current().info.anchors).toEqual(pins);
+  expect(actual(0, 0).distanceTo(actual(200, 70))).toBeLessThan(0.012);
+  await el('lower').click();
+  await step(4);
+  expect(current().info.anchors).toEqual(pins);
+  expect(current().info.grips).toEqual([]);
+  expect(current().info.imprints.length).toBeGreaterThan(5);
+  expect(current().state.residual).toBeLessThan(1e-4);
+  expect(actual(0, 0).distanceTo(actual(200, 70))).toBeLessThan(0.006);
+  await el('undo').click();
+  await expect(el('count')).toHaveText('3 / 4');
+  expect(current().info.imprints).toEqual([]);
+  expect(current().info.grips).toHaveLength(1);
 });

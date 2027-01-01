@@ -61,6 +61,22 @@ export class HandPlan {
     | { count: number; arc: boolean; frames: Delta[][]; offsets: Map<number, Delta> }
     | undefined;
 
+  /** Draft a single editable lift to a point pin. Only the finger has a
+   * target. Neither the route nor the support implies a hinge in the sheet. */
+  aimAtPin(origin: Vector3, pin: Vector3) {
+    const end = pin.clone().sub(origin);
+    const span = Math.hypot(end.x, end.y);
+    if (span < 0.02) return false;
+    const via: Delta = [end.x / 2, end.y / 2, Math.max(0, end.z) + span / 2];
+    end.z += 0.002;
+    if (Math.hypot(...via) > 0.4 || end.length() > 0.4) return false;
+    this.clear();
+    this.arc = true;
+    this.frames = [[via]];
+    this.set(0, end.toArray());
+    return true;
+  }
+
   /** Replace one goal, or remove it on a tap or a return to the contact. */
   set(index: number, delta?: Delta) {
     this.pending = undefined;
@@ -197,12 +213,20 @@ export class HandPlan {
   submit(count: number, send: (command: Command) => boolean, touch?: Touch) {
     if (this.problem(count)) return false;
     const path = this.path(count);
-    const support = count === 1 && touch === 'feather' ? { steady: true, adaptive: true } : {};
+    const support = count === 1 ? { steady: true, adaptive: true } : {};
     if (
       !path ||
       !send({
         type: 'commit',
-        op: { op: 'move', path, swept: true, glide: true, ...support, ...(touch ? { touch } : {}) },
+        op: {
+          op: 'move',
+          path,
+          swept: true,
+          glide: true,
+          forceOnly: true,
+          ...support,
+          ...(touch ? { touch } : {}),
+        },
       })
     )
       return false;
@@ -235,16 +259,7 @@ export function touchSetting(value: string): Touch | undefined {
 /** Resolve a held press without silently increasing force under fixed pins. */
 export function heldPress(bench: Pick<Bench, 'grips' | 'anchors'>, touch?: Touch): Op | null {
   if (!bench.grips?.length) return null;
-  if (touch) return bench.anchors.length ? null : { op: 'seat', touch, gap: 0.0016 };
-  return {
-    op: 'press',
-    rework: true,
-    supported: true,
-    refine: true,
-    adaptive: true,
-    dense: true,
-    quality: true,
-  };
+  return { op: 'seat', touch: touch ?? 'firm', gap: 0.0016, verified: true };
 }
 
 /** Measured vertical clearance of the sheet in millimetres. */

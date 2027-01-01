@@ -78,6 +78,7 @@ it('reopens a coordinated gesture without changing redo or losing the earlier st
       op: 'move',
       swept: true,
       glide: true,
+      forceOnly: true,
       touch: 'soft',
       path: [
         path[0],
@@ -110,6 +111,7 @@ it('moves drafted fingers in grip order and holds every untouched contact statio
       op: 'move',
       swept: true,
       glide: true,
+      forceOnly: true,
       path: [
         [
           [-0.02, 0, -0.003],
@@ -178,6 +180,7 @@ it('uses the current grip strength for the staged move and subsequent seat', () 
         op: 'move',
         swept: true,
         glide: true,
+        forceOnly: true,
         path: [
           [
             [0, 0, 0],
@@ -187,18 +190,25 @@ it('uses the current grip strength for the staged move and subsequent seat', () 
         touch,
       },
     });
-    expect(heldPress({ grips, anchors: [] }, touch)).toEqual({ op: 'seat', gap: 0.0016, touch });
-    expect(heldPress({ grips, anchors: [pin] }, touch)).toBeNull();
+    expect(heldPress({ grips, anchors: [] }, touch)).toEqual({
+      op: 'seat',
+      gap: 0.0016,
+      touch,
+      verified: true,
+    });
+    expect(heldPress({ grips, anchors: [pin] }, touch)).toEqual({
+      op: 'seat',
+      gap: 0.0016,
+      touch,
+      verified: true,
+    });
     expect(heldPress({ grips: [], anchors: [] }, touch)).toBeNull();
   }
   expect(heldPress({ grips, anchors: [pin] }, touchSetting('firm'))).toEqual({
-    op: 'press',
-    rework: true,
-    supported: true,
-    refine: true,
-    adaptive: true,
-    dense: true,
-    quality: true,
+    op: 'seat',
+    gap: 0.0016,
+    touch: 'firm',
+    verified: true,
   });
 });
 
@@ -306,6 +316,7 @@ it('submits one path of absolute offsets and does not duplicate its final step',
       op: 'move',
       swept: true,
       glide: true,
+      forceOnly: true,
       touch: 'feather',
       path: [
         [...frame, [0.02, 0, 0.01]],
@@ -341,6 +352,7 @@ it('enforces the maximum simultaneous distance, with a return to the starting po
       op: 'move',
       swept: true,
       glide: true,
+      forceOnly: true,
       path: [
         [
           [0.12, 0, 0],
@@ -390,7 +402,16 @@ it('records a single-finger arc with its exact waypoint and reopens the ten targ
   expect(path).toHaveLength(10);
   expect(path[4]).toEqual([mid]);
   expect(path[9]).toEqual([end]);
-  const op = { op: 'move', swept: true, glide: true, path, touch: 'light' } as const;
+  const op = {
+    op: 'move',
+    swept: true,
+    glide: true,
+    forceOnly: true,
+    steady: true,
+    adaptive: true,
+    path,
+    touch: 'light',
+  } as const;
   expect(stepName(op)).toBe('Move finger');
   expect(send).toHaveBeenCalledWith({ type: 'commit', op });
   expect(plan.resume(path, 1)).toBe(true);
@@ -420,12 +441,38 @@ it('keeps one-finger steps tied to the same grip count and drops them on cancell
   expect(plan.submit(1, send)).toBe(true);
   expect(send).toHaveBeenCalledWith({
     type: 'commit',
-    op: { op: 'move', swept: true, glide: true, path: [[[0, 0, 0.01]], [[0, 0, 0.03]]] },
+    op: {
+      op: 'move',
+      swept: true,
+      glide: true,
+      forceOnly: true,
+      steady: true,
+      adaptive: true,
+      path: [[[0, 0, 0.01]], [[0, 0, 0.03]]],
+    },
   });
   expect(plan.trail(0, origin)).toEqual([origin]);
 });
 
-it('requests temporary support for one Feather path only', () => {
+it('aims at a raised pin with an editable waypoint and no immediate send', () => {
+  const plan = new HandPlan();
+  const start = new Vector3(0.02, 0.01, 0.01);
+  const pin = new Vector3(0.14, 0.1, 0.03);
+  expect(plan.aimAtPin(start, start)).toBe(false);
+  expect(plan.aimAtPin(start, new Vector3(0.5, 0, 0))).toBe(false);
+  expect(plan.aimAtPin(start, pin)).toBe(true);
+  expect(plan.steps).toBe(1);
+  expect(plan.goal(0, start)?.distanceTo(new Vector3(0.14, 0.1, 0.032))).toBeLessThan(1e-9);
+  expect(plan.goal(0, start, 0)?.z).toBeCloseTo(0.105);
+  plan.moveWaypoint(0, 0, [0.07, 0.045, 0.08]);
+  expect(plan.trail(0, start)[5]?.x).toBeCloseTo(0.09);
+  expect(plan.trail(0, start)).toHaveLength(11);
+  expect(pin.z).toEqual(0.03);
+  expect(plan.clear()).toBe(true);
+  expect(plan.goal(0, start)).toBeUndefined();
+});
+
+it('requests the same temporary support for each single-finger path', () => {
   for (const touch of ['light', 'feather'] as const) {
     const plan = new HandPlan();
     const send = vi.fn(() => true);
@@ -437,9 +484,11 @@ it('requests temporary support for one Feather path only', () => {
         op: 'move',
         swept: true,
         glide: true,
+        forceOnly: true,
         touch,
         path: [[[0, 0, 0.02]]],
-        ...(touch === 'feather' ? { steady: true, adaptive: true } : {}),
+        steady: true,
+        adaptive: true,
       },
     });
   }

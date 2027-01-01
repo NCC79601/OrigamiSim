@@ -81,6 +81,10 @@ struct MoveHands
     adaptive::Bool
     swept::Bool
     glide::Bool
+    force_only::Bool
+end
+function MoveHands(path, touch, steady, adaptive, swept, glide)
+    MoveHands(path, touch, steady, adaptive, swept, glide, false)
 end
 function MoveHands(path, touch, steady, adaptive, swept)
     MoveHands(path, touch, steady, adaptive, swept, false)
@@ -101,7 +105,9 @@ end
 struct SeatSheet
     touch::Symbol
     gap::Float64
+    verified::Bool
 end
+SeatSheet(touch, gap) = SeatSheet(touch, gap, false)
 struct Pinch
     contacts::Vector{PointUV}
     gap::Float64

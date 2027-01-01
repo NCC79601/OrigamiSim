@@ -164,6 +164,14 @@ function show(state: FrameState, mesh: Mesh, start: number) {
   ) {
     hint('The flap is still raised. Pull it farther over the base and press again.');
   }
+  if (
+    operation?.op === 'seat' &&
+    operation.verified &&
+    state.motion?.length &&
+    mesh.positions.some((value, i) => i % 3 === 2 && value > 0.012)
+  ) {
+    hint('The paper sprang back after release. Hold the bend and use Squeeze to sharpen it.');
+  }
   if (operation?.op === 'angle' && state.document.cursor !== before) {
     const { a, b: target, angle } = operation;
     const run = b.creases?.find((c) =>
@@ -364,6 +372,11 @@ const scene = new PaperScene(document.querySelector('canvas') as HTMLCanvasEleme
   hint,
   selected: () => choose(tool === 'fold' ? 'fold' : 'pick'),
   paired: showPairs,
+  pinTarget: () => {
+    input('together').checked = true;
+    action.value = 'arc';
+    refreshHand();
+  },
   staged: (count) => {
     const step = button('addStep');
     if (action.value === 'arc') {

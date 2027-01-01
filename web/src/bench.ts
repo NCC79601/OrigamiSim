@@ -165,14 +165,19 @@ export function describeTool(tool: Tool, b: Bench, layers: ToolSelection, canLif
       ? 'Lower in passes · Only seated bends take a crease'
       : 'Press through layers · Releases fingers and keeps pins';
   const { staging, pinching } = describePlan(tool, state.grips);
+  if (
+    tool === 'hold' &&
+    state.grips === 1 &&
+    !staging &&
+    !state.locked &&
+    b.anchors.some((pin) => !pin.panel)
+  )
+    element('hint').textContent = 'Click a pin to aim · Drag or pick up another point';
   const touch = element<HTMLSelectElement>('touch');
   const soft = !!touchSetting(touch.value);
-  const blocked = !!state.grips && soft && !!b.anchors.length;
   touch.hidden =
     contact || !state.grips || pinching || (tool !== 'hold' && !(soft && tool === 'brush'));
   element('heightMenuButton').hidden = tool !== 'hold' || held;
-  if (blocked && !staging && !contact && state.lower)
-    element('hint').textContent = 'Release pins or choose Firm before pressing down';
   element('letGo').hidden = !state.grips || staging || stack;
   element('liftFlap').hidden = !state.lift;
   const spread = element<HTMLButtonElement>('spread');
@@ -185,12 +190,9 @@ export function describeTool(tool: Tool, b: Bench, layers: ToolSelection, canLif
   refine.title =
     layers.active || layers.selected.length ? 'Refine selected faces' : 'Refine the whole sheet';
   const lower = element<HTMLButtonElement>('lower');
-  lower.disabled = blocked;
-  lower.title = blocked
-    ? 'Release pins before pressing with a light touch'
-    : state.grips
-      ? 'Press to the table and release the fingers'
-      : 'Press the selection toward the table';
+  lower.title = state.grips
+    ? 'Press to the table and release the fingers'
+    : 'Press the selection toward the table';
   lower.hidden = !state.lower || staging || contact;
   const pressOpen = state.grips >= 1 || (!!b.hand && !state.spread);
   lower.classList.toggle('btn-primary', pressOpen);

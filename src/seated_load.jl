@@ -1,0 +1,195 @@
+# These tolerances are forces in N, measured per free node under the
+# actual load. Neither a failed line search nor a low energy certifies a seat.
+const SEAT_RESIDUAL = 1e-4
+
+# Count only simultaneous table and platen reactions at the hinge itself.
+# An old contact elsewhere in the sheet cannot support a floating fold.
+function _seated_memory!(m, top, residual)
+    threshold=max(1e-5, 10residual)/TABLE_K
+    for (e, ids) in pairs(m.hinge_edges)
+        above=any(i->!m.pinned[i] && last(m.positions[i])>top+threshold, ids)
+        above || continue
+        any(i->!m.pinned[i] && last(m.positions[i]) < -threshold, ids) || continue
+        theta=_bend_angle(m, e)
+        abs(theta)>pi/2 && _brush_yields(m.crease_kinds[e], theta) || continue
+        rest=theta-copysign(deg2rad(0.1), theta)
+        sign(theta)*m.rest_angles[e]<abs(rest) || continue
+        m.crease_kinds[e]==FLAT && (m.crease_kinds[e]=PRESSED)
+        m.rest_angles[e]=rest
+    end
+end
+
+# Tiny elements can span the full bend without touching both plates.
+# Require a direct reaction on this hinge and the opposing reaction
+# within one incident face. Never propagate through a contact chain.
+function _seat_zone(m, top, residual)
+    threshold=max(1e-5, 10residual)/TABLE_K
+    direct=[m.pinned[i] ? 0 : last(p)>top+threshold ? 1 : last(p)<-threshold ? 2 : 0
+            for (i, p) in pairs(m.positions)]
+    near=copy(direct)
+    for (i, j, k) in m.triangles
+        load=direct[i]|direct[j]|direct[k]
+        near[i]|=load
+        near[j]|=load
+        near[k]|=load
+    end
+    indices=Int[]
+    for (e, ids) in pairs(m.hinge_edges)
+        any(i->direct[i]!=0, ids) || continue
+        mapreduce(i->near[i], |, ids)==3 || continue
+        theta=_bend_angle(m, e)
+        abs(theta)>pi/2 && _brush_yields(m.crease_kinds[e], theta) && push!(indices, e)
+    end
+    return indices
+end
+
+# Finish only the supported patch with opposed pads. Closing torque
+# vanishes at full contact. Recheck under load before unloading the shell.
+function _close_seated!(m, b, w, top, indices, motion)
+    isempty(indices) && return w
+    x=m.positions
+    work=ShellWork(m, b; gap = min(w.gap, COMPACT_GAP))
+    edges=m.hinge_edges[indices]
+    lengths=[norm(m.rest_uv[i]-m.rest_uv[j]) for (i, j, _, _) in edges]
+    start=[_bend_angle(m, e) for e in indices]
+    # The pad uses the same potential as the handheld brush. Ramp the
+    # load per unit hinge length by decades on the full-stiffness shell.
+    # Transfer support to the pads. Keeping the fingertips loaded here
+    # can fight the platen's closure on an otherwise free sheet.
+    final_force=40.0
+    for (force, steps) in ((0.4, 24), (4.0, 24), (final_force, 200))
+        load=RidgeLoad(GrabState[], edges, lengths, force)
+        minimize!(x, work, GrabState(), steps; ceiling = top, springs = load, motion,
+            strain_uv = m.rest_uv, glide = true)
+        force==final_force || continue
+        shell_terms!(work.gradient, nothing, x, work, GrabState(), top, load, work.cache)
+        r=sqrt(maximum(_normsq, work.gradient))
+        lo, hi=extrema(last, x)
+        r<=SEAT_RESIDUAL && lo>=-SEATED_GAP && hi<=top+SEATED_GAP ||
+            throw(ArgumentError("The bend jammed under pressure. Ease the grip and try again."))
+    end
+    _check_edge_strain(m, work)
+    _check_bonds(m, work.bonds)
+    for (e, initial) in zip(indices, start)
+        theta=_bend_angle(m, e)
+        sign(initial)*theta>abs(initial) && sign(theta)*m.rest_angles[e]<abs(theta) ||
+            continue
+        m.crease_kinds[e]==FLAT && (m.crease_kinds[e]=PRESSED)
+        m.rest_angles[e]=theta
+    end
+    return work
+end
+
+# A short, stiff element may displace a compliant table appreciably
+# even at equilibrium. Increase the contact penalty on both plates,
+# keeping their physical separation and the acceptance tests fixed.
+struct SeatPlates
+    height::Float64
+    stiffness::Float64
+end
+function table!(g, H, x, plates::SeatPlates)
+    return table!(g, H, x, plates.height, plates.stiffness)
+end
+
+function _plate_balance!(m, w, ceiling, springs, steps, motion)
+    x=m.positions
+    minimize!(x, w, GrabState(), steps; ceiling, springs,
+        motion, strain_uv = m.rest_uv, glide = true)
+    shell_terms!(w.gradient, nothing, x, w, GrabState(), ceiling, springs, w.cache)
+    return sqrt(maximum(_normsq, w.gradient))
+end
+
+_in_seat(x, top) = all(p->-SEATED_GAP<=last(p)<=top+SEATED_GAP, x)
+
+function _check_plate!(m, w, top, springs, motion)
+    residual=_plate_balance!(m, w, top, springs, 200, motion)
+    if residual<0.01 && !_in_seat(m.positions, top)
+        residual=_plate_balance!(m, w, SeatPlates(top, 4TABLE_K), springs, 240, motion)
+    end
+    # Once the plates are carrying the sheet, let them take over from
+    # a finger fighting the lid. Require equilibrium again without it.
+    if residual>SEAT_RESIDUAL && _in_seat(m.positions, top)
+        empty!(springs)
+        residual=_plate_balance!(m, w, top, springs, 240, motion)
+    end
+    _in_seat(m.positions, top) && residual<=SEAT_RESIDUAL ||
+        throw(ArgumentError("The paper has not settled under pressure. Move a grip or release a pin."))
+    return residual
+end
+
+function _seat_load!(m, b, op, motion)
+    x=m.positions
+    w=ShellWork(m, b; gap = min(b.gap, SEATED_GAP))
+    _check_edge_strain(m, w)
+    any(i->m.pinned[i] && last(x[i])>op.gap+SEATED_GAP, eachindex(x)) &&
+        throw(ArgumentError("Release the raised pins before pressing."))
+    any(m.pinned) || shift_height!(m, 0.0, motion)
+    ids=[bench_node(m, p) for p in b.grips]
+    starts=x[ids]
+    springs=Vector{GrabState}(undef, length(ids))
+    k=op.touch==:firm ? 160.0 : first(touch_profile(op.touch))
+    top=op.gap
+    height=maximum(last, x)
+    steps=max(1, ceil(Int, (height-top)/0.002))
+    # During descent a free sheet needs more damping to limit sliding.
+    # It changes the search metric only. The held targets follow the lid
+    # vertically without a spurious pull back towards their airborne height.
+    active=.!m.pinned
+    anchored=any(m.pinned)
+    saved=similar(x)
+    for j in 1:steps
+        ceiling=j==steps ? top : height+(top-height)*j/steps
+        for t in eachindex(ids)
+            a=starts[t]
+            target=Offset3(a[1], a[2], min(a[3], ceiling))
+            springs[t]=GrabState(true, ids[t], target, k)
+        end
+        pad=CompliantPlaten(ceiling, 300.0, active)
+        if anchored
+            # Retry from the start of this increment instead of shortening
+            # the descent until one short edge stalls the whole sheet.
+            _pressure_trial!(
+                m, w, saved, pad, springs, motion; swept = true, glide = true) ||
+                throw(ArgumentError("The stack is taut. Open the bend before pressing."))
+        else
+            minimize!(
+                x, w, GrabState(), 5; ceiling = pad, springs, motion, damping = 100.0,
+                strain_uv = m.rest_uv, glide = true)
+        end
+    end
+    # A compliant pad yields as the sheet moves. Establish the full
+    # platen stiffness before reading pressure or committing any memory.
+    for stiffness in (300.0, 1000.0, 3500.0, 10000.0)
+        minimize!(x, w, GrabState(), 18; ceiling = CompliantPlaten(top, stiffness, active),
+            springs, motion, strain_uv = m.rest_uv, glide = true)
+    end
+    residual=_check_plate!(m, w, top, springs, motion)
+    _check_edge_strain(m, w)
+    _check_bonds(m, w.bonds)
+    _seated_memory!(m, top, residual)
+    indices=_seat_zone(m, top, residual)
+    w=_close_seated!(m, b, w, top, indices, motion)
+
+    # Rebuild all hinge data from the accepted memory. The unloaded solve
+    # has no finger or lid forces and uses the same material and clearance.
+    free=ShellWork(m, b; gap = w.gap)
+    minimize!(x, free, GrabState(), 300; motion, strain_uv = m.rest_uv, glide = true)
+    _check_edge_strain(m, free)
+    _check_bonds(m, free.bonds)
+    result=bench_result(b, m, free)
+    # Elastic rebound is legitimate once the released paper is balanced.
+    result.residual<=SEAT_RESIDUAL ||
+        throw(ArgumentError("The paper jammed on release. Squeeze the bend before pressing."))
+    return result
+end
+
+function verified_seat(b::BenchState, op::SeatSheet, motion = nothing)
+    isempty(b.grips) && throw(ArgumentError("Hold the paper first."))
+    checkpoint=isnothing(motion) ? 0 : motion.used
+    try
+        return _seat_load!(deepcopy(b.mesh), b, op, motion)
+    catch
+        isnothing(motion) || (motion.used=checkpoint)
+        rethrow()
+    end
+end
