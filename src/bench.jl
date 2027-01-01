@@ -87,13 +87,17 @@ function read_hand(raw, kind)
         quality && !dense && throw(ArgumentError("Mesh quality requires dense pressure."))
         rework=flag(raw, "rework")
         balanced=flag(raw, "balanced")
+        supported=flag(raw, "supported")
+        supported && (!rework || balanced) &&
+            throw(ArgumentError("Supported pressure requires a held rework pass."))
         balanced && !rework &&
             throw(ArgumentError("Balanced pressure requires reworking the sheet."))
         rework && !(kind=="press" && quality && flag(raw, "refine")) &&
             throw(ArgumentError("Reworking folds requires full pressure."))
         return kind=="lower" ?
                Lower(layer_hits(raw, "points", 8), adaptive, dense, quality) :
-               Press(flag(raw, "refine"), adaptive, dense, quality, rework, balanced)
+               Press(
+            flag(raw, "refine"), adaptive, dense, quality, rework, balanced, supported)
     elseif kind in ("merge", "split") && haskey(raw, "points")
         (haskey(raw, "a") || haskey(raw, "b")) &&
             throw(ArgumentError("Use a single face selection."))
@@ -224,6 +228,8 @@ function record(a::RefineMesh)
     return isempty(a.path) ? op : merge(op, (; path = map(Tuple, a.path), a.radius))
 end
 function record(p::Press)
+    p.supported && return (;
+        op = "press", p.refine, p.adaptive, p.dense, p.quality, p.rework, p.supported)
     p.balanced && return (;
         op = "press", p.refine, p.adaptive, p.dense, p.quality, p.rework, p.balanced)
     p.rework && return (; op = "press", p.refine, p.adaptive, p.dense, p.quality, p.rework)
@@ -342,6 +348,7 @@ function advance(b::BenchState, op::FacePair, motion = nothing)
 end
 advance(b::BenchState, ::Flip, motion = nothing) = flip_sheet(free_sheet(b), motion)
 function advance(b::BenchState, a::Press, motion = nothing)
+    a.supported && return supported_press(b, motion)
     a.rework && return press_contacts(b, motion; balanced = a.balanced)
     !isempty(b.grips) && a.dense && return press_hands(b, motion)
     !isnothing(b.hand) && a.dense && return seat_hand(b, motion)

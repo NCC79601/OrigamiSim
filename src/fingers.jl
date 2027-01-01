@@ -111,7 +111,7 @@ end
 
 # A pressure pass can reverse an existing imprint, including opening
 # it flat. Only hinges in the actual platen reaction zone can yield.
-function seat_contacts(b, motion)
+function _load_fingers(b, motion, min_gap)
     m=deepcopy(b.mesh)
     ids=findall(!, m.pinned)
     isempty(ids) && throw(ArgumentError("Release a support before pressing."))
@@ -123,7 +123,12 @@ function seat_contacts(b, motion)
         push!(springs, GrabState(true, i, Offset3(x[1], x[2], 0.001), 160.0))
     end
     loaded=falses(length(m.positions))
-    press_patch!(m, w, ids; motion, springs, loaded, top = 0.001)
+    press_patch!(m, w, ids; motion, springs, loaded, top = 0.001, min_gap)
+    return m, w, ids, springs, loaded
+end
+
+function seat_contacts(b, motion; min_gap = 0.0)
+    m, w, ids, _, loaded=_load_fingers(b, motion, min_gap)
     maximum(i->last(m.positions[i]), ids)<=0.012 ||
         throw(ArgumentError("A fold is blocked. Move the grips or free a raised pin."))
     _set_pressure!(m, m.pinned, eachindex(m.hinge_edges), loaded)
@@ -133,13 +138,56 @@ function seat_contacts(b, motion)
     minimize!(m.positions, w, GrabState(), 25; motion)
     _check_edge_strain(m, w)
     fill!(loaded, false)
-    press_patch!(m, w, ids; motion, loaded, top = 0.001)
+    press_patch!(m, w, ids; motion, loaded, top = 0.001, min_gap)
     _set_pressure!(m, m.pinned, eachindex(m.hinge_edges), loaded)
     w=ShellWork(m, b; gap = w.gap)
     minimize!(m.positions, w, GrabState(), 150; motion)
     _check_edge_strain(m, w)
     _check_bonds(m, w.bonds)
     return bench_result(b, m, w)
+end
+
+# A lower layer can be worked against the table without ever touching
+# the lid. Keep the fingers on the sheet through a second compression
+# and update memory only near nodes with an actual normal reaction.
+function _supported_retry(b, motion)
+    m, w, ids, springs, loaded=_load_fingers(b, motion, 2e-7)
+    top=0.001
+    saved=similar(m.positions)
+    for pass in 1:2
+        _pressure_trial!(
+            m, w, saved, top, springs, motion; initial_steps = 35, min_gap = 2e-7) ||
+            throw(ArgumentError("The sheet is taut. Ease the bend before pressing."))
+        maximum(last, m.positions)<=0.012 ||
+            throw(ArgumentError("A fold is blocked. Move the grips or free a raised pin."))
+        for i in ids
+            z=last(m.positions[i])
+            loaded[i] |= z<0 || z>top
+        end
+        _set_pressure!(m, m.pinned, eachindex(m.hinge_edges), loaded)
+        pass==1 && (w=finger_work(m, b))
+    end
+    w=ShellWork(m, b; gap = w.gap)
+    return _unload_platen(b, m, w, 150, motion)
+end
+
+function supported_press(b, motion)
+    isempty(b.grips) && throw(ArgumentError("Hold the paper before pressing."))
+    any(i->b.mesh.pinned[i] && last(b.mesh.positions[i])>TABLE_SUPPORT_HEIGHT, eachindex(b.mesh.positions)) &&
+        return seat_contacts(b, motion)
+    # Stop loading before near-coincident contacts stall later steps.
+    # The floor matches the compliant platen. Older operations keep zero.
+    normal=try
+        seat_contacts(b, motion; min_gap = 2e-7)
+    catch err
+        err isa ArgumentError || rethrow()
+        nothing
+    end
+    if !isnothing(normal) && maximum(last, normal.mesh.positions)<=0.012
+        return normal
+    end
+    _restart_pressure!(motion, b.mesh)
+    return _supported_retry(b, motion)
 end
 
 # Keep successful adaptive seats. If old memory reopens the stack,

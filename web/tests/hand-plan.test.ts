@@ -3,6 +3,55 @@ import { expect, it, vi } from 'vitest';
 import { carry, clearance, HandPlan, heldPress, PinchPlan, touchSetting } from '../src/hand-plan';
 import type { Delta, UV } from '../src/protocol';
 
+it('previews the same three-point arc it submits with a stationary second hand', () => {
+  const plan = new HandPlan();
+  plan.arc = true;
+  plan.set(0, [0.01, 0.01, 0.02]);
+  expect(plan.problem(2)).toContain('waypoint');
+  expect(plan.add(2)).toBe(true);
+  expect(plan.add(2)).toBe(false);
+  expect(plan.problem(2)).toContain('finish');
+  plan.set(0, [0.02, 0.02, 0]);
+  const start = new Vector3(0, 0.01, 0.05);
+  const trace = plan.trail(0, start);
+  expect(trace).toHaveLength(11);
+  expect(plan.trail(1, start)).toEqual([start]);
+  const send = vi.fn((_command: unknown) => true);
+  expect(plan.submit(2, send)).toBe(true);
+  const command = send.mock.calls[0]?.[0] as { op: { path: Delta[][] } } | undefined;
+  if (!command) throw new Error('Missing coordinated move');
+  const path = command.op.path;
+  expect(path).toHaveLength(10);
+  expect(path[4]).toEqual([
+    [0.01, 0.01, 0.02],
+    [0, 0, 0],
+  ]);
+  expect(path[9]).toEqual([
+    [0.02, 0.02, 0],
+    [0, 0, 0],
+  ]);
+  const centre = new Vector3(0.01, 0.01, 0.005);
+  for (const [i, frame] of path.entries()) {
+    const p = new Vector3(...(frame[0] ?? [0, 0, 0]));
+    expect(p.distanceTo(centre)).toBeCloseTo(0.015, 10);
+    expect(p.add(start)).toEqual(trace[i + 1]);
+  }
+});
+
+it('uses straight legs for a reversal and checks the interpolated travel budget', () => {
+  const plan = new HandPlan();
+  plan.arc = true;
+  plan.set(0, [0.1, 0, 0]);
+  plan.set(1, [0.399, 0, 0]);
+  expect(plan.add(2)).toBe(true);
+  plan.set(0, [-0.1, 0, 0]);
+  plan.set(1, [0, 0.399, 0]);
+  for (const v of plan.trail(0, new Vector3())) expect([v.y, v.z]).toEqual([0, 0]);
+  expect(plan.problem(2)).toContain('400 mm');
+  plan.arc = false;
+  expect(plan.problem(2)).toBe('');
+});
+
 it('reopens a coordinated gesture without changing redo or losing the earlier steps', () => {
   const plan = new HandPlan();
   const path: Delta[][] = [
@@ -138,6 +187,7 @@ it('uses the current grip strength for the staged move and subsequent seat', () 
   expect(heldPress({ grips, anchors: [pin] }, touchSetting('firm'))).toEqual({
     op: 'press',
     rework: true,
+    supported: true,
     refine: true,
     adaptive: true,
     dense: true,

@@ -129,7 +129,11 @@ Press **H** for **Hold**. Keep one rim still, pick the other and scroll
 while dragging to open the pocket. For simultaneous movement, enable
 **Together**, drag each numbered target and press Enter. You can hold up
 to eight points. **Add step** keeps intermediate targets for a continuous
-push. **Together → Pinch** squeezes pairs of fingers while the remaining
+push. For a curved move, select **Together → Arc**. Drag the fingers
+to an intermediate position, using the wheel to set depth. Click
+**Set waypoint**, drag to the final positions and press Enter.
+The displayed curves are fingertip targets. The sheet responds to
+springs and contact. **Together → Pinch** squeezes pairs of fingers while the remaining
 points support the paper. Use **Press** to push down a local patch while maintaining
 the other grips. **Press down** compresses the stack and releases the
 fingers. To work on the other side, release the pins and choose **Turn over**.

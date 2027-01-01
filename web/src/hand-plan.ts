@@ -14,9 +14,45 @@ function travel(frame: Delta[], previous?: Delta[]) {
   return longest;
 }
 
+// Interpolate each finger in the plane of its contact, waypoint and
+// destination. Keep all three user-specified points at the same times
+// across fingers. Avoid a circular detour for stops and near U-turns.
+const arcSteps = 10;
+function through(mid: Delta, end: Delta): Delta[] {
+  const a = new Vector3(...mid);
+  const b = new Vector3(...end);
+  const half = b.length() / 2;
+  const u = b.clone().normalize();
+  const d = a.clone().addScaledVector(b, -0.5);
+  const along = d.dot(u);
+  const v = d.clone().addScaledVector(u, -along);
+  const height = v.length();
+  v.normalize();
+  const c = (d.lengthSq() - half * half) / (2 * Math.max(height, 1e-10));
+  const angle = Math.atan2(half, -c);
+  const via = Math.atan2(along, height - c);
+  const radius = Math.hypot(c, half);
+  const straight = half < 1e-7 || height < 1e-7 || angle + Math.abs(via) > Math.PI;
+  return Array.from({ length: arcSteps }, (_, i): Delta => {
+    const t = (i + 1) / arcSteps;
+    if (t === 0.5) return mid;
+    if (t === 1) return end;
+    if (straight)
+      return (t < 0.5 ? a.clone().multiplyScalar(2 * t) : a.clone().lerp(b, 2 * t - 1)).toArray();
+    const theta = t < 0.5 ? -angle + (angle + via) * 2 * t : via + (angle - via) * (2 * t - 1);
+    return u
+      .clone()
+      .multiplyScalar(half + radius * Math.sin(theta))
+      .addScaledVector(v, c + radius * Math.cos(theta))
+      .toArray();
+  });
+}
+
 /** A local draft relative to one stationary mesh. Slots follow bench.grips,
  * so moving one target cannot reorder or release the other fingers. */
 export class HandPlan {
+  /** Interpolate through one explicit waypoint before sending ordinary move frames. */
+  arc = false;
   private readonly frames: Delta[][] = [];
   private readonly offsets = new Map<number, Delta>();
 
@@ -44,8 +80,14 @@ export class HandPlan {
       const p = offset ? contact.clone().add(new Vector3(...offset)) : contact;
       if (!points.at(-1)?.equals(p)) points.push(p);
     };
-    for (const frame of this.frames) append(frame[index]);
-    append(this.offsets.get(index));
+    const mid = this.frames[0]?.[index];
+    const end = this.offsets.get(index);
+    if (this.arc && mid && this.steps === 1) {
+      for (const offset of through(mid, end ?? [0, 0, 0])) append(offset);
+    } else {
+      for (const frame of this.frames) append(frame[index]);
+      append(end);
+    }
     return points;
   }
 
@@ -68,13 +110,24 @@ export class HandPlan {
     // A tap on the current target clears only that finger. After a captured
     // step this can represent a deliberate return to the starting position.
     if (travel(offsets, this.frames.at(-1)) < 1e-9) return [...this.frames];
+    const mid = this.frames[0];
+    if (this.arc && mid && this.steps === 1) {
+      const tracks = mid.map((p, i) => through(p, offsets[i] ?? [0, 0, 0]));
+      return Array.from({ length: arcSteps }, (_, i) =>
+        tracks.map((track) => track[i] ?? ([0, 0, 0] as Delta)),
+      );
+    }
     return [...this.frames, offsets];
   }
 
   /** Explain why the current draft would violate the shared motion budget. */
   problem(count: number, adding = false) {
+    if (this.arc && adding && this.steps) return 'Drag the targets to their final positions.';
+    if (this.arc && !adding && this.steps !== 1)
+      return 'Set one waypoint for the arc or choose Targets.';
     if (adding && this.steps >= 23) return 'The last step is reserved for Move.';
     const path = this.path(count);
+    if (this.arc && !adding && path?.length === 1) return 'Drag a target to finish the arc.';
     if (!path?.length || (adding && path.length === this.steps))
       return 'Drag a finger or a target to set the next step.';
     let total = 0;
@@ -100,6 +153,7 @@ export class HandPlan {
     if (!path.length || path.length > 24 || path.some((frame) => frame.length !== count))
       return false;
     this.clear();
+    this.arc = false;
     for (const frame of path.slice(0, -1)) this.frames.push(frame.map(([x, y, z]) => [x, y, z]));
     for (const [index, [x, y, z]] of path.at(-1)?.entries() ?? []) this.set(index, [x, y, z]);
     return true;
@@ -127,7 +181,15 @@ export function touchSetting(value: string): Touch | undefined {
 export function heldPress(bench: Pick<Bench, 'grips' | 'anchors'>, touch?: Touch): Op | null {
   if (!bench.grips?.length) return null;
   if (touch) return bench.anchors.length ? null : { op: 'seat', touch, gap: 0.0016 };
-  return { op: 'press', rework: true, refine: true, adaptive: true, dense: true, quality: true };
+  return {
+    op: 'press',
+    rework: true,
+    supported: true,
+    refine: true,
+    adaptive: true,
+    dense: true,
+    quality: true,
+  };
 }
 
 /** Measured vertical clearance of the sheet in millimetres. */

@@ -54,6 +54,23 @@ function _sample_endpoint(m, p)
     return sum(abs2, q-p)<=PIN_EPSILON^2 ? q : p
 end
 
+# A pointer stroke can also graze an interior vertex, or end a few
+# nanometres inside the rim. Omit cuts too close to an existing node
+# and validate the entire remaining subdivision with the same altitude
+# floor. This path is used only when both historical attempts failed.
+function _retry_sample(m, a, c)
+    size=PointUV(maximum(first, m.rest_uv), maximum(last, m.rest_uv))
+    rim(x, bound) = x<=PIN_EPSILON ? 0.0 : bound-x<=PIN_EPSILON ? bound : x
+    p=rim.(a, size)
+    q=rim.(c, size)
+    norm(p-q)>PIN_EPSILON || return m
+    for clearance in (PIN_LOCAL_ALTITUDE, ADAPT_ALTITUDE)
+        cut=_sample_chord(m, MeshLine(p, q), PIN_LOCAL_ALTITUDE; clearance)
+        length(cut.positions)>length(m.positions) && return cut
+    end
+    return m
+end
+
 function advance(b::BenchState, op::MeshLine)
     free_sheet(b)
     for pt in (op.a, op.b)
@@ -65,6 +82,9 @@ function advance(b::BenchState, op::MeshLine)
         c=_sample_endpoint(m, op.b)
         if (a!=op.a || c!=op.b) && norm(a-c)>PIN_EPSILON
             m=_sample_chord(b.mesh, MeshLine(a, c), PIN_LOCAL_ALTITUDE)
+        end
+        if length(m.positions)==length(b.mesh.positions)
+            m=_retry_sample(m, a, c)
         end
     end
     length(m.positions)>length(b.mesh.positions) ||

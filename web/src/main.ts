@@ -340,6 +340,13 @@ const scene = new PaperScene(document.querySelector('canvas') as HTMLCanvasEleme
   paired: showPairs,
   staged: (count) => {
     const step = button('addStep');
+    if (action.value === 'arc') {
+      step.textContent = count ? 'Waypoint set' : 'Set waypoint';
+      step.disabled = count > 0;
+      step.title = 'Set one intermediate position for each finger';
+      return;
+    }
+    step.title = 'Keep this step and adjust the next targets';
     step.textContent = count ? `Add step · ${count}` : 'Add step';
     step.disabled = count >= 23;
   },
@@ -535,7 +542,7 @@ function refreshHand() {
   const enabled = input('together').checked;
   if (!enabled) action.value = 'targets';
   if (current) describeTool(tool, current.bench, scene.layers);
-  scene.coordinate(enabled, action.value === 'pinch');
+  scene.coordinate(enabled, action.value === 'pinch', action.value === 'arc');
 }
 input('together').onchange = refreshHand;
 action.onchange = refreshHand;

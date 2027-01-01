@@ -56,10 +56,36 @@ The studio keeps the previous committed shape when it rejects a stroke.
    pull and tuck it farther in before flattening.
 
 The same tools work on other layouts. Drag a corner to a blue dot to
-snap, or release it over another location on the sheet. **Pull** or
+snap, or release it over another location on the sheet. On a spread
+sheet, green dots show where that corner can meet an existing crease
+while keeping its distance to another corner. Only the marked part
+counts. When there are many possibilities the dots appear on snap.
+The two large green dots identify the landing and the reference corner.
+Drag past them to disengage. This sets the fingertip target only.
+Press the bend to leave a crease. **Pull** or
 Alt-drag lifts a single point without matching. Scroll during a pull to
 change depth. **U** spreads the sheet and **F** turns it over. Release
 pins and clamps before using either action.
+
+If a firm held press stalls or rebounds with the supports near the table,
+the studio retries from the original positions. It keeps the fingers in
+place through a second compression and measures reaction from the table
+as well as the upper platen. If the unloaded stack stays too high,
+the failed edit keeps the original holds and pins.
+
+## Move fingers through a waypoint
+
+In **Hold**, pick at least two points. Enable **Together** and choose
+**Arc**. Drag each hand to its intermediate position. Use the wheel
+during a drag to adjust depth. Click **Set waypoint**. Drag to the
+destinations, inspect the curves and press Enter. An untouched grip
+stays at its starting point. Choose **Targets** for multiple waypoints.
+
+Each arc passes through the contact, waypoint and destination in space.
+Collinear points, stops and turns over half a circle on either leg use
+straight segments. The ten displayed intervals put the waypoint halfway
+through the move. Saving records the targets as ordinary move frames.
+The paper can fall short of them under tension or contact.
 
 ## Stand and squash a pocket
 
@@ -538,6 +564,10 @@ that sheet. Existing vertices stay in place. A redistributed flat mesh
 becomes the new basis for subsequent grips.
 Press **M** to paint a smaller area. The brush uses distances along
 the material chart of the starting panel. Manual samples persist.
+Use **Line** to add samples along a straight material segment without
+setting any crease. If a stroke grazes a vertex, the sampler can skip
+nearby cuts and retry the remaining edges, retaining the same minimum
+altitude. A stroke along an existing mesh edge may have no cuts to add.
 On a folded or finger-held sheet, the brush subdivides within each
 original triangle. A new sample on an old edge can slide along it.
 An interior sample can move in two directions. The algorithm checks

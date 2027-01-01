@@ -24,6 +24,17 @@
     @test all(iszero, m.rest_angles) && isempty(O.active(sample).scores)
     @test_throws ArgumentError O.advance(flat, O.MeshLine(a, V(0.25, 0.1)))
     @test_throws ArgumentError O.advance(flat, O.MeshLine(V(0, 0), V(0, 0.2)))
+    # A line grazing the centre should still cut the other edges. The
+    # rounded endpoint on the far rim is not itself a mesh vertex.
+    stroke=O.MeshLine(V(0, 0.06), V(0.2-1e-8, 0.14+1e-8))
+    @test O._sample_chord(flat.mesh, stroke, O.PIN_LOCAL_ALTITUDE)===flat.mesh
+    retry=O.append_op(h, stroke)
+    cut=O.active(retry).mesh
+    @test length(cut.positions)>length(flat.mesh.positions)
+    @test V(0.2, stroke.b[2]) in cut.rest_uv
+    @test cut.positions[eachindex(flat.mesh.positions)]==flat.mesh.positions
+    @test all(iszero, cut.rest_angles) && isempty(O.active(retry).scores)
+    @test O.active(O.read_history(wire(O.document(retry)))).mesh.triangles==cut.triangles
     lift=O.CarrySheet(0.05)
     n, _, _=O.respond(sample, nothing, wire((; type = "commit", op = O.record(lift))), UInt32(2))
     up=O.active(n)
@@ -33,6 +44,35 @@
     fixed=O.advance(up, O.Anchor(V(0.2, 0.2), false))
     @test_throws ArgumentError O.advance(fixed, lift)
     @test_throws ArgumentError O.advance(O.advance(up, O.Hold(a, [zero(X)])), lift)
+end
+
+@testitem "Supported pressure keeps anchors and retries on a private mesh" tags=[:unit] begin
+    using JSON
+    const O=OrigamiSim
+    const V=O.PointUV
+    const X=O.Offset3
+    op=O.Press(true, true, true, true, true, false, true)
+    legacy=O.Press(true, true, true, true, true)
+    @test !haskey(O.record(legacy), :supported)
+    raw=JSON.parse(JSON.json(O.record(op)))
+    @test O.read_hand(raw, "press")==op
+    for bad in ((; supported = 1), (; rework = false), (; balanced = true))
+        @test_throws ArgumentError O.read_hand(JSON.parse(JSON.json(merge(O.record(op), bad))), "press")
+    end
+    h=O.History()
+    @test_throws ArgumentError O.append_op(h, op)
+    h=O.append_op(h, O.Anchor(V(0, 0), false))
+    h=O.append_op(h, O.Hold(V(0.2, 0.2), [X(0, 0, 0.002)], true))
+    source=O.active(h)
+    before=copy(source.mesh.positions)
+    trial=O._supported_retry(source, O.Motion(before))
+    @test isempty(trial.grips) && trial.anchors==source.anchors
+    @test trial.mesh.positions[source.mesh.pinned]==before[source.mesh.pinned]
+    @test source.mesh.positions==before
+    @test all(iszero, trial.mesh.rest_angles)
+    accepted=O.append_op(h, op)
+    @test isempty(O.active(accepted).grips)
+    @test O.active(O.read_history(JSON.parse(JSON.json(O.document(accepted))))).mesh.positions==O.active(accepted).mesh.positions
 end
 
 @testitem "Soft touches, temporary loads and opposed pads replay" tags=[:unit] begin

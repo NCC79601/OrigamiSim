@@ -171,7 +171,9 @@ struct Press
     quality::Bool
     rework::Bool
     balanced::Bool
+    supported::Bool
 end
+Press(a, b, c, d, e, f) = Press(a, b, c, d, e, f, false)
 Press(a, b, c, d, e) = Press(a, b, c, d, e, false)
 Press(a, b, c, d) = Press(a, b, c, d, false)
 Press(a, b, c) = Press(a, b, c, false)
