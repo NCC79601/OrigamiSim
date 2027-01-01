@@ -173,6 +173,7 @@ body [hidden] {
     radial-gradient(ellipse at 50% 35%, #f6f8fa, #e6ebf1);
 }
 canvas {
+  cursor: var(--paper-cursor, grab);
   position: absolute;
   inset: 0;
   width: 100%;
@@ -302,7 +303,7 @@ canvas {
   max-width: min(460px, 95%);
 }
 #stage[aria-busy="true"] canvas {
-  cursor: progress !important;
+  cursor: progress;
 }
 #stage:has(#toast:not([hidden])) #guidance {
   display: none;

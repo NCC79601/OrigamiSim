@@ -1037,7 +1037,7 @@ export class PaperScene {
     }
     this.gesture ??= { ...base, type: 'orbit', pan };
     this.canvas.setPointerCapture(e.pointerId);
-    this.canvas.style.cursor = 'grabbing';
+    this.canvas.style.setProperty('--paper-cursor', 'grabbing');
     this.invalidate();
   };
   private bend(g: Extract<Gesture, { type: 'bend' | 'plan' }>, e: MouseEvent, final: boolean) {
@@ -1257,7 +1257,7 @@ export class PaperScene {
     this.snapped = this.snap(ray, e.altKey || e.shiftKey);
     if (this.tool === 'brush' || this.tool === 'refine') {
       if (this.tool === 'refine' && this.refineLine) this.invalidate();
-      this.canvas.style.cursor = 'crosshair';
+      this.canvas.style.setProperty('--paper-cursor', 'crosshair');
       return;
     }
     this.hover = ray.clone();
@@ -1279,7 +1279,7 @@ export class PaperScene {
     if (this.tool === 'angle')
       this.angles.hover(ray, 12 / this.scale, this.bench?.panels[this.layers.locked ?? -1]);
     if (this.layers.editing) this.layers.hover(ray, this.tolerance);
-    this.canvas.style.cursor =
+    const pointer =
       !free &&
       !this.bench?.held &&
       !this.bench?.hand &&
@@ -1292,6 +1292,7 @@ export class PaperScene {
           : this.tool === 'grab' || this.tool === 'pull' || this.tool === 'hold'
             ? 'grab'
             : 'crosshair';
+    this.canvas.style.setProperty('--paper-cursor', pointer);
     this.invalidate();
   };
   private up = (e: PointerEvent) => {
@@ -1306,7 +1307,7 @@ export class PaperScene {
     this.hoverEdge = null;
     if (id !== undefined && this.canvas.hasPointerCapture(id))
       this.canvas.releasePointerCapture(id);
-    this.canvas.style.cursor = 'grab';
+    this.canvas.style.setProperty('--paper-cursor', 'grab');
     this.invalidate();
   }
   // An OS interruption ends only the current pass. Explicit Escape
