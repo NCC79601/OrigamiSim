@@ -136,9 +136,9 @@ a single-finger move, you can immediately drag the finger again or press down.
 The curves show fingertip targets. Springs and contact determine how far
 the paper moves. **Together → Pinch** squeezes pairs of fingers while the
 remaining points support the paper. Use **Press** to push down a local patch
-while maintaining the other grips. To press through several layers along
-a stroke, check **Press stack** in **Press**. A successful pass releases
-the fingers and keeps the pins. **Press down** compresses the whole stack.
+while maintaining the other grips. Choose **Press → Squeeze** and trace a
+raised bend to pinch it from both sides. To press through several layers,
+choose **Press stack**. Check **Keep holding** to keep the fingers in place. **Press down** compresses the whole stack.
 To work on the other side, release the pins and choose **Turn over**.
 
 For an assisted motion with **Grab**, drag an exposed folded tip up and inwards. Drag the

@@ -346,6 +346,21 @@ export class LayerEditor {
     return { at: [...at] as UV, count: group.size };
   }
 
+  /** Follow a depth pick through changing overlaps. The caller checks
+   * material travel to stop at gaps, even on a self-overlapping panel. */
+  nearby(ray: Ray, previous: UV): UV | null {
+    let nearest: UV | null = null;
+    let distance = Infinity;
+    for (const { at } of this.pick.hits(ray)) {
+      const d = gap(at, previous);
+      if (d < distance) {
+        nearest = at;
+        distance = d;
+      }
+    }
+    return nearest;
+  }
+
   private hits(ray: Ray) {
     // Adjacent polygons both own a shared material edge. It is only one
     // sheet there, even if its two triangles have different normals.

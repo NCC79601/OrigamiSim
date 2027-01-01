@@ -19,7 +19,7 @@ export function nearestPin<T extends Anchor>(points: readonly T[], at: UV, radiu
 export type ScreenPoint = Pick<PointerEvent, 'clientX' | 'clientY'>;
 type Probe<T> = ScreenPoint & { stack: T[]; index: number; delta: number; time: number };
 
-/** A one-shot Hold or Pin pick, independent of explicit Layer selection and history. */
+/** A one-shot material pick, independent of explicit Layer selection and history. */
 export class HoldDepth<T extends { at: UV }> {
   private probe: Probe<T> | undefined;
 
@@ -57,7 +57,7 @@ export class HoldDepth<T extends { at: UV }> {
     cursor: ScreenPoint,
     delta: number,
     time: number,
-    tool: 'pin' | 'hold' = 'hold',
+    tool: 'pin' | 'hold' | 'squeeze' = 'hold',
   ) {
     if (!delta) return;
     this.at(cursor);
@@ -83,7 +83,7 @@ export class HoldDepth<T extends { at: UV }> {
     this.hint?.(
       n === 1
         ? 'Only one layer here'
-        : `Layer ${probe.index + 1} / ${n} · ${tool === 'pin' ? 'Click to pin or release' : 'Drag to move · Click to hold or release'}`,
+        : `Layer ${probe.index + 1} / ${n} · ${tool === 'pin' ? 'Click to pin or release' : tool === 'squeeze' ? 'Tap or trace this layer' : 'Drag to move · Click to hold or release'}`,
     );
   }
 }

@@ -31,7 +31,15 @@ import {
   Undo2,
   UnfoldHorizontal,
 } from 'lucide';
-import { describeTool, element, showClearance, showPairs, supports, timeline } from './bench';
+import {
+  describeTool,
+  element,
+  pressureChoice,
+  showClearance,
+  showPairs,
+  supports,
+  timeline,
+} from './bench';
 import { Bending } from './bending';
 import { type ReplayStatus, StudioClient } from './client';
 import { Diagnostics } from './diagnostics';
@@ -106,8 +114,8 @@ function choose(next: Tool) {
   if (next !== 'hold' || !current?.bench.grips?.length) directHold();
   if (next !== 'hold' && !element('heightMenu').hidden) closeInspector();
   if (tool !== 'brush' && next === 'brush') setPointPress(true);
-  if (next !== 'brush' || !current?.bench.grips?.length)
-    scene.stackPress = input('pressStack').checked = false;
+  if (next !== 'brush' || !current?.bench.grips?.length) input('pressPoint').checked = true;
+  scene.heldPress = pressureChoice();
   tool = next;
   scene.configure(tool, input('mountain').checked);
   if (current) describeTool(tool, current.bench, scene.layers, !!scene.flapTip);
@@ -129,6 +137,7 @@ function show(state: FrameState, mesh: Mesh, start: number) {
       lastAction === 'lower' ||
       lastAction === 'dab' ||
       lastAction === 'iron' ||
+      lastAction === 'squeeze' ||
       lastAction === 'press' ||
       lastAction === 'turn',
     state.document ? standingSheet(state.document) : undefined,
@@ -192,7 +201,10 @@ function show(state: FrameState, mesh: Mesh, start: number) {
     if (!element('selectionMenu').hidden) closeInspector();
   }
   if (tool === 'fold' && b.guided) choose('fold');
-  else if ((last === 'dab' || (last === 'iron' && b.grips?.length)) && tool === 'brush')
+  else if (
+    (last === 'dab' || last === 'squeeze' || (last === 'iron' && b.grips?.length)) &&
+    tool === 'brush'
+  )
     choose('brush');
   else if ((last === 'refine' || last === 'subdivide') && tool === 'refine') choose('refine');
   else if ((last === 'anchor' || last === 'unpin') && (tool === 'pin' || tool === 'clamp'))
@@ -580,13 +592,14 @@ input('pinchGap').onkeydown = (e) => {
     button('pinch').click();
   }
 };
-input('pressStack').onchange = () => {
-  scene.cancelGesture();
-  scene.stackPress = input('pressStack').checked;
-  // A stack pass follows the visible surface across material seams.
-  if (scene.stackPress) scene.layers.clear();
-  choose('brush');
-};
+for (const id of ['pressPoint', 'squeeze', 'pressStack']) {
+  input(id).onchange = () => {
+    scene.cancelGesture();
+    // A stack pass follows the visible surface across material seams.
+    if (pressureChoice() === 'stack') scene.layers.clear();
+    choose('brush');
+  };
+}
 function setPointPress(point: boolean) {
   scene.localPress = point;
   button('localPress').setAttribute('aria-pressed', String(point));
@@ -603,7 +616,7 @@ input('lift').onchange = () => {
 };
 input('keep').onchange = () => {
   scene.keep = input('keep').checked;
-  if (current && scene.stackPress) describeTool(tool, current.bench, scene.layers);
+  if (current && scene.heldPress === 'stack') describeTool(tool, current.bench, scene.layers);
 };
 input('mountain').onchange = () => choose(tool);
 for (const type of ['undo', 'redo'] as const)

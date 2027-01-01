@@ -1,0 +1,134 @@
+# Two pads closing across a hinge have normalized separation 2cos(theta/2).
+# Their potential is invariant to rigid motion and needs no table normal.
+struct RidgeLoad
+    fingers::Vector{GrabState}
+    edges::Vector{NTuple{4, Int}}
+    lengths::Vector{Float64}
+    force::Float64
+end
+
+function springs!(g, H, x, load::RidgeLoad)
+    cost=springs!(g, H, x, load.fingers)
+    for (n, edge) in pairs(load.edges)
+        i, j, k, l=edge
+        scale=load.force*load.lengths[n]
+        if isnothing(g) && isnothing(H)
+            theta=dihedral_angle(x[i], x[j], x[k], x[l])
+            cost+=scale*(1+cos(theta))
+            continue
+        end
+        theta, a, b, c, d=dihedral_angle_and_grad(x[i], x[j], x[k], x[l])
+        cost+=scale*(1+cos(theta))
+        J=(a, b, c, d)
+        torque=-scale*sin(theta)
+        # Gauss-Newton metric of the pad separation, positive at a closed bend.
+        stiffness=scale*sin(theta/2)^2
+        for row in 1:4
+            isnothing(g) || (g[edge[row]]+=torque*J[row])
+            isnothing(H) && continue
+            for col in 1:4
+                add_block!(H, edge[row], edge[col], (stiffness*J[row])*transpose(J[col]))
+            end
+        end
+    end
+    return cost
+end
+
+function _bend_angle(m, e)
+    i, j, k, l=m.hinge_edges[e]
+    x=m.positions
+    return dihedral_angle(x[i], x[j], x[k], x[l])
+end
+
+# Start with a bent edge under the brush. Only walk to aligned neighbours
+# on the same material side of the bend, never to a second overlapping layer.
+function _squeezed_edges(m, op, bonds)
+    uv=m.rest_uv
+    links=[Int[] for _ in uv]
+    seed=0
+    nearest=Inf
+    for (e, edge) in pairs(m.hinge_edges)
+        i, j, _, _=edge
+        all(v->m.pinned[v], edge) && continue
+        _brush_yields(m.crease_kinds[e], _bend_angle(m, e)) || continue
+        a, b=uv[i], uv[j]
+        follows_stroke(a, b, op.path) || continue
+        d=length(op.path)==1 ? _mesh_distance2(first(op.path), (a, b)) :
+          _mesh_distance2((a+b)/2, op.path)
+        d<=op.radius^2 || continue
+        !isempty(bonds) && _clamped_turn(m, e, bonds) && continue
+        push!(links[i], e)
+        push!(links[j], e)
+        if d<nearest
+            seed=e
+            nearest=d
+        end
+    end
+    seed>0 || throw(ArgumentError("Brush along a raised bend, or widen the brush."))
+    edges=[seed]
+    sign0=sign(_bend_angle(m, seed))
+    i, j, _, _=m.hinge_edges[seed]
+    for (prev, v) in ((i, j), (j, i))
+        while true
+            tangent=uv[v]-uv[prev]
+            next=0
+            tip=0
+            best=cospi(1/8)
+            for e in links[v]
+                e in edges && continue
+                sign0*_bend_angle(m, e)>0 || continue
+                a, b, _, _=m.hinge_edges[e]
+                n=a==v ? b : a
+                delta=uv[n]-uv[v]
+                alignment=sum(delta .* tangent)/(norm(delta)*norm(tangent))
+                if alignment>best
+                    next, tip, best=e, n, alignment
+                end
+            end
+            next==0 && break
+            push!(edges, next)
+            prev, v=v, tip
+        end
+    end
+    return edges
+end
+
+function advance(b::BenchState, op::Squeeze, motion = nothing)
+    free_sheet(b; allow_fingers = true)
+    isempty(b.grips) && throw(ArgumentError("Hold the paper before squeezing a bend."))
+    m=deepcopy(b.mesh)
+    bounds=PointUV(maximum(first, m.rest_uv), maximum(last, m.rest_uv))
+    all(p->all(0 .<= p .<= bounds .+ PIN_EPSILON), op.path) ||
+        throw(ArgumentError("Press within the sheet."))
+    indices=_squeezed_edges(m, op, b.bonds)
+    edges=m.hinge_edges[indices]
+    lengths=[norm(m.rest_uv[i]-m.rest_uv[j]) for (i, j, _, _) in edges]
+    w=_iron_work(m, b)
+    fingers=GrabState[]
+    for at in b.grips
+        v=bench_node(m, at)
+        push!(fingers, GrabState(true, v, m.positions[v], 24.0))
+    end
+    _check_edge_strain(m, w)
+    # Freeze the footprint across the line search. The pad only loads the
+    # sheet during this gesture; any memory comes from actual closing work.
+    for step in 1:10
+        load=RidgeLoad(fingers, edges, lengths, 0.04*step)
+        minimize!(m.positions, w, GrabState(), 10; springs = load,
+            motion, min_gap = 1e-9, strain_uv = m.rest_uv)
+    end
+    _check_edge_strain(m, w)
+    _check_bonds(m, w.bonds)
+    moved=false
+    for e in indices
+        initial=_bend_angle(b.mesh, e)
+        theta=_bend_angle(m, e)
+        sign(initial)*theta>abs(initial)+deg2rad(0.25) || continue
+        moved=true
+        abs(theta)>max(pi/2, sign(theta)*m.rest_angles[e]) || continue
+        m.crease_kinds[e]==FLAT && (m.crease_kinds[e]=PRESSED)
+        m.rest_angles[e]=theta
+    end
+    moved || throw(ArgumentError("This bend cannot close further. Move a grip or a pin."))
+    return _gripped(bench_result(b, m, ShellWork(m, b; gap = w.gap)), b.grips)
+end

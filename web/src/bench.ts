@@ -1,6 +1,6 @@
 import { clearance, MAX_FINGERS, type PinchPlan, touchSetting } from './hand-plan';
 import { stepName } from './history';
-import { pressMode } from './pressure';
+import { type HeldPress, pressMode } from './pressure';
 import type { Bench, FoldDocument, UV } from './protocol';
 import type { Tool } from './scene';
 import { type ToolSelection, toolAllowed, toolState } from './tool-state';
@@ -11,6 +11,12 @@ export function element<T extends HTMLElement = HTMLElement>(id: string) {
   if (!item) throw new Error(`Missing studio element ${id}`);
   return item as T;
 }
+/** Read the mutually exclusive pressure tools for an active hand. */
+export function pressureChoice(): HeldPress {
+  if (element<HTMLInputElement>('squeeze').checked) return 'squeeze';
+  return element<HTMLInputElement>('pressStack').checked ? 'stack' : 'held';
+}
+
 const millimetres = (uv: UV) => uv.map((x) => Math.round(x * 1000)).join(', ');
 
 function row(label: string) {
@@ -134,12 +140,14 @@ export function describeTool(tool: Tool, b: Bench, layers: ToolSelection, canLif
           b,
           !!layers.active,
           element('localPress').getAttribute('aria-pressed') === 'true',
-          element<HTMLInputElement>('pressStack').checked,
+          pressureChoice(),
         )
       : null;
   const stack = mode === 'stack';
-  element('stackRow').hidden = !stack && (mode !== 'held' || !!b.guided);
-  const local = mode === 'held' || mode === 'point' || stack;
+  const squeeze = mode === 'squeeze';
+  const contact = stack || squeeze;
+  element('stackRow').hidden = !contact && (mode !== 'held' || !!b.guided);
+  const local = mode === 'held' || mode === 'point' || contact;
   element('localRow').hidden = mode !== 'point' && mode !== 'flap';
   const line = state.painting && element('refineLine').getAttribute('aria-pressed') === 'true';
   element('refineMode').hidden = !state.painting;
@@ -151,6 +159,7 @@ export function describeTool(tool: Tool, b: Bench, layers: ToolSelection, canLif
     element('hint').textContent = 'Click to lower the flap · Drag along a ridge to crease';
   if (mode === 'held')
     element('hint').textContent = 'Tap or brush a flap down · Other holds stay in place';
+  if (squeeze) element('hint').textContent = 'Trace a bend · Alt + scroll to pick a layer';
   if (stack)
     element('hint').textContent = element<HTMLInputElement>('keep').checked
       ? 'Lower in passes · Only seated bends take a crease'
@@ -160,9 +169,9 @@ export function describeTool(tool: Tool, b: Bench, layers: ToolSelection, canLif
   const soft = !!touchSetting(touch.value);
   const blocked = !!state.grips && soft && !!b.anchors.length;
   touch.hidden =
-    stack || !state.grips || pinching || (tool !== 'hold' && !(soft && tool === 'brush'));
+    contact || !state.grips || pinching || (tool !== 'hold' && !(soft && tool === 'brush'));
   element('heightMenuButton').hidden = tool !== 'hold' || held;
-  if (blocked && !staging && !stack && state.lower)
+  if (blocked && !staging && !contact && state.lower)
     element('hint').textContent = 'Release pins or choose Firm before pressing down';
   element('letGo').hidden = !state.grips || staging || stack;
   element('liftFlap').hidden = !state.lift;
@@ -182,7 +191,7 @@ export function describeTool(tool: Tool, b: Bench, layers: ToolSelection, canLif
     : state.grips
       ? 'Press to the table and release the fingers'
       : 'Press the selection toward the table';
-  lower.hidden = !state.lower || staging || stack;
+  lower.hidden = !state.lower || staging || contact;
   const pressOpen = state.grips >= 1 || (!!b.hand && !state.spread);
   lower.classList.toggle('btn-primary', pressOpen);
   lower.classList.toggle('btn-light', !pressOpen);
