@@ -104,6 +104,42 @@ test('divide a span in the picked view without drawing a crease', async ({ page 
   await expect(page.locator('#fraction')).toBeHidden();
 });
 
+test('sample through the two spans of three pins without scoring or losing the pins', async ({
+  page,
+}) => {
+  const { step, to, current } = await freeStudio(page);
+  await page.locator('#pin').click();
+  for (const [i, v] of (
+    [
+      [100, 100],
+      [0, 200],
+      [200, 200],
+    ] as const
+  ).entries()) {
+    await expect(page.locator('#fan')).toBeHidden();
+    await page.mouse.click(...to(v[0], v[1]));
+    await step(i + 1);
+  }
+  const { info, mesh } = current();
+  await page.locator('#fan').hover();
+  await page.locator('#fan').click();
+  await step(4);
+  const after = current();
+  expect(after.state.document?.ops.at(-1)).toMatchObject({
+    op: 'fan',
+    points: info.anchors.map((a) => a.at),
+  });
+  expect(after.info.imprints).toHaveLength(0);
+  expect(after.info.anchors).toEqual(info.anchors);
+  expect(after.mesh.positions.length).toBeGreaterThan(mesh.positions.length);
+  expect(after.mesh.positions.slice(0, mesh.positions.length)).toEqual(mesh.positions);
+  await page.locator('#undo').click();
+  await expect(page.locator('#count')).toHaveText('3 / 4');
+  await page.locator('#redo').click();
+  await step(4);
+  expect(current().mesh.positions).toEqual(after.mesh.positions);
+});
+
 test('a side view of a held edge stays level and leaves the material untouched', async ({
   page,
 }) => {
@@ -1157,6 +1193,44 @@ test('paint a mesh stroke and steer two hands independently without setting a cr
   await step(6);
   expect(current().info.grips).toEqual([]);
   expect(current().info.imprints).toEqual([]);
+});
+
+test('drag numbered hands to separate pins above and below the sheet', async ({ page }) => {
+  const { step, to, commands } = await freeStudio(page);
+  await page.locator('#pin').click();
+  await page.mouse.click(...to(110, 45));
+  await step(1);
+  await page.mouse.click(...to(110, 155));
+  await step(2);
+  await page.locator('#hold').click();
+  await page.mouse.click(...to(45, 45));
+  await step(3);
+  await page.mouse.click(...to(45, 155));
+  await step(4);
+  await page.locator('#together').check();
+  await page.locator('#handAction').selectOption('arc');
+  for (const [i, v] of [45, 155].entries()) {
+    const box = await page.locator(`[data-hand="${i + 1}"]`).boundingBox();
+    if (!box) throw new Error('Missing grip');
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(...to(110, v), { steps: 5 });
+    if (i) await page.keyboard.down('Shift');
+    await page.mouse.up();
+    if (i) await page.keyboard.up('Shift');
+    await expect(page.locator('#addStep')).toBeDisabled();
+  }
+  await expect(page.locator('#toast')).toContainText('below the table');
+  const first = await page.locator('[data-hand="1"]').boundingBox();
+  if (!first) throw new Error('Missing first finger');
+  await page.mouse.move(first.x + first.width / 2, first.y + first.height / 2);
+  await page.keyboard.down('Alt');
+  await page.mouse.wheel(0, 100);
+  await page.keyboard.up('Alt');
+  await expect(page.locator('#toast')).toContainText('Finger 1 reaches its waypoint at 58%');
+  expect(commands.filter((c) => c === 'commit')).toHaveLength(4);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#count')).toHaveText('4 / 4');
 });
 
 test('arc mode keeps one hand still and records an editable move', async ({ page }) => {

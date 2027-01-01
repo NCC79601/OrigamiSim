@@ -415,13 +415,14 @@ it('records a single-finger arc with its exact waypoint and reopens the ten targ
     forceOnly: true,
     steady: true,
     narrow: true,
+    alignSamples: true,
     adaptive: true,
     path,
     touch: 'light',
   } as const;
   expect(stepName(op)).toBe('Move finger');
   expect(send).toHaveBeenCalledWith({ type: 'commit', op });
-  expect(plan.resume(path, 1)).toBe(true);
+  expect(plan.resume(path, 1, op.alignSamples)).toBe(true);
   expect(plan.steps).toBe(9);
   expect(plan.arc).toBe(false);
   expect(plan.submit(1, send, 'light')).toBe(true);
@@ -478,6 +479,75 @@ it('aims at a raised pin with an editable waypoint and no immediate send', () =>
   expect(pin.z).toEqual(0.03);
   expect(plan.clear()).toBe(true);
   expect(plan.goal(0, start)).toBeUndefined();
+});
+
+it('aims independent upper and lower arcs while leaving other contacts alone', () => {
+  const plan = new HandPlan();
+  const p = new Vector3(0, 0, 0.1);
+  const q = new Vector3(0.08, 0, 0.09);
+  const r = new Vector3(0, 0.12, 0.11);
+  plan.set(2, [0.01, 0, 0]);
+  expect(plan.aimFinger(1, 4, p, q, true)).toBe(true);
+  expect(plan.aimFinger(0, 4, p, r, false)).toBe(true);
+  expect(plan.aimFinger(0, 4, p, p, true)).toBe(false);
+  expect(plan.aimFinger(3, 3, p, r, true)).toBe(false);
+  expect(plan.aimFinger(1, 2, p, r, true)).toBe(false);
+  expect(plan.aimFinger(1, 4, p, new Vector3(Number.NaN, 0, 0), false)).toBe(false);
+  expect(plan.goal(1, p, 0)?.z).toBeCloseTo(0.05);
+  expect(plan.goal(1, p)?.z).toBeCloseTo(0.088);
+  expect(plan.goal(0, p, 0)?.z).toBeCloseTo(0.17);
+  expect(plan.goal(0, p)?.z).toBeCloseTo(0.112);
+  expect(plan.goal(2, p, 0)?.x).toBeCloseTo(0.005);
+  expect(plan.waypoints(3, p)).toEqual([]);
+  const send = vi.fn(() => true);
+  expect(plan.submit(4, send)).toBe(true);
+  expect(send).toHaveBeenCalledWith(
+    expect.objectContaining({
+      op: expect.objectContaining({
+        path: expect.arrayContaining([
+          [
+            [0, 0.06, expect.closeTo(0.07, 6)],
+            [0.04, 0, expect.closeTo(-0.05, 6)],
+            [0.005, 0, 0],
+            [0, 0, 0],
+          ],
+        ]),
+      }),
+    }),
+  );
+});
+
+it('staggers arcs without losing exact controls on retry, replay or reset', () => {
+  const plan = new HandPlan();
+  const start = new Vector3();
+  const target = new Vector3(0.12, 0, 0);
+  expect(plan.retime(0, 1)).toBeUndefined();
+  plan.aimFinger(0, 3, start, target, false);
+  plan.aimFinger(1, 3, start, target, true);
+  expect(plan.retime(2, -1)).toBeUndefined();
+  expect(plan.retime(0, 1)).toBeCloseTo(7 / 12);
+  plan.moveWaypoint(2, 0, [0, 0, 0.012]);
+  for (let i = 0; i < 3; i++) plan.retime(2, -1);
+  const t = plan.trail(0, start);
+  expect(t).toHaveLength(13);
+  expect(t[7]?.toArray()).toEqual([0.06, 0, 0.06]);
+  expect(t.at(-1)?.toArray()).toEqual([0.12, 0, 0.002]);
+  expect(plan.trail(1, start)[6]?.z).toBe(-0.06);
+  const press = plan.trail(2, start);
+  expect(press[3]?.z).toBe(0.012);
+  expect(press.at(-1)?.length()).toBe(0);
+  const send = vi.fn(() => true);
+  expect(plan.submit(3, send)).toBe(true);
+  expect(plan.restoreRejected(3)).toBe(true);
+  expect(plan.trail(0, start)).toEqual(t);
+  expect(plan.submit(3, send)).toBe(true);
+  expect(send.mock.calls[1]).toEqual(send.mock.calls[0]);
+  plan.clear();
+  plan.aimFinger(0, 3, start, target, false);
+  expect(plan.trail(0, start)).toHaveLength(11);
+  expect(plan.retime(0, -1)).toBeCloseTo(5 / 12);
+  expect(plan.retime(0, 1)).toBe(0.5);
+  expect(plan.trail(0, start)).toHaveLength(11);
 });
 
 it('requests the same temporary support for each single-finger path', () => {

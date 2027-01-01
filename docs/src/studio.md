@@ -102,12 +102,25 @@ marker to clear its target. Choose **Steps** (one finger) or **Targets**
 With one grip and a pin down, all strengths steady the sheet during a path.
 On a longer path the solver can add mesh samples where the moving fingertip
 starts to pull on stationary material. These samples carry no crease memory
-of their own. A pressure stroke can then set the resulting bend.
+of their own. In **Arc**, nearby pins can help space the samples by material
+distance when both ends of the motion agree. This keeps a shallow curl
+from shifting the samples on a later pickup. A pressure stroke can then
+set the resulting bend.
 The support fades where the paper needs to move to reach your target. It ends
 when the drag finishes. Remove the pin to let the whole sheet move.
 
 For an **Arc**, drag to one intermediate point, choose **Set waypoint**
-and drag the green target to its destination.
+and drag the green target to its destination. To aim several fingers at
+pins, drag each numbered finger onto a pin in **Together → Arc**. Hold
+Shift on release to approach from below or Alt to keep a free target.
+Each finger has its own editable waypoint. You can also Shift-click a pin
+with one grip. For travel underneath, lift the free sheet with **Height**
+before pinning so the path clears the table.
+
+For a staggered grip, use **Alt + scroll** over a numbered finger after
+setting an arc in **Together**. Scroll up to reach its waypoint earlier,
+down to reach it later. Only that finger changes timing. Return to 50%
+to meet the others halfway. All fingers still start and finish together.
 
 The sheet stays still until you choose **Move** or press Enter. Drag a
 small green waypoint to adjust the path. If a move fails, the draft stays
@@ -119,7 +132,7 @@ A crease can turn through flat without changing its stored angle.
 
 To refine a move or pinch, undo it and open **History**. Choose **Adjust
 next move** to edit the final targets or **Adjust next pinch** to restore
-the pairs and gap. A saved arc reopens as ten recorded steps, including
+the pairs and gap. A saved arc reopens as ten recorded steps (twelve for staggered timing), including
 its editable endpoint. Previewing the path leaves redo intact. Applying
 an edit replaces later steps. When the latest step in an opened file is
 a single-finger move, **Hold** restores the grip and its strength.
@@ -265,6 +278,13 @@ priority when two overlap. Clear any face selection to reach all locks.
 With two point pins on one face, **Refine span** adds neutral material samples
 between the last two pins and toward the paper corners on that face. Use it
 when a coarse triangle resists bending between your supports.
+
+For sampling across folded layers, use **Hold flat** before placing any
+pins. Pin the common point first, then pin the two ends. Hover over
+**Through layers** to check the dashed path. It follows both segments
+as seen from directly above. Click to refine the mesh. The three pins
+stay put and the new edges carry no new fold memory. If the layers
+cannot be sampled safely, the operation leaves the sheet unchanged.
 
 ## Open a folded corner
 

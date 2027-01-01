@@ -58,6 +58,16 @@ end
         @test_throws ArgumentError O.read_op(Dict("op"=>"dab", "path"=>path, "radius"=>radius))
     end
     @test_throws ArgumentError O.read_op(Dict("op"=>"press", "rework"=>true))
+    arc=Dict{String, Any}("op"=>"move", "path"=>[[[0.003, 0, 0.002]]], "alignSamples"=>true)
+    @test_throws ArgumentError O.read_op(arc)
+    for key in ("narrow", "adaptive", "steady", "swept", "glide", "forceOnly")
+        arc[key]=true
+    end
+    @test O.read_op(arc).align_samples
+    @test O.record(O.read_op(arc)).alignSamples
+    delete!(arc, "alignSamples")
+    @test !O.read_op(arc).align_samples
+    @test !haskey(O.record(O.read_op(arc)), :alignSamples)
     @test_throws ArgumentError O.read_op(Dict("op"=>"span", "points"=>[[0.01, 0.01]]))
     b=O.active(O.History())
     @test_throws ArgumentError O.advance(b, O.Dab([O.PointUV(-0.01, 0)], 0.02))

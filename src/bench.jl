@@ -38,6 +38,11 @@ end
 
 function read_hand(raw, kind)
     kind in ("subdivide", "carry", "seat", "pinch") && return read_contact_tool(raw, kind)
+    if kind=="fan"
+        points=layer_hits(raw, "points", 3)
+        length(points)==3 || throw(ArgumentError("Choose a centre and two endpoints."))
+        return SupportFan(Tuple(points))
+    end
     if kind=="span"
         points=layer_hits(raw, "points", 2)
         length(points)==2 || throw(ArgumentError("Choose two pins."))
@@ -213,6 +218,7 @@ function record(a::Hold)
     op=(; op = "hold", at = Tuple(a.at), path = map(Tuple, a.path))
     return a.interactive ? merge(op, (; interactive = true)) : op
 end
+record(op::SupportFan) = (; op = "fan", points = [Tuple(p) for p in op.points])
 record(op::SupportSpan) = (; op = "span", points = [Tuple(op.a), Tuple(op.b)])
 function record(op::MoveHands)
     r=(; op = "move", path = [map(Tuple, f) for f in op.path])
@@ -223,6 +229,7 @@ function record(op::MoveHands)
     op.force_only && (r=merge(r, (; forceOnly = true)))
     op.narrow && (r=merge(r, (; narrow = true)))
     op.packet && (r=merge(r, (; packet = true)))
+    op.align_samples && (r=merge(r, (; alignSamples = true)))
     return op.touch==:firm ? r : merge(r, (; touch = string(op.touch)))
 end
 record(op::Squeeze) = (; op = "squeeze", path = map(Tuple, op.path), radius = op.radius)

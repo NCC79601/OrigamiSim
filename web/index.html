@@ -92,6 +92,7 @@
         <button type="button" class="btn btn-light" id="clamp" data-tool="clamp"><i data-lucide="lock"></i>Clamp panel</button>
         <button type="button" class="btn btn-light" id="divide" aria-controls="fraction" aria-expanded="false" title="Measure from the first of the last two point pins" hidden>Divide</button>
         <button type="button" class="btn btn-light" id="span" title="Refine between the last two point pins without adding a crease" hidden>Refine span</button>
+        <button type="button" class="btn btn-light" id="fan" title="Refine from the first point to the other two through all layers" hidden>Through layers</button>
         <button type="button" class="btn btn-light" id="done" title="Return to Grab · Esc">Done</button>
       </fieldset>
       <form id="fraction" class="input-group input-group-sm" aria-label="Pin between the last two point pins" hidden>
@@ -230,6 +231,7 @@
       <p><kbd>G</kbd> Grab a corner or edge. Brush along the bend in one or more passes or press the full bend. Let go to stop early.</p>
       <p><kbd>H</kbd> Hold up to eight points. Before grabbing, use <kbd>Alt</kbd> (Option) + scroll to see the layers under the pointer. Click or drag there to hold that layer. A Layer selection takes priority. Scroll while dragging to change depth. Click a finger to release it. Auto-lift raises new grips. Set Height before picking up the sheet, with pins and fingers released.</p>
       <p>With one finger, click a visible pin to preview an editable lift toward it, or turn on Path. With two or more, use Together. Drag a numbered finger, scrolling to set depth. Use Add step to keep a point and drag the green target to continue. For an Arc, set one waypoint and drag to the end.</p>
+      <p>In Together → Arc, drag each finger onto a pin. Hold Shift on release to pass underneath. Alt + scroll over a numbered finger to reach its waypoint earlier or later.</p>
       <p>Enter applies the move. Escape discards the draft. With one finger, either returns you to direct dragging. Choose Firm for a strong grip or Feather for the lightest touch. Press locally to keep holding. Press down uses the selected strength and releases the fingers.</p>
       <p>While holding a point, choose Press and check Press stack. Tap or drag over the layers. Release the mouse to apply, or press Escape to cancel. Check Keep holding to lower the stack in several passes. Only seated bends take a crease. Uncheck it for a finishing press that releases the fingers and keeps pins.</p>
       <p>In Together, choose Pinch and click two fingers per pair or use keys 1–8. Click a pair member to remove the pair. The gap is vertical. Pinch releases all fingers and keeps pins.</p>

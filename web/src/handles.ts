@@ -246,6 +246,10 @@ export class PaperHandles {
   segment(role: Role, a: THREE.Vector3, b: THREE.Vector3) {
     draw(this.guides[role], [a, b], this.camera.scaleAt(a));
   }
+  /** Project two sampling spans across layers, with the first pin as their common endpoint. */
+  fan(centre: THREE.Vector3, a: THREE.Vector3, b: THREE.Vector3) {
+    draw(this.guides.target, [a, centre, b], this.camera.scaleAt(centre));
+  }
   /** Follow a material edge through every bend of the deformed surface. */
   edge(mesh: Mesh, role: Role, a: UV, b: UV) {
     const path = this.path(mesh, a, b);

@@ -113,6 +113,13 @@ export class PaperScene {
   private table = new TableTargets(this.size, false);
   private snapped: UV | null = null;
   private part: UV | null = null;
+  private showingFan = false;
+
+  /** Preview only the projected pin spans while inspecting the command. */
+  previewFan(active: boolean) {
+    this.showingFan = active;
+    this.invalidate();
+  }
   private hoveredPin: UV | null = null;
   private hoveredPanel: UV[] | undefined;
   private wire = false;
@@ -208,9 +215,9 @@ export class PaperScene {
     return problem ? 0 : count;
   }
   /** Revisit a saved motion without applying a force or consuming redo. */
-  resumeMove(path: Delta[][]) {
+  resumeMove(path: Delta[][], aligned = false) {
     if (!this.together || this.pairing || this.tool !== 'hold') return;
-    if (this.plan.resume(path, this.bench?.grips?.length ?? 0)) {
+    if (this.plan.resume(path, this.bench?.grips?.length ?? 0, aligned)) {
       this.callbacks.staged?.(this.plan.steps);
       this.invalidate();
     }
@@ -387,6 +394,7 @@ export class PaperScene {
 
   private display(mesh: Mesh, b: Bench, seated = false) {
     this.bench = b;
+    this.showingFan = false;
     this.part = null;
     if (
       !this.preview &&
@@ -558,6 +566,10 @@ export class PaperScene {
       : g?.type === 'bend' && g.hand
         ? g.origin
         : undefined;
+    if (this.tool === 'pin' && this.showingFan && b.anchors.length === 3) {
+      const [p, a, c] = b.anchors.map((anchor) => this.handles.point(m, anchor.at));
+      if (p && a && c) this.handles.fan(p, a, c);
+    }
     const planned = new Map<number, number>();
     if (this.together) {
       for (const [i, uv] of (b.grips ?? []).entries()) {
@@ -983,7 +995,7 @@ export class PaperScene {
           const target = this.handles.point(m, pin.at);
           const plan = this.plan;
           this.callbacks.pinTarget?.();
-          if (plan.aimAtPin(origin, target)) {
+          if (plan.aimAtPin(origin, target, e.shiftKey)) {
             this.callbacks.staged?.(plan.steps);
             this.callbacks.hint(
               'Drag the waypoint to shape the lift · Enter to move · Esc to cancel',
@@ -1203,6 +1215,39 @@ export class PaperScene {
     if (g.type === 'plan') {
       if (Math.hypot(dx, dy) >= 4 || Math.abs(g.depth) >= 1e-6) g.active = true;
       if (g.active) {
+        const grips = this.bench?.grips;
+        if (
+          final &&
+          this.plan.arc &&
+          g.step === undefined &&
+          !e.altKey &&
+          !g.depth &&
+          grips &&
+          this.mesh
+        ) {
+          const pin = this.bench?.anchors[this.handles.pinAt(this.ray(e))];
+          if (
+            pin &&
+            !pin.panel &&
+            this.plan.aimFinger(
+              g.finger,
+              grips.length,
+              g.origin,
+              this.handles.point(this.mesh, pin.at),
+              e.shiftKey,
+            )
+          ) {
+            this.callbacks.staged?.(this.plan.steps);
+            const low = this.plan.goal(g.finger, g.origin, 0);
+            this.callbacks.hint(
+              low && low.z < 0
+                ? 'The arc reaches below the table · Raise the waypoint or lift the sheet first'
+                : 'Drag another finger · Alt + scroll on a number to adjust timing',
+            );
+            this.invalidate();
+            return;
+          }
+        }
         const d = new THREE.Vector3(...this.camera.handDelta(dx, dy, g.start, g.depth, false));
         const delta = d.add(g.start).sub(g.origin).clampLength(0, 0.4).toArray();
         if (g.step === undefined) this.plan.set(g.finger, delta);
@@ -1517,6 +1562,36 @@ export class PaperScene {
       return;
     }
     if (this.gesture) return;
+    const grips = this.bench?.grips;
+    if (
+      this.tool === 'hold' &&
+      this.together &&
+      this.plan.arc &&
+      e.altKey &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      grips &&
+      grips.length > 1 &&
+      this.mesh
+    ) {
+      const box = this.canvas.getBoundingClientRect();
+      const index = handAt(
+        this.labels(this.mesh, grips),
+        e.clientX - box.left,
+        e.clientY - box.top,
+        () => true,
+      );
+      if (index >= 0) {
+        const phase = this.plan.retime(index, delta);
+        this.callbacks.hint(
+          phase
+            ? `Finger ${index + 1} reaches its waypoint at ${Math.round(100 * phase)}% · Scroll up for earlier`
+            : 'Set a waypoint for this finger first',
+        );
+        this.invalidate();
+        return;
+      }
+    }
     if (
       (this.tool === 'hold' || this.tool === 'pin' || this.pressure === 'squeeze') &&
       e.altKey &&

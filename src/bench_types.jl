@@ -86,6 +86,11 @@ struct MoveHands
     force_only::Bool
     narrow::Bool
     packet::Bool
+    align_samples::Bool
+end
+function MoveHands(path, touch, steady, adaptive, swept, glide, force_only, narrow, packet)
+    MoveHands(
+        path, touch, steady, adaptive, swept, glide, force_only, narrow, packet, false)
 end
 function MoveHands(path, touch, steady, adaptive, swept, glide, force_only, narrow)
     MoveHands(path, touch, steady, adaptive, swept, glide, force_only, narrow, false)
@@ -129,6 +134,9 @@ SeatSheet(touch, gap) = SeatSheet(touch, gap, false)
 struct Pinch
     contacts::Vector{PointUV}
     gap::Float64
+end
+struct SupportFan
+    points::NTuple{3, PointUV}
 end
 struct SupportSpan
     a::PointUV
@@ -325,7 +333,7 @@ function BenchState(s, a, m, moved, count, r, held, back, spread)
 end
 const HandAction = Union{
     Turn, Score, Mark, Anchor, Hold, MoveHands, Squeeze, Iron, MeshLine,
-    CarrySheet, SeatSheet, Pinch, SupportSpan, Dab, LetGo,
+    CarrySheet, SeatSheet, Pinch, SupportSpan, SupportFan, Dab, LetGo,
     MergeFaces, SplitFaces, RefineMesh, LipGrip,
     FacePair, SetAngle, Unpin, Pull, Lower, Press, Settle,
     EdgeGrip, PointGrip, Sweep, Unfold, Flip, Palm}
