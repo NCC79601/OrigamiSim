@@ -105,8 +105,8 @@ end
 # Like a pull, a point press leaves the last achieved pose for the next
 # stroke. There is no persistent restraint. Relax and Flatten unload it.
 function _point_press(b, op, motion)
-    level=SamplingLevel(Vector{PointUV}[], op.path, op.radius, true, true)
-    fine=_isotropic_refine(_pressure_span(b.mesh), level; budget = 12)
+    level=SamplingLevel(Vector{PointUV}[], op.path, op.radius, true, true, op.isotropic)
+    fine=_sample_surface(_pressure_span(b.mesh), level; budget = 12)
     m=_private_patch(b, fine)
     active=BitVector([!m.pinned[i] && under_brush(m.rest_uv[i], op.path, op.radius)
                       for i in eachindex(m.rest_uv)])
@@ -153,7 +153,7 @@ function _resample_press(b, motion, sampling)
     seated=_press_level(source, motion)
     fine=seated.mesh
     for level in sampling.levels
-        next=_isotropic_refine(fine, level)
+        next=_sample_surface(fine, level)
         next===fine && throw(ArgumentError("No space for the requested refinement."))
         fine=next
         apply_anchors!(fine, b.anchors)

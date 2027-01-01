@@ -102,7 +102,9 @@ struct Dab
     path::Vector{PointUV}
     radius::Float64
     balanced::Bool
+    isotropic::Bool
 end
+Dab(path, radius, balanced) = Dab(path, radius, balanced, false)
 Dab(path, radius) = Dab(path, radius, false)
 struct LetGo
     at::Union{Nothing, PointUV}
@@ -124,6 +126,10 @@ struct RefineMesh
     radius::Float64
     relax::Bool
     balanced::Bool
+    isotropic::Bool
+end
+function RefineMesh(points, quality, path, radius, relax, balanced)
+    RefineMesh(points, quality, path, radius, relax, balanced, false)
 end
 function RefineMesh(points, quality, path, radius, relax)
     RefineMesh(points, quality, path, radius, relax, false)
@@ -205,6 +211,10 @@ struct SamplingLevel
     radius::Float64
     quality::Bool
     automatic::Bool
+    isotropic::Bool
+end
+function SamplingLevel(regions, path, radius, quality, automatic)
+    SamplingLevel(regions, path, radius, quality, automatic, false)
 end
 function SamplingLevel(regions, path, radius, quality)
     SamplingLevel(regions, path, radius, quality, false)

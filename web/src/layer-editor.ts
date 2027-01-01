@@ -1,11 +1,13 @@
 import type { Ray, Scene, Vector3 } from 'three';
+import { HoldDepth } from './hold-depth';
 import { contains, LayerPick } from './layer-pick';
 import { LayerView } from './layer-view';
 import { alignEdges, nearestEdge, snapPoint, through } from './panel-guides';
 import type { Bench, Mesh, Op, UV } from './protocol';
 
 const gap = (a: UV, b: UV) => Math.hypot(a[0] - b[0], a[1] - b[1]);
-type Sample = { panel: number; at: UV; others?: UV[]; saved?: { at: UV; linked: number[] } };
+/** Material hit and competing UVs in its projected layer stack. */
+export type Sample = { panel: number; at: UV; others?: UV[]; saved?: { at: UV; linked: number[] } };
 // Before a complete crease exists, one material panel can appear at
 // several depths. Match each hit to the nearest UV on that same panel.
 function owns(sample: Sample, at: UV) {
@@ -73,6 +75,8 @@ export class LayerEditor {
   private signature = '';
   private stack: Sample[] = [];
   private index = 0;
+  /** Temporary Hold target at the pointer, separate from collected panels. */
+  readonly depth: HoldDepth<Sample>;
   private members: Sample[] = [];
   private groups: Map<number, UV>[] = [];
   private bondSignature = '';
@@ -90,8 +94,16 @@ export class LayerEditor {
     private commit: (op: Stroke) => void,
     private changed: () => void,
     private hint: (msg: string) => void,
+    depthHint?: (label: string) => void,
   ) {
     this.view = new LayerView(world);
+    this.depth = new HoldDepth(
+      (ray) =>
+        this.mesh && this.panels.length && !this.mode && this.locked === undefined
+          ? this.hits(ray)
+          : [],
+      depthHint,
+    );
   }
   /** Change input interpretation without dropping a selection on a pull. */
   configurePanels(b: Pick<Bench, 'panels' | 'bonds' | 'stacks'> | null) {
@@ -125,6 +137,7 @@ export class LayerEditor {
   }
   /** Keep a two-click guide only while it belongs to the current tool. */
   configure(mode: LayerMode, mountain: boolean) {
+    this.depth.clear();
     if (mode !== this.mode || mountain !== this.mountain) this.reset();
     this.mode = mode;
     this.mountain = mountain;
@@ -159,8 +172,8 @@ export class LayerEditor {
   /** A nearby fingertip on another material layer must not intercept a
    * locked pick, even when an unscored panel folds over itself. */
   acceptsGrip(at: UV) {
-    const panel = this.locked;
-    return panel === undefined || (contains(this.panels[panel] ?? [], at) && this.onSelection(at));
+    const sample = this.stack[this.index] ?? this.depth.active;
+    return !sample || (contains(this.panels[sample.panel] ?? [], at) && owns(sample, at));
   }
   /** Position in the stack sampled at the last explicit pick. */
   get selection() {
@@ -353,8 +366,9 @@ export class LayerEditor {
   }
   /** Clear guides when an interaction is cancelled. */
   reset() {
-    const had = !!this.start;
-    if (had) this.hint('');
+    const had = !!this.start || !!this.depth.active;
+    if (this.start) this.hint('');
+    this.depth.clear();
     this.cursor = this.start = null;
     this.second = false;
     return had;
@@ -490,7 +504,7 @@ export class LayerEditor {
   }
 
   private showSelection(scale: number) {
-    const current = this.stack[this.index];
+    const current = this.stack[this.index] ?? this.depth.active;
     if (current) {
       this.showFace(current, scale);
       this.view.dot(this.position(current.at), (this.isSelected ? 14 : 10) / scale, 'active');

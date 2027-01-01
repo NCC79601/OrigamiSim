@@ -238,7 +238,7 @@ test('preview a saved fold, preserve its redo suffix and explicitly edit a corne
   await page.keyboard.press('Escape');
   await expect(el('foldApply')).toBeHidden();
   await expect(el('count')).toHaveText('1 / 3');
-  expect(sent).toEqual(['load', 'undo', 'undo']);
+  expect(sent).toEqual(['load', 'seek']);
   await click('recent');
   await click('previewFold');
   await click('foldApply');

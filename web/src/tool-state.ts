@@ -6,7 +6,7 @@ import type { Tool } from './scene';
 const tips: Record<Tool, string> = {
   fold: 'Choose two points on the fold line',
   grab: 'Drag a corner or edge to fold',
-  hold: 'Click or drag to hold a point · Scroll to adjust its depth',
+  hold: 'Click or drag to hold · Alt + scroll to choose a layer',
   refine: 'Drag to refine the mesh · Press M to finish',
   pull: 'Drag to lift · Scroll while dragging to adjust depth',
   brush: 'Click a flap to press it down · Drag to crease',
@@ -30,7 +30,8 @@ export type Hands = Pick<Bench, 'held' | 'hand' | 'grips'>;
 /** Keep shortcuts and buttons in sync while points are being held. */
 export function toolAllowed(tool: Tool, b: Hands) {
   if (b.held) return tool === 'brush';
-  if (b.grips?.length) return tool === 'hold' || tool === 'pick' || tool === 'brush';
+  if (b.grips?.length)
+    return tool === 'hold' || tool === 'pick' || tool === 'brush' || tool === 'refine';
   if (b.hand) return tool === 'hold' || tool === 'grab' || tool === 'brush';
   return true;
 }
@@ -59,16 +60,15 @@ export function toolState(
   const merge = actions && picking && (!split || count > 1);
   const context = tool === 'hold' || folding || painting || turning || guiding || pinning || locked;
   let hint = tips[tool];
-  if (grips) {
+  if (grips && painting) hint = 'Paint to refine while holding · Press M to return to Hold';
+  else if (grips) {
     hint = picking
       ? 'Select the layer you want to hold'
       : tool === 'brush'
         ? 'Brush a flap down without releasing your grip'
-        : grips === 1
-          ? 'Hold a second point · Click the first to release'
-          : grips < MAX_FINGERS
-            ? 'Hold another point or drag a finger · Click to release'
-            : 'Drag a finger to adjust it · Click to release';
+        : grips < MAX_FINGERS && !hasFocus
+          ? 'Alt + scroll to choose a layer · Click a finger to release'
+          : 'Drag a finger to adjust it · Click to release';
   } else if (hand && tool === 'hold') {
     hint = 'Drag the lifted point or hold a second point';
   } else if (hand) {
@@ -109,6 +109,8 @@ export function toolState(
     else if (b.bonds?.length) hint = 'Drag a merged face to move the stack';
     else if (!b.spread) hint = '';
   } else if (tool === 'brush' && b.spread) hint = 'Bend the sheet before pressing a crease';
+  if (tool === 'hold' && grips < MAX_FINGERS && !b.hand && hasFocus)
+    hint = 'Click or drag on the selected layer';
   return {
     hint,
     pinning,

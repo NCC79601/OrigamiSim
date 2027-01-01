@@ -105,6 +105,11 @@ function choose(next: Tool) {
   }
   if (next !== 'hold' && !element('heightMenu').hidden) closeInspector();
   if (tool !== 'brush' && next === 'brush') setPointPress(true);
+  if (next === 'refine' && current?.bench.grips?.length) {
+    scene.refineLine = false;
+    button('refineBrush').setAttribute('aria-pressed', 'true');
+    button('refineLine').setAttribute('aria-pressed', 'false');
+  }
   tool = next;
   scene.configure(tool, input('mountain').checked);
   if (current) describeTool(tool, current.bench, scene.layers, !!scene.flapTip);
@@ -188,6 +193,7 @@ function show(state: FrameState, mesh: Mesh, start: number) {
   }
   if (tool === 'fold' && b.guided) choose('fold');
   else if (last === 'dab' && tool === 'brush') choose('brush');
+  else if (last === 'refine' && tool === 'refine') choose('refine');
   else if (b.grips?.length) choose('hold');
   else if (last === 'carry' && tool === 'hold') choose('hold');
   else if (b.hand) choose('grab');
@@ -244,13 +250,13 @@ function show(state: FrameState, mesh: Mesh, start: number) {
   timeline(doc, seek);
   button('save').disabled = false;
 }
-function seek(cursor: number) {
-  if (!doc || cursor === doc.cursor) return;
+function seek(cursor: number | 'undo' | 'redo') {
+  if (!doc) return;
   scene.angles.reset();
   scene.cancelGesture();
   scene.layers.clear();
-  const delta = cursor - doc.cursor;
-  for (let i = 0; i < Math.abs(delta); i++) client.send({ type: delta > 0 ? 'redo' : 'undo' });
+  hint('');
+  client.send(typeof cursor === 'number' ? { type: 'seek', cursor } : { type: cursor });
 }
 let replayClock = 0;
 function replay(status: ReplayStatus | null, steps = 0) {
@@ -346,7 +352,9 @@ for (const item of document.querySelectorAll<HTMLButtonElement>('[data-tool]')) 
     hint('');
     const next = item.dataset.tool as Tool;
     if (next === 'refine' && item.hidden) button('wire').click();
-    choose(next === 'refine' && tool === next ? 'grab' : next);
+    choose(
+      next === 'refine' && tool === next ? (current?.bench.grips?.length ? 'hold' : 'grab') : next,
+    );
   };
 }
 button('previewFold').onclick = () => {
@@ -595,7 +603,7 @@ button('wire').onclick = () => {
   button('meshBrush').hidden = !v;
   if (!v && tool === 'refine') {
     scene.cancelGesture();
-    choose('grab');
+    choose(current?.bench.grips?.length ? 'hold' : 'grab');
   }
 };
 for (const id of ['refineBrush', 'refineLine'] as const)
@@ -615,7 +623,14 @@ button('refine').onclick = () => {
   scene.cancelGesture();
   send({
     type: 'commit',
-    op: { op: 'refine', balanced: true, points: scene.layers.points(), quality: true, relax: true },
+    op: {
+      op: 'refine',
+      isotropic: true,
+      balanced: true,
+      points: scene.layers.points(),
+      quality: true,
+      relax: true,
+    },
   });
 };
 button('save').onclick = () => {

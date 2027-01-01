@@ -1,5 +1,11 @@
 include("mesh_brush.jl")
 include("isotropic.jl")
+include("balanced.jl")
+
+function _sample_surface(m, level; budget = 64)
+    return level.isotropic ? _balanced_refine(m, level; budget) :
+           _isotropic_refine(m, level; budget)
+end
 
 # Refine on the material chart. The longest unconstrained edges receive
 # midpoints, with at most one split per triangle in each pass.
@@ -16,7 +22,7 @@ end
 """Refine the requested material panels or a finite-radius stroke inside a panel."""
 function refine_sheet(
         b, points; quality = false, path = PointUV[],
-        radius = 0.0, relax = false, balanced = false)
+        radius = 0.0, relax = false, balanced = false, isotropic = false)
     m=b.mesh
     cells=bench_panels(b.scores, m)
     regions=[locate_panel(b.scores, p, stock(m); cells) for p in points]
@@ -30,7 +36,7 @@ function refine_sheet(
             push!(regions, locate_panel(b.scores, first(path), stock(m); cells))
         end
     end
-    level=SamplingLevel(regions, path, radius, quality)
+    level=SamplingLevel(regions, path, radius, quality, false, isotropic)
     width=maximum(first, m.rest_uv)
     registered=isempty(b.bonds) && all(eachindex(m.rest_uv)) do i
         u, v=m.rest_uv[i]
@@ -41,12 +47,14 @@ function refine_sheet(
         planar=relax && iszero(p[3]) && maximum(abs, p-expected)<=8eps(width)
         (p==expected || planar) && iszero(m.velocities[i])
     end
-    if balanced && !registered
+    if balanced && (!registered || !isempty(b.grips))
         # New vertices are part of the physical basis. Projecting the next
         # grip through the old parent would remove their bending modes.
-        fine=_isotropic_refine(m, level)
+        fine=_sample_surface(m, level)
         fine===m && throw(ArgumentError("No more safe subdivisions in this area."))
-        return _sampled_state(b, fine, level; balanced = true)
+        state=_sampled_state(b, fine, level; balanced = true)
+        # Held vertices must survive even on a completely flat sheet.
+        return isempty(b.grips) ? state : _gripped(state, b.grips)
     end
     refined=relax && registered ? _quality_level(m, level; retile = true, relax = true) :
             quality ? _quality_level(m, level; retile = registered) :

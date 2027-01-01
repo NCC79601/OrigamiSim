@@ -30,6 +30,10 @@ turn the model on the table.
 This tool constructs a target and relaxes the resulting shell. It checks
 each pose. The motion between poses is not simulated. You can continue
 with the free tools. To resume guided folds, undo any intervening free edits.
+In **Hold**, use Alt (Option) + scroll over a pocket to highlight another
+layer, then click or drag to hold it. Use **M** to brush in more detail
+without releasing the fingers. Press **M** again to return to **Hold**.
+
 Open **History** and go back a step to **Preview next fold** in a recording.
 See [Studio controls](docs/src/studio.md) for layer selection and editing.
 
@@ -145,8 +149,8 @@ bends during pressing or unfolding. During a press, the mesh prioritizes
 edges across the bend and frees redundant new points after unloading.
 Use **Show mesh → Refine** to add samples on selected faces or the whole
 sheet. Press **M** to brush more detail onto one area. On folded paper
-the brush favours edges in underrepresented directions and adds physical
-bending nodes without moving the original surface. The budget is
+the brush reduces directional variation in a local bending test and adds
+physical bending nodes without moving the original surface. The budget is
 640 nodes. Most subdivisions need 1 mm of triangle altitude. Fine
 elastic samples at folded rims can use down to 0.4 mm. Other parts of the sheet remain mechanically coupled, so their
 recovery depends on nearby creases and restraints. The current model

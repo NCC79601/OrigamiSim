@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { AngleControl } from './angle-control';
+import { element } from './bench';
 import type { Bending } from './bending';
 import { PaperCamera } from './camera';
 import { PaperDepth } from './depth';
@@ -13,7 +14,7 @@ import { ViewNavigation } from './navigation';
 import { Sheet } from './paper';
 import { PointGuides, TableTargets } from './point-grip';
 import { PointStroke, pressMode } from './pressure';
-import type { Bench, Command, Delta, EdgeGrip, Mesh, PointGrip, Touch, UV } from './protocol';
+import type { Bench, Command, Delta, EdgeGrip, Mesh, Op, PointGrip, Touch, UV } from './protocol';
 import { BrushPath, grip, Rim, reach, side } from './rim';
 
 /** Primary paper tools. Camera drags remain available in each mode. */
@@ -54,8 +55,8 @@ type Gesture = { id: number; x: number; y: number } & (
   | { type: 'pair'; finger: number }
   | { type: 'line'; a: UV; b: UV | null }
   | { type: 'unpin'; at: UV; panel: boolean }
-  | { type: 'dab'; stroke: PointStroke }
-  | { type: 'sample'; press: boolean; path: UV[]; radius: number; panel?: UV[] }
+  | { type: 'dab'; stroke: PointStroke; locked: boolean }
+  | { type: 'sample'; stroke: PointStroke; locked: boolean }
   | {
       type: 'lip';
       at: UV;
@@ -158,6 +159,7 @@ export class PaperScene {
   /** Switch between independent grips, staged goals and paired pressure. */
   coordinate(enabled: boolean, pinch = false) {
     if (this.coordinated === enabled && this.pairing === (enabled && pinch)) return;
+    this.layers.depth.clear();
     this.coordinated = enabled;
     this.pairing = enabled && pinch;
     this.clearPlan();
@@ -238,6 +240,12 @@ export class PaperScene {
       (op) => callbacks.send({ type: 'commit', op }),
       callbacks.selected,
       callbacks.hint,
+      (label) => {
+        const depth = element('holdDepth');
+        depth.textContent = label;
+        depth.hidden = !label;
+        element('hint').classList.toggle('d-none', !!label);
+      },
     );
     this.fold = new FoldControl(
       this.world,
@@ -249,9 +257,10 @@ export class PaperScene {
     );
     this.renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
     canvas.style.touchAction = 'none';
-    this.navigation = new ViewNavigation(canvas.parentElement ?? canvas, this.camera, () =>
-      this.invalidate(),
-    );
+    this.navigation = new ViewNavigation(canvas.parentElement ?? canvas, this.camera, () => {
+      this.layers.depth.clear();
+      this.invalidate();
+    });
 
     this.world.add(this.sheet);
     this.cursor.id = 'brushCursor';
@@ -278,6 +287,7 @@ export class PaperScene {
       'pointerleave',
       () => {
         this.hover = null;
+        this.layers.depth.clear();
         this.snapped = null;
         this.fold.leave();
         this.hoveredPin = null;
@@ -438,11 +448,15 @@ export class PaperScene {
 
   /** Apply a file view after the corresponding sheet has loaded. */
   restoreView(value: unknown) {
-    if (this.camera.restore(value)) this.invalidate();
+    if (this.camera.restore(value)) {
+      this.layers.depth.clear();
+      this.invalidate();
+    }
   }
 
   /** Reset the view without touching the material history. */
   resetCamera() {
+    this.layers.depth.clear();
     this.camera.reset();
     if (this.mesh && this.standing) this.camera.frameModel(this.mesh.positions, true);
     else if (this.mesh) this.camera.protectEdges(this.mesh.positions);
@@ -471,6 +485,7 @@ export class PaperScene {
   private resize() {
     this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
     this.renderer.setSize(this.canvas.clientWidth, this.canvas.clientHeight, false);
+    this.layers.depth.clear();
     this.camera.resize(this.canvas.clientWidth, this.canvas.clientHeight);
     this.invalidate();
   }
@@ -717,7 +732,8 @@ export class PaperScene {
     const sampling =
       this.tool === 'refine' || this.pressure === 'held' || this.pressure === 'point';
     this.cursor.hidden =
-      (this.gesture?.type === 'dab' && !this.gesture.stroke.active) ||
+      ((this.gesture?.type === 'dab' || this.gesture?.type === 'sample') &&
+        !this.gesture.stroke.active) ||
       (this.tool === 'refine' && this.refineLine) ||
       (!sampling && this.tool !== 'brush') ||
       this.navigation.panning ||
@@ -776,6 +792,7 @@ export class PaperScene {
     )
       return;
     const pan = e.button !== 0 || e.shiftKey || this.navigation.panning;
+    if (pan) this.layers.depth.clear();
     const base = { id: e.pointerId, x: e.clientX, y: e.clientY };
     const ray = this.ray(e);
     this.hoverCorner = null;
@@ -824,41 +841,45 @@ export class PaperScene {
     } else if (!pan && this.tool === 'refine' && this.refineLine) {
       const a = this.lineHit(ray, e.altKey);
       if (a) this.gesture = { ...base, type: 'line', a, b: null };
-    } else if (!pan && this.pressure === 'point') {
+    } else if (
+      !pan &&
+      (this.pressure === 'point' || this.pressure === 'held' || this.tool === 'refine')
+    ) {
       const at = this.pick(ray);
+      const panel = this.bench.panels[this.layers.locked ?? -1];
       if (at)
         this.gesture = {
           ...base,
-          type: 'dab',
-          stroke: new PointStroke(this.clamp(at), this.bench.panels, this.brushRadius),
+          type: this.tool === 'refine' ? 'sample' : 'dab',
+          locked: !!panel,
+          stroke: new PointStroke(
+            this.clamp(at),
+            panel ? [panel] : this.bench.panels,
+            this.brushRadius,
+          ),
         };
-    } else if (!pan && (this.tool === 'refine' || this.pressure === 'held')) {
-      const at = this.pick(ray);
-      if (at) {
-        const panel = this.bench.panels[this.layers.locked ?? -1];
-        this.gesture = {
-          ...base,
-          type: 'sample',
-          press: this.pressure === 'held',
-          path: [this.clamp(at)],
-          radius: this.brushRadius,
-          ...(panel ? { panel } : {}),
-        };
-      }
     } else if (!pan && this.tool === 'hold') {
+      const depth = this.layers.depth.at(e);
       const m = this.mesh;
       const rect = this.canvas.getBoundingClientRect();
-      let index = handAt(
-        this.labels(m, grips),
-        e.clientX - rect.left,
-        e.clientY - rect.top,
-        (i) => {
-          const p = grips[i];
-          // Together edits only existing numbered contacts. A layer lock
-          // still directs new grips, but cannot isolate one of these goals.
-          return !!p && (this.together || this.layers.acceptsGrip(p));
-        },
-      );
+      const labels = this.labels(m, grips);
+      // A hidden finger's badge may be offset. Only a deliberate depth
+      // pick can reach it at the contact itself, under a front badge.
+      if (depth) {
+        for (const label of labels) {
+          label.x = label.contactX;
+          label.y = label.contactY;
+        }
+      }
+      let index = handAt(labels, e.clientX - rect.left, e.clientY - rect.top, (i) => {
+        const p = grips[i];
+        // Together edits only existing numbered contacts. A layer lock
+        // still directs new grips, but cannot isolate one of these goals.
+        return !!p && (this.together || this.layers.acceptsGrip(p));
+      });
+      // Filter the badges against the inspected material before consuming
+      // the one-shot target. A finger in front must stay in place.
+      this.layers.depth.clear();
       let target: THREE.Vector3 | undefined;
       if (index < 0 && this.together && !this.pairing) {
         let best = 11;
@@ -891,6 +912,7 @@ export class PaperScene {
       } else {
         const at =
           moving ??
+          depth ??
           this.snap(ray, e.altKey) ??
           this.pick(ray) ??
           (this.layers.locked === undefined
@@ -1104,7 +1126,7 @@ export class PaperScene {
       if (Math.hypot(dx, dy) >= 4) this.endGesture();
       else if (final)
         this.callbacks.send({ type: 'commit', op: { op: 'anchor', at: g.at, panel: g.panel } });
-    } else if (g.type === 'dab') {
+    } else if (g.type === 'dab' || g.type === 'sample') {
       // Probe between sparse events. A pointer crossing an edge or a hole
       // must never draw a material chord into the next visible layer.
       const count = Math.ceil(Math.hypot(dx, dy) / 4);
@@ -1117,37 +1139,20 @@ export class PaperScene {
       g.x = e.clientX;
       g.y = e.clientY;
       if (!g.stroke.active) this.cursor.hidden = true;
-      if (final) this.callbacks.send({ type: 'commit', op: g.stroke.operation() });
-    } else if (g.type === 'sample') {
-      const at = this.pick(this.ray(e)),
-        last = g.path.at(-1);
-      if (last && at && g.path.length < 600) {
-        const distance = Math.hypot(at[0] - last[0], at[1] - last[1]);
-        // Do not paint a connecting stroke through an occluded layer.
-        if (
-          distance > 0.12 * g.radius &&
-          distance <= Math.max(2 * g.radius, (2 * Math.hypot(dx, dy)) / this.scale)
-        ) {
-          g.path.push(this.clamp(at));
-          g.x = e.clientX;
-          g.y = e.clientY;
-        }
+      if (final) {
+        const dab = g.stroke.operation();
+        const op: Op =
+          g.type === 'dab'
+            ? dab
+            : {
+                ...dab,
+                op: 'refine',
+                relax: true,
+                points: g.locked ? dab.path.slice(0, 1) : [],
+                quality: true,
+              };
+        this.callbacks.send({ type: 'commit', op });
       }
-      if (final && g.press)
-        this.callbacks.send({ type: 'commit', op: { op: 'dab', path: g.path, radius: g.radius } });
-      else if (final)
-        this.callbacks.send({
-          type: 'commit',
-          op: {
-            op: 'refine',
-            balanced: true,
-            relax: true,
-            points: g.panel ? [g.path[0] as UV] : [],
-            path: g.path,
-            radius: g.radius,
-            quality: true,
-          },
-        });
     } else if (g.type === 'select') {
       if (Math.hypot(dx, dy) < 4) {
         if (final) this.layers.down(g.ray, this.tolerance);
@@ -1254,7 +1259,7 @@ export class PaperScene {
       return;
     }
     const ray = this.ray(e);
-    this.snapped = this.snap(ray, e.altKey || e.shiftKey);
+    this.snapped = this.layers.depth.at(e) ? null : this.snap(ray, e.altKey || e.shiftKey);
     if (this.tool === 'brush' || this.tool === 'refine') {
       if (this.tool === 'refine' && this.refineLine) this.invalidate();
       this.canvas.style.setProperty('--paper-cursor', 'crosshair');
@@ -1315,9 +1320,9 @@ export class PaperScene {
   private interrupt = (event: Event) => {
     const g = this.gesture;
     if (event instanceof PointerEvent && event.pointerId !== g?.id) return;
-    if (g?.type === 'sample' && g.press) {
+    if (g?.type === 'dab' && this.pressure === 'held') {
       this.endGesture();
-      this.callbacks.send({ type: 'commit', op: { op: 'dab', path: g.path, radius: g.radius } });
+      this.callbacks.send({ type: 'commit', op: g.stroke.operation() });
     } else if (g?.type === 'press' && g.stroke.held && g.stroke.path.length) {
       this.endGesture();
       this.callbacks.send({ type: 'commit', op: g.stroke.sweep(false) });
@@ -1357,6 +1362,22 @@ export class PaperScene {
       return;
     }
     if (this.gesture) return;
+    if (
+      this.tool === 'hold' &&
+      e.altKey &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !this.together &&
+      !this.navigation.panning &&
+      this.layers.locked === undefined
+    ) {
+      this.finishMotion?.();
+      this.snapped = null;
+      this.layers.depth.scroll(this.ray(e), e, delta, e.timeStamp);
+      this.invalidate();
+      return;
+    }
+    this.layers.depth.clear();
     if (this.tool === 'angle' && !e.ctrlKey && !e.metaKey && this.angles.scroll(delta, e.shiftKey))
       return;
     const rect = this.canvas.getBoundingClientRect();
