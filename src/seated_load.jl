@@ -99,31 +99,39 @@ function _seat_zone(m, top, residual, w = nothing)
     return indices
 end
 
+# Ramp the opposing pads on the full shell without the fingertips. A
+# thin, tightly folded region may seat at a lower load but lock at the
+# strongest one. Retry from the balanced sheet, never the strained trial.
+function _seat_pads!(m, work, top, edges, lengths, motion, continue_solve)
+    x=m.positions
+    start=continue_solve ? copy(x) : x
+    checkpoint=isnothing(motion) ? 0 : motion.used
+    levels=(0.4, 4.0, 40.0)
+    for stop in reverse(eachindex(levels))
+        for stage in 1:(stop - 1)
+            load=RidgeLoad(GrabState[], edges, lengths, levels[stage])
+            minimize!(x, work, GrabState(), 24; ceiling = top, springs = load, motion,
+                strain_uv = m.rest_uv, glide = true)
+        end
+        load=RidgeLoad(GrabState[], edges, lengths, levels[stop])
+        r=_plate_balance!(m, work, top, load, 200, motion, continue_solve)
+        r<=SEAT_RESIDUAL && _in_seat(x, top) && return nothing
+        continue_solve || break
+        copyto!(x, start)
+        isnothing(motion) || (motion.used=checkpoint)
+    end
+    throw(ArgumentError("The bend jammed under pressure. Ease the grip and try again."))
+end
+
 # Finish only the supported patch with opposed pads. Closing torque
 # vanishes at full contact. Recheck under load before unloading the shell.
-function _close_seated!(m, b, w, top, indices, motion)
+function _close_seated!(m, b, w, top, indices, motion, continue_solve = false)
     isempty(indices) && return w
-    x=m.positions
     work=ShellWork(m, b; gap = min(w.gap, COMPACT_GAP))
     edges=m.hinge_edges[indices]
     lengths=[norm(m.rest_uv[i]-m.rest_uv[j]) for (i, j, _, _) in edges]
     start=[_bend_angle(m, e) for e in indices]
-    # The pad uses the same potential as the handheld brush. Ramp the
-    # load per unit hinge length by decades on the full-stiffness shell.
-    # Transfer support to the pads. Keeping the fingertips loaded here
-    # can fight the platen's closure on an otherwise free sheet.
-    final_force=40.0
-    for (force, steps) in ((0.4, 24), (4.0, 24), (final_force, 200))
-        load=RidgeLoad(GrabState[], edges, lengths, force)
-        minimize!(x, work, GrabState(), steps; ceiling = top, springs = load, motion,
-            strain_uv = m.rest_uv, glide = true)
-        force==final_force || continue
-        shell_terms!(work.gradient, nothing, x, work, GrabState(), top, load, work.cache)
-        r=sqrt(maximum(_normsq, work.gradient))
-        lo, hi=extrema(last, x)
-        r<=SEAT_RESIDUAL && lo>=-SEATED_GAP && hi<=top+SEATED_GAP ||
-            throw(ArgumentError("The bend jammed under pressure. Ease the grip and try again."))
-    end
+    _seat_pads!(m, work, top, edges, lengths, motion, continue_solve)
     _check_edge_strain(m, work)
     _check_bonds(m, work.bonds)
     for (e, initial) in zip(indices, start)
@@ -147,26 +155,49 @@ function table!(g, H, x, plates::SeatPlates)
     return table!(g, H, x, plates.height, plates.stiffness)
 end
 
-function _plate_balance!(m, w, ceiling, springs, steps, motion)
+# Keep the original first solve and its load transfers. In a tight stack a
+# closing hinge can keep the search step short long after contact is made.
+# Continue only while the *same* potential still decreases. A change of
+# platen or the release of a grip starts a new energy comparison.
+function _plate_balance!(m, w, ceiling, springs, steps, motion, continue_solve = false;
+        transfer_top = nothing)
     x=m.positions
-    minimize!(x, w, GrabState(), steps; ceiling, springs,
-        motion, strain_uv = m.rest_uv, glide = true)
-    shell_terms!(w.gradient, nothing, x, w, GrabState(), ceiling, springs, w.cache)
+    grip=GrabState()
+    previous=continue_solve ?
+             first(shell_terms!(nothing, nothing, x, w, grip, ceiling, springs, w.cache)) :
+             Inf
+    for budget in (steps, 160, 160, 160)
+        minimize!(x, w, grip, budget; ceiling, springs,
+            motion, strain_uv = m.rest_uv, glide = true)
+        energy, _, _=shell_terms!(
+            w.gradient, nothing, x, w, grip, ceiling, springs, w.cache)
+        residual=sqrt(maximum(_normsq, w.gradient))
+        !continue_solve && return residual
+        residual<=SEAT_RESIDUAL && return residual
+        energy<previous-1e-14 || return residual
+        if !isnothing(transfer_top)
+            _in_seat(x, transfer_top) && return residual
+            ceiling isa Real && residual<0.01 && return residual
+        end
+        previous=energy
+    end
     return sqrt(maximum(_normsq, w.gradient))
 end
 
 _in_seat(x, top) = all(p->-SEATED_GAP<=last(p)<=top+SEATED_GAP, x)
 
-function _check_plate!(m, w, top, springs, motion)
-    residual=_plate_balance!(m, w, top, springs, 200, motion)
+function _check_plate!(m, w, top, springs, motion, continue_solve = false)
+    residual=_plate_balance!(
+        m, w, top, springs, 200, motion, continue_solve; transfer_top = top)
     if residual<0.01 && !_in_seat(m.positions, top)
-        residual=_plate_balance!(m, w, SeatPlates(top, 4TABLE_K), springs, 240, motion)
+        residual=_plate_balance!(m, w, SeatPlates(top, 4TABLE_K), springs, 240,
+            motion, continue_solve; transfer_top = top)
     end
     # Once the plates are carrying the sheet, let them take over from
     # a finger fighting the lid. Require equilibrium again without it.
     if residual>SEAT_RESIDUAL && _in_seat(m.positions, top)
         empty!(springs)
-        residual=_plate_balance!(m, w, top, springs, 240, motion)
+        residual=_plate_balance!(m, w, top, springs, 240, motion, continue_solve)
     end
     _in_seat(m.positions, top) && residual<=SEAT_RESIDUAL || return nothing
     return residual
@@ -218,13 +249,13 @@ function _seat_load!(m, b, op, motion)
         minimize!(x, w, GrabState(), 18; ceiling = CompliantPlaten(top, stiffness, active),
             springs, motion, strain_uv = m.rest_uv, glide = true)
     end
-    residual=_check_plate!(m, w, top, springs, motion)
+    residual=_check_plate!(m, w, top, springs, motion, op.continue_solve)
     isnothing(residual) && return nothing
     _check_edge_strain(m, w)
     _check_bonds(m, w.bonds)
     _seated_memory!(m, top, residual)
     indices=_seat_zone(m, top, residual, op.transmit ? w : nothing)
-    w=_close_seated!(m, b, w, top, indices, motion)
+    w=_close_seated!(m, b, w, top, indices, motion, op.continue_solve)
     if op.rework
         loaded=isempty(indices) ? residual : sqrt(maximum(_normsq, w.gradient))
         _rework_open!(m, b.mesh, top, w, loaded)
@@ -233,7 +264,11 @@ function _seat_load!(m, b, op, motion)
     # Rebuild all hinge data from the accepted memory. The unloaded solve
     # has no finger or lid forces and uses the same material and clearance.
     free=ShellWork(m, b; gap = w.gap)
-    minimize!(x, free, GrabState(), 300; motion, strain_uv = m.rest_uv, glide = true)
+    if op.continue_solve
+        _plate_balance!(m, free, Inf, (), 300, motion, true)
+    else
+        minimize!(x, free, GrabState(), 300; motion, strain_uv = m.rest_uv, glide = true)
+    end
     _check_edge_strain(m, free)
     _check_bonds(m, free.bonds)
     result=bench_result(b, m, free)

@@ -79,6 +79,7 @@ function read_hand(raw, kind)
         return Sweep(PointUV[material_point(x) for x in path], release,
             flag(raw, "refine"), flag(raw, "directional"), auto, breaks)
     end
+    kind=="palm" && return Palm()
     kind=="flip" && return Flip()
     kind=="unfold" && return Unfold(flag(raw, "quality"))
     if kind in ("lower", "press")
@@ -185,6 +186,8 @@ end
 function record(e::PointGrip)
     (; op = "point", at = Tuple(e.at), target = Tuple(e.target), e.progress)
 end
+record(::Palm) = (; op = "palm")
+record(::Reopen) = (; op = "reopen")
 record(::Flip) = (; op = "flip")
 record(a::Unfold) = a.quality ? (; op = "unfold", quality = true) : (; op = "unfold")
 function record(a::Lower)
@@ -219,6 +222,7 @@ function record(op::MoveHands)
     op.glide && (r=merge(r, (; glide = true)))
     op.force_only && (r=merge(r, (; forceOnly = true)))
     op.narrow && (r=merge(r, (; narrow = true)))
+    op.packet && (r=merge(r, (; packet = true)))
     return op.touch==:firm ? r : merge(r, (; touch = string(op.touch)))
 end
 record(op::Squeeze) = (; op = "squeeze", path = map(Tuple, op.path), radius = op.radius)

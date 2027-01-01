@@ -5,7 +5,7 @@ const MAX_OPS = 10000
 const Offset3 = SVector{3, Float64}
 const MAX_SAMPLES = 600
 include("bench_types.jl")
-const Operation=Union{Bench, HandAction, Resume}
+const Operation=Union{Bench, HandAction, Resume, Reopen}
 
 struct History
     ops::Vector{Operation}
@@ -45,9 +45,10 @@ end
 
 function read_op(raw)::Operation
     kind=field(raw, "op")
+    kind=="reopen" && return Reopen()
     kind=="resume" && return Resume()
     kind in
-    ("turn", "bench", "score", "mark", "anchor", "unpin", "pull",
+    ("palm", "turn", "bench", "score", "mark", "anchor", "unpin", "pull",
         "lower", "press", "angle", "merge", "split",
         "hold", "move", "subdivide", "carry", "pinch", "seat", "span",
         "dab", "squeeze", "iron", "letgo", "lift", "spread", "refine", "settle",
@@ -86,8 +87,14 @@ function resume(ops, states, cursor)
     return op isa Sweep ? sweep(previous, op) : previous
 end
 
-function append_op(h::History, op::Operation)
-    state=op isa Resume ? resume(h.ops, h.states, h.cursor) : advance(active(h), op)
+function history_step(ops, states, cursor, b, op, motion = nothing)
+    op isa Resume && return resume(ops, states, cursor)
+    op isa Reopen && return reopen(ops, states, cursor, motion)
+    return advance(b, op)
+end
+
+function append_op(h::History, op::Operation, motion = nothing)
+    state=history_step(h.ops, h.states, h.cursor, active(h), op, motion)
     return push_state(h, op, state)
 end
 
@@ -125,8 +132,7 @@ function read_history(raw, previous::Union{Nothing, History} = nothing)
         if matching
             state=previous.states[i]
         else
-            state=op isa Resume ? resume(parsed, states, length(parsed)) :
-                  advance(state, op)
+            state=history_step(parsed, states, length(parsed), state, op)
         end
         push!(parsed, op)
         push!(states, state)
@@ -144,12 +150,12 @@ function transition(h::History, cmd, motion = nothing)
     elseif kind=="commit"
         op=read_op(field(cmd, "op"))
         if !isnothing(motion) &&
-           op isa Union{Sweep, Settle, Flip, Unfold, Lower, Press,
+           op isa Union{Palm, Sweep, Settle, Flip, Unfold, Lower, Press,
             SetAngle, FacePair, MergeFaces, LipGrip, MoveHands,
             Dab, Squeeze, Iron, CarrySheet, Pinch, SeatSheet}
             next=push_state(h, op, advance(active(h), op, motion))
         else
-            next=append_op(h, op)
+            next=append_op(h, op, motion)
         end
         # Old files may contain a full-sheet clamp. Keep them loadable
         # and let users remove any of the overlapping anchors individually.

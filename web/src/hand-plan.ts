@@ -210,7 +210,7 @@ export class HandPlan {
   }
 
   /** Submit all simultaneous steps in one edit. A failed enqueue keeps the draft. */
-  submit(count: number, send: (command: Command) => boolean, touch?: Touch) {
+  submit(count: number, send: (command: Command) => boolean, touch?: Touch, packet = false) {
     if (this.problem(count)) return false;
     const path = this.path(count);
     const support = count === 1 ? { steady: true, adaptive: true, narrow: true } : {};
@@ -225,6 +225,7 @@ export class HandPlan {
           glide: true,
           forceOnly: true,
           ...support,
+          ...(packet && count === 1 ? { packet: true } : {}),
           ...(touch ? { touch } : {}),
         },
       })
@@ -257,7 +258,11 @@ export function touchSetting(value: string): Touch | undefined {
 }
 
 /** Resolve a held press without silently increasing force under fixed pins. */
-export function heldPress(bench: Pick<Bench, 'grips' | 'anchors'>, touch?: Touch): Op | null {
+export function heldPress(
+  bench: Pick<Bench, 'grips' | 'anchors'>,
+  touch?: Touch,
+  supported = false,
+): Op | null {
   if (!bench.grips?.length) return null;
   return {
     op: 'seat',
@@ -265,6 +270,7 @@ export function heldPress(bench: Pick<Bench, 'grips' | 'anchors'>, touch?: Touch
     gap: 0.0016,
     verified: true,
     transmit: true,
+    ...(supported ? { continueSolve: true } : {}),
     rework: true,
   };
 }

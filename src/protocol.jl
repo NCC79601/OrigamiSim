@@ -1,4 +1,4 @@
-const PROTOCOL_VERSION = "2.25.0"
+const PROTOCOL_VERSION = "2.26.0"
 const MAGIC = UInt32(0x314d534f)
 const MAX_MESSAGE_BYTES = 2^21
 
@@ -41,6 +41,7 @@ function render_pair(
     event = preview ? state :
             merge(state,
         (; document = document(h),
+            canReopen = !isnothing(reopening_at(h.ops, h.states, h.cursor)),
             canResume = !isnothing(released_at(h.ops, h.states, h.cursor))))
     text = JSON.json(event)
     if !isnothing(motion) && motion.used>1

@@ -112,6 +112,7 @@ export class PaperScene {
   private hover: THREE.Ray | null = null;
   private table = new TableTargets(this.size, false);
   private snapped: UV | null = null;
+  private part: UV | null = null;
   private hoveredPin: UV | null = null;
   private hoveredPanel: UV[] | undefined;
   private wire = false;
@@ -226,9 +227,9 @@ export class PaperScene {
     );
   }
   /** Apply all drafted goals relative to the last accepted mesh. */
-  moveTogether(touch?: Touch) {
+  moveTogether(touch?: Touch, packet = false) {
     const count = this.planCount(false);
-    if (!count || !this.plan.submit(count, this.callbacks.send, touch)) return false;
+    if (!count || !this.plan.submit(count, this.callbacks.send, touch, packet)) return false;
     this.callbacks.staged?.(0);
     this.invalidate();
     return true;
@@ -386,6 +387,7 @@ export class PaperScene {
 
   private display(mesh: Mesh, b: Bench, seated = false) {
     this.bench = b;
+    this.part = null;
     if (
       !this.preview &&
       !b.grips?.length &&
@@ -432,6 +434,7 @@ export class PaperScene {
     this.tool = tool;
     if (tool !== 'pick' && (tool !== 'refine' || !this.refineLine)) this.lineStart = undefined;
     this.snapped = null;
+    this.part = null;
     this.angles.enable(tool === 'angle');
     this.fold.enable(tool === 'fold');
     this.hoveredPin = null;
@@ -597,7 +600,9 @@ export class PaperScene {
       contact,
     );
     const held = g?.type === 'edge' ? g.op : (b.held ?? this.hoverEdge);
-    if (!g && this.snapped) {
+    if (!g && this.tool === 'pin' && this.part) {
+      this.points.show(this.handles.surfacePoint(m, this.part));
+    } else if (!g && this.snapped) {
       this.points.show(this.handles.point(m, this.snapped));
     } else if (b.hand) {
       this.points.show(this.handles.point(m, b.hand.at));
@@ -639,6 +644,35 @@ export class PaperScene {
     return this.raycaster.ray;
   }
 
+  /** Project the measured world-space chord back onto the visible layer.
+   * Interpolating material UVs instead would jump across tucked layers. */
+  measurePin(numerator: number, denominator: number) {
+    this.part = null;
+    this.invalidate();
+    const mesh = this.mesh;
+    if (!mesh || !this.bench || this.tool !== 'pin' || this.gesture) return null;
+    const pins = this.bench.anchors.filter((a) => !a.panel).slice(-2);
+    const [a, b] = pins;
+    if (
+      !a ||
+      !b ||
+      !Number.isSafeInteger(numerator) ||
+      !Number.isSafeInteger(denominator) ||
+      numerator < 1 ||
+      numerator >= denominator
+    )
+      return null;
+    const start = this.handles.point(mesh, a.at);
+    const end = this.handles.point(mesh, b.at);
+    const target = start.lerp(end, numerator / denominator).project(this.camera.active);
+    if (Math.abs(target.z) > 1) return null;
+    this.raycaster.setFromCamera(new THREE.Vector2(target.x, target.y), this.camera.active);
+    const at = this.pick(this.raycaster.ray);
+    if (!at || this.bench.anchors.some((p) => Math.hypot(at[0] - p.at[0], at[1] - p.at[1]) < 5e-8))
+      return null;
+    this.part = at;
+    return at;
+  }
   private get tolerance() {
     return Math.min(0.01, 18 / this.scale);
   }

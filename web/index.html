@@ -90,9 +90,16 @@
       <fieldset class="btn-group" id="pins" aria-label="Pin mode" hidden>
         <button type="button" class="btn btn-light" id="pointMode" data-tool="pin">Point</button>
         <button type="button" class="btn btn-light" id="clamp" data-tool="clamp"><i data-lucide="lock"></i>Clamp panel</button>
+        <button type="button" class="btn btn-light" id="divide" aria-controls="fraction" aria-expanded="false" title="Measure from the first of the last two point pins" hidden>Divide</button>
         <button type="button" class="btn btn-light" id="span" title="Refine between the last two point pins without adding a crease" hidden>Refine span</button>
         <button type="button" class="btn btn-light" id="done" title="Return to Grab · Esc">Done</button>
       </fieldset>
+      <form id="fraction" class="input-group input-group-sm" aria-label="Pin between the last two point pins" hidden>
+        <input id="numerator" aria-label="Parts from the first pin" type="number" min="1" step="1" value="1" class="form-control" required>
+        <span class="input-group-text">/</span>
+        <input id="denominator" aria-label="Equal parts" type="number" min="2" step="1" value="2" class="form-control" required>
+        <button id="placeFraction" type="submit" class="btn btn-primary">Pin here</button>
+      </form>
       <div class="hstack" id="guides" hidden>
         <fieldset class="btn-group" aria-label="Guide type">
           <button type="button" class="btn btn-light" data-tool="through" id="through">Through points</button>
@@ -141,6 +148,8 @@
       <button type="button" class="btn btn-light" id="release" hidden><i data-lucide="hand"></i><span>Let go</span></button>
       <fieldset class="btn-group" id="handling" aria-label="Sheet actions">
         <button type="button" class="btn btn-light" id="resume" title="Return to the last held bend" hidden><i data-lucide="fingerprint"></i>Continue pressing</button>
+        <button type="button" class="btn btn-light" id="reopen" title="Lift the last grip back and press the opened fold" hidden><i data-lucide="unfold-horizontal"></i>Open fold</button>
+        <button type="button" class="btn btn-light" id="palm" title="Support curled layers on the table before pinning, without adding creases" hidden><i data-lucide="hand"></i>Hold flat</button>
         <button type="button" class="btn btn-light" id="unfold" title="Spread the sheet and keep its creases · U" hidden><i data-lucide="unfold-horizontal"></i>Unfold</button>
         <button type="button" class="btn btn-light" id="flip" title="Turn the sheet over · F"><i data-lucide="flip-horizontal-2"></i>Turn over</button>
       </fieldset>

@@ -238,6 +238,9 @@ canvas {
   background-color: var(--bs-primary);
   border-color: var(--bs-primary);
 }
+#fraction {
+  width: 214px;
+}
 #foldOptions .input-group,
 #turn .input-group {
   width: 104px;

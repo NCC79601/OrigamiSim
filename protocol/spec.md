@@ -1,6 +1,13 @@
-# OrigamiSim protocol 2.25.0
+# OrigamiSim protocol 2.26.0
 
 A localhost WebSocket at `/ws` carries UTF-8 JSON and little-endian binary mesh snapshots. Each connection owns a separate history. The flat page starts at the origin, front normal +Z. Geometry uses SI units. A positive angle in radians is a valley, a negative angle a mountain. The table is at z = 0.
+
+## Supporting and opening a stack
+
+- `{"op":"palm"}` temporarily supports a worked, unpinned sheet between the table and a compliant palm. After a gradual descent the platen settles at 1 mm clearance. Check plate reactions, strain, contacts and force balance. Display the **loaded** residual. The palm writes no material memory. It holds the pose for picking the next points. Subsequent manipulation takes over from the palm, and Relax removes support.
+- Optional `packet:true` on a narrow single-finger `move` enables extra sampling when ordinary reach sampling cannot refine a supported stack. Identify the target by the closest point pin to the finger endpoint. Develop near-flat layers using the current hinge orientations and material lengths. Only the sampling locations use this chart. Protect existing creases, pins, clearance and strain on any local change of diagonal. Keep the old mesh if the chart is inconsistent or the operation is unsafe.
+- Optional `continueSolve:true` on a verified `seat` with `rework:true` permits bounded additional descent while energy decreases under unchanged loads. When the final ridge load jams a seated sheet, roll back to the balanced state before the ridge load and try the last lower pad strengths in descending order (4 N, then 0.4 N). Only the accepted motion and measured closure contribute. All original tests for equilibrium and seating still apply. Omitted flags preserve previous replay.
+- `{"op":"reopen"}` uses the last aligned pickup and its point supports after a verified press. The committed state advertises availability with `canReopen`. Pick up the same material point, move the fingertip back along a lifted arc towards its original location, remove temporary pins and counterpress at 0.4 mm. This internal reverse pass uses the same load and release tests as a verified press. Check that the new ridge actually opened. A blocked return can retry once from the same pickup with 5 mm of additional lift. An obstructed return fails atomically. This never rewinds history, copies an earlier mesh or spreads the whole sheet.
 
 ## Document and commands
 

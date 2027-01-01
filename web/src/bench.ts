@@ -203,6 +203,11 @@ export function describeTool(tool: Tool, b: Bench, layers: ToolSelection, canLif
   element('pins').hidden = !pinning;
   element('span').hidden =
     tool !== 'pin' || !!state.grips || b.anchors.filter((a) => !a.panel).length < 2;
+  element('divide').hidden = element('span').hidden;
+  if (element('divide').hidden) {
+    element('fraction').hidden = true;
+    element('divide').setAttribute('aria-expanded', 'false');
+  }
   element('guides').hidden = !guiding;
   element('keepRow').hidden = tool !== 'brush' || (!b.held && !stack);
   element('liftRow').hidden =
