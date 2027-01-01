@@ -6,7 +6,7 @@ function with_grip(state, hand, sampling)
 end
 function _held_result(b, m, hand, motion)
     apply_anchors!(m, b.anchors)
-    sampling=b.sampling
+    sampling=_grip_sampling(b)
     if !isnothing(sampling)
         sampling=Sampling(m, sampling.levels)
         m=prolong_grip(m, sampling.levels, motion)
@@ -19,7 +19,8 @@ function move_lips(b, op, motion)
     isempty(b.grips) || throw(ArgumentError("Release the hands first."))
     isnothing(b.held) || throw(ArgumentError("Release the previous grip first."))
     hand=b.hand
-    m=deepcopy(isnothing(b.sampling) ? b.mesh : b.sampling.mesh)
+    sampling=_grip_sampling(b)
+    m=deepcopy(isnothing(sampling) ? b.mesh : sampling.mesh)
     if isnothing(hand)
         op.spread && throw(ArgumentError("Lift the folded edge before opening it."))
         sites=lip_sites(b)

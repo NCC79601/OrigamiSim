@@ -65,9 +65,11 @@ end
 function advance(b::BenchState, op::Dab, motion = nothing)
     isnothing(b.held) && isnothing(b.hand) ||
         throw(ArgumentError("Finish the lifted fold before pressing locally."))
-    m=deepcopy(b.mesh)
+    m=b.mesh
     any(p->any(i->p[i]<0 || p[i]>maximum(v->v[i], m.rest_uv)+5e-8, 1:2), op.path) &&
         throw(ArgumentError("Press within the sheet."))
+    op.balanced && isempty(b.grips) && return _point_press(b, op, motion)
+    m=deepcopy(m)
     inside=map(p->under_brush(p, op.path, op.radius), m.rest_uv)
     for at in b.grips
         v=bench_node(m, at)
@@ -125,24 +127,34 @@ end
 
 # Keep successful adaptive seats. If old memory reopens the stack,
 # restart from the pre-load mesh, never from the rejected candidate.
-function press_contacts(b, motion)
+function press_contacts(b, motion; balanced = false)
     isnothing(b.hand) && isnothing(b.held) ||
         throw(ArgumentError("Finish the lifted fold first."))
     !isempty(b.grips) && return seat_contacts(b, motion)
-    trial=try
-        lower_layers(b, PointUV[], motion; adaptive = true, dense = true, quality = true)
-    catch err
-        err isa ArgumentError || rethrow()
-        nothing
-    end
-    if !isnothing(trial) && maximum(last, trial.mesh.positions)<=0.012
-        return trial
-    end
-    if !isnothing(motion)
-        motion.used=0
-        for x in motion.frames
-            resize!(x, length(b.mesh.positions))
+    retry=balanced && all(i->!b.mesh.pinned[i] ||
+                 last(b.mesh.positions[i])<=TABLE_SUPPORT_HEIGHT,
+        eachindex(b.mesh.positions))
+    early=retry && length(_raised_junctions(b.mesh))>=2
+    # Start with the compliant surface at a lifted junction. Elsewhere,
+    # try it only if the ordinary adaptive pass stalls or rebounds.
+    for soft in (early, !early)
+        soft && !retry && continue
+        trial=try
+            soft ? _compliant_press(b, motion) :
+            lower_layers(
+                b, PointUV[], motion; adaptive = true, dense = true, quality = true)
+        catch err
+            err isa ArgumentError || rethrow()
+            nothing
         end
+        if !isnothing(trial) && maximum(last, trial.mesh.positions)<=0.012
+            return trial
+        end
+        _restart_pressure!(motion, b.mesh)
     end
-    return seat_contacts(b, motion)
+    seated=seat_contacts(b, motion)
+    if balanced && maximum(last, seated.mesh.positions)>0.012
+        throw(ArgumentError("The paper sprung back. Hold the raised area and press again."))
+    end
+    return seated
 end

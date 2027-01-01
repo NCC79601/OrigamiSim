@@ -37,7 +37,7 @@
     <button type="button" class="nav-link" id="hold" data-tool="hold" title="Hold up to eight points · H"><i data-lucide="grab"></i>Hold</button>
     <button type="button" class="nav-link" id="pull" data-tool="pull" title="Move a single point freely · D"><i data-lucide="move"></i>Pull</button>
     <button type="button" class="nav-link" id="pin" data-tool="pin" title="Add or remove fixed points · P"><i data-lucide="pin"></i>Pin</button>
-    <button type="button" class="nav-link" id="brush" data-tool="brush" title="Press along a bend · B"><i data-lucide="fingerprint"></i>Press</button>
+    <button type="button" class="nav-link" id="brush" data-tool="brush" title="Push a point down or press a bend · B"><i data-lucide="fingerprint"></i>Press</button>
     <button type="button" class="nav-link" id="angle" data-tool="angle" title="Select a crease and scroll · A"><i data-lucide="drafting-compass"></i>Angle</button>
     <button type="button" class="nav-link" id="guide" data-tool="through" title="Construct a crease · C"><i data-lucide="pencil-line"></i>Guide</button>
   </nav>
@@ -102,7 +102,10 @@
       </div>
       <button type="button" class="btn btn-primary" id="fullBend" title="Press the full length of this bend" hidden><i data-lucide="fingerprint"></i><span id="fullBendLabel">Press full bend</span></button>
       <label class="form-check" id="keepRow" title="Keep the grip after pressing the whole bend" hidden><input type="checkbox" class="form-check-input" id="keep">Keep holding</label>
-      <label class="form-check" id="localRow" hidden><input type="checkbox" class="form-check-input" id="localPress">Local</label>
+      <fieldset id="localRow" class="btn-group" aria-label="Press area" hidden>
+        <button type="button" class="btn btn-light" id="localPress" aria-pressed="true" title="Push this spot toward the table">Point</button>
+        <button type="button" class="btn btn-light" id="flapPress" aria-pressed="false" title="Lower a flap or stroke a ridge">Flap</button>
+      </fieldset>
       <button type="button" class="btn btn-light dropdown-toggle" id="heightMenuButton" aria-controls="heightMenu" title="Set the height of the free sheet" hidden>Height · Table</button>
       <label class="form-check" id="togetherRow" hidden><input type="checkbox" class="form-check-input" id="together">Together</label>
       <select class="form-select form-select-sm w-auto" id="handAction" aria-label="Together action" hidden>
@@ -145,7 +148,10 @@
         <button type="button" class="btn btn-light" id="clearPins" title="Release all pins" aria-label="Release all pins"><i data-lucide="pin-off"></i></button>
       </div>
     </aside>
-    <div id="hint" aria-live="polite" class="text-body-secondary"></div>
+    <div id="guidance" aria-live="polite" class="text-body-secondary">
+      <span id="hint"></span>
+      <span id="pressStatus" class="hstack gap-2" hidden><span class="spinner-border spinner-border-sm" aria-hidden="true"></span>Pressing paper…</span>
+    </div>
     <div id="toast" role="status" class="alert alert-dark" hidden></div>
     <nav id="view-navigation" class="btn-toolbar bg-body rounded-3 border shadow-sm" aria-label="View navigation">
       <button type="button" class="btn btn-light" id="reset" aria-label="Reset view" title="Reset view · R"><i data-lucide="scan"></i></button>
@@ -210,7 +216,7 @@
       <p>Use Together to place targets. Add step keeps them for the next adjustment. Drag the green dots to continue. Enter moves all fingers along the path. Escape discards the draft. Choose Firm for a strong grip or Feather for the lightest touch. Press locally to keep holding. Press down uses the selected strength and releases the fingers.</p>
       <p>In Together, choose Pinch and click two fingers per pair or use keys 1–8. Click a pair member to remove the pair. The gap is vertical. Pinch releases all fingers and keeps pins.</p>
       <p><kbd>D</kbd> Pull a point, or hold Alt while dragging. Scroll to adjust depth. <kbd>P</kbd> Pin a point or clamp a panel. Click a solid or hollow lock to release it.</p>
-      <p><kbd>B</kbd> Press a flap down or drag to crease. Flatten applies pressure to the whole sheet.</p>
+      <p><kbd>B</kbd> Press a point down or brush a short path on the same layer. Choose Flap to lower a whole face or stroke a ridge. Flatten presses the whole sheet.</p>
       <p><kbd>L</kbd> Click faces to select or deselect. Use Next and Add or Shift-click for hidden faces. Select a tinted face to split it from its stack.</p>
       <p><kbd>A</kbd> Select a crease and scroll to adjust its angle. Hold Shift for finer control. <kbd>C</kbd> Draw a guide.</p>
       <p>Choose a free folded corner with Layer. Lift raises it. Spread opens the fold before pressing down.</p>
@@ -220,6 +226,14 @@
       <p><kbd>U</kbd> Unfold · <kbd>F</kbd> Turn over · <kbd>R</kbd> Reset · <kbd>Esc</kbd> Cancel</p>
     </section>
   </main>
+  <div id="replayStatus" class="position-fixed top-50 start-50 translate-middle z-3 card shadow p-3" hidden>
+    <div class="hstack gap-2">
+      <span class="spinner-border spinner-border-sm text-primary flex-shrink-0" id="replaySpinner" aria-hidden="true"></span>
+      <span id="replayLabel" role="status"></span>
+      <span id="replayTime" class="text-body-secondary text-nowrap" aria-hidden="true"></span>
+      <button type="button" id="retryReplay" class="btn btn-primary" hidden>Retry</button>
+    </div>
+  </div>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

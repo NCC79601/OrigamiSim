@@ -513,6 +513,8 @@ test('press a selected flap, merge two layers, reopen and split without moving t
   await step(17);
   expect(current().info.anchors).toEqual(stack.info.anchors);
   await click('brush');
+  await expect(page.locator('#localPress')).toHaveAttribute('aria-pressed', 'true');
+  await click('flapPress');
   await page.mouse.click(...top);
   await step(18);
   expect(current().state.document?.ops.at(-1)).toMatchObject({ op: 'lower', adaptive: true });
@@ -554,7 +556,11 @@ test('press a selected flap, merge two layers, reopen and split without moving t
   await click('wire');
   await click('refine');
   await step(21);
-  expect(current().state.document?.ops.at(-1)).toMatchObject({ op: 'refine', quality: true });
+  expect(current().state.document?.ops.at(-1)).toMatchObject({
+    op: 'refine',
+    quality: true,
+    balanced: true,
+  });
   expect(current().mesh.positions.length).toBeGreaterThan(n);
   expect(current().info.bonds).toEqual(untouched);
   await click('undo');
@@ -590,7 +596,11 @@ test('fold a blank sheet into four layers using only mouse gestures', async ({ p
   await click('press');
   await step(16);
   const folded = current();
-  expect(folded.state.document?.ops.at(-1)).toMatchObject({ op: 'press', adaptive: true });
+  expect(folded.state.document?.ops.at(-1)).toMatchObject({
+    op: 'press',
+    adaptive: true,
+    balanced: true,
+  });
   expect(folded.mesh.uvs.length).toBeGreaterThan(blank.uvs.length * 2);
   expect(folded.info.scores).toEqual([]);
   expect(folded.info.contacts).toBeGreaterThan(0);
@@ -908,7 +918,11 @@ test('lift a pocket on the hand-folded base, align both sides and squash it', as
   await click('press');
   await step(24);
   const last = current();
-  expect(last.state.document?.ops.at(-1)).toMatchObject({ op: 'press', adaptive: true });
+  expect(last.state.document?.ops.at(-1)).toMatchObject({
+    op: 'press',
+    adaptive: true,
+    balanced: true,
+  });
   expect(Math.max(...last.mesh.positions.filter((_, i) => i % 3 === 2))).toBeLessThan(0.016);
   expect(tip().y).toBeLessThan(-0.03);
   expect(Math.abs(tip().x - 0.1)).toBeLessThan(0.01);
@@ -1049,6 +1063,7 @@ test('paint a mesh stroke and steer two hands independently without setting a cr
   expect(current().mesh.positions.length).toBeGreaterThan(initial);
   expect(current().state.document?.ops.at(-1)).toMatchObject({
     op: 'refine',
+    balanced: true,
     quality: true,
     relax: true,
     radius: 0.023,
@@ -1119,12 +1134,14 @@ test('stage several fingers, press one down and keep the other hand', async ({ p
   await page.mouse.click(...xy(point(second)));
   await step(5);
   expect(current().state.document?.ops.at(-1)?.op).toBe('dab');
+  expect(current().state.document?.ops.at(-1)).not.toHaveProperty('balanced');
   expect(current().info.grips).toEqual(hands);
   expect(point(first)).toEqual(anchor);
   await page.locator('#lower').click();
   await step(6);
   expect(current().info.grips).toEqual([]);
   expect(current().state.document?.ops.at(-1)).toMatchObject({ op: 'press', rework: true });
+  expect(current().state.document?.ops.at(-1)).not.toHaveProperty('balanced');
   await page.locator('#flip').click();
   await step(7);
   expect(current().info.back).toBe(true);
@@ -1258,4 +1275,46 @@ test('steer soft fingers through two steps and pinch a pair on the sheet', async
   await step(5);
   expect(current().state.document?.ops.at(-1)).toMatchObject({ op: 'seat', touch: 'soft' });
   expect(current().info.grips).toEqual([]);
+});
+
+test('press a point of free paper, cancel a brush pass and replay the local action', async ({
+  page,
+}) => {
+  const { step, current, xy, actual, commands } = await freeStudio(page);
+  await page.locator('#hold').click();
+  await page.locator('#heightMenuButton').click();
+  await page.locator('#carryHeight').fill('15');
+  await page.locator('#carryApply').click();
+  await step(1);
+  const initial = current().mesh.positions;
+  await page.locator('#brush').click();
+  await expect(page.locator('#localPress')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#brushRadius')).toBeVisible();
+  const [x, y] = xy(actual(100, 100));
+  const sent = commands.length;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 23, y + 7);
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  expect(commands).toHaveLength(sent);
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 2, y + 1);
+  await page.mouse.up();
+  await step(2);
+  const op = current().state.document?.ops.at(-1);
+  expect(op).toMatchObject({ op: 'dab', balanced: true, radius: 0.022 });
+  if (op?.op !== 'dab') throw new Error('Missing local press');
+  expect(op.path).toHaveLength(1);
+  expect(op.path[0]?.[0]).toBeCloseTo(0.1, 2);
+  expect(op.path[0]?.[1]).toBeCloseTo(0.1, 2);
+  expect(actual(100, 100).z).toBeLessThan(0.014);
+  const pressed = current().mesh.positions;
+  await page.locator('#undo').click();
+  await expect.poll(() => current().state.document?.cursor).toBe(1);
+  expect(current().mesh.positions).toEqual(initial);
+  await page.locator('#redo').click();
+  await step(2);
+  expect(current().mesh.positions).toEqual(pressed);
 });

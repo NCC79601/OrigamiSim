@@ -39,13 +39,17 @@ function _sample_fan(m, s; min_altitude = ADAPT_ALTITUDE)
     return m
 end
 
-function _sample_chord(m, axis, min_altitude)
+function _sample_chord(m, axis, min_altitude; clearance = 0.0, budget = DENSE_LIMIT)
     edges=ContactData(m).edges
     splits=Dict{Tuple{Int, Int}, Float64}()
     for (i, j) in edges
         params=_score_parameters(axis, m.rest_uv[i], m.rest_uv[j])
-        length(params)==1 && (splits[(i, j)]=only(params))
+        length(params)==1 || continue
+        t=only(params)
+        min(t, 1-t)*norm(m.rest_uv[i]-m.rest_uv[j])<clearance && continue
+        splits[(i, j)]=t
     end
+    length(splits)>budget && return m
     length(m.positions)+length(splits)>DENSE_LIMIT && return m
     cut=_adapt_edges(m, edges, splits; limit = DENSE_LIMIT, min_altitude)
     return isnothing(cut) ? m : cut

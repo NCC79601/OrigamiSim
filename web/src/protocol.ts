@@ -100,6 +100,7 @@ export type Op =
   | {
       op: 'press';
       rework?: boolean;
+      balanced?: boolean;
       refine?: boolean;
       adaptive?: boolean;
       dense?: boolean;
@@ -117,11 +118,19 @@ export type Op =
   | { op: 'move'; path: Delta[][]; touch?: Touch }
   | { op: 'pinch'; pairs: [UV, UV][]; gap: number }
   | { op: 'seat'; touch: Touch; gap: number }
-  | { op: 'dab'; path: UV[]; radius: number }
+  | { op: 'dab'; balanced?: boolean; path: UV[]; radius: number }
   | { op: 'letgo'; at?: UV }
   | { op: 'merge'; points: UV[]; stack?: boolean }
   | { op: 'split'; points: UV[]; group?: boolean }
-  | { op: 'refine'; relax?: boolean; points: UV[]; quality?: boolean; path?: UV[]; radius?: number }
+  | {
+      op: 'refine';
+      balanced?: boolean;
+      relax?: boolean;
+      points: UV[];
+      quality?: boolean;
+      path?: UV[];
+      radius?: number;
+    }
   | { op: 'merge' | 'split'; a: UV; b: UV }
   | { op: 'angle'; a: UV; b: UV; angle: number; stack?: boolean }
   | ({ op: 'mark'; inside: UV; guide: 'through' | 'align' } & Score)
@@ -180,7 +189,7 @@ export interface FrameState {
   canResume?: boolean;
 }
 /** Current application protocol. Handshake mismatches require a refresh. */
-export const VERSION = '2.12.0';
+export const VERSION = '2.13.0';
 /** Parse a full little-endian mesh, validating sizes before creating views. */
 export function decodeMesh(buffer: ArrayBuffer): Mesh {
   if (buffer.byteLength < 16) throw new Error('Truncated header');

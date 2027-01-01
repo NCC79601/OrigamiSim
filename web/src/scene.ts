@@ -12,6 +12,7 @@ import { contains } from './layer-pick';
 import { ViewNavigation } from './navigation';
 import { Sheet } from './paper';
 import { PointGuides, TableTargets } from './point-grip';
+import { PointStroke, pressMode } from './pressure';
 import type { Bench, Command, Delta, EdgeGrip, Mesh, PointGrip, Touch, UV } from './protocol';
 import { BrushPath, grip, Rim, reach, side } from './rim';
 
@@ -53,6 +54,7 @@ type Gesture = { id: number; x: number; y: number } & (
   | { type: 'pair'; finger: number }
   | { type: 'line'; a: UV; b: UV | null }
   | { type: 'unpin'; at: UV; panel: boolean }
+  | { type: 'dab'; stroke: PointStroke }
   | { type: 'sample'; press: boolean; path: UV[]; radius: number; panel?: UV[] }
   | {
       type: 'lip';
@@ -119,17 +121,11 @@ export class PaperScene {
   /** Material radius of the local mesh brush, in metres. */
   brushRadius = 0.022;
   /** Apply local pressure to free material instead of lowering a whole panel. */
-  localPress = false;
-  private get pressingLocally() {
-    const b = this.bench;
-    return (
-      this.tool === 'brush' &&
-      !!b &&
-      !b.held &&
-      !b.hand &&
-      !b.spread &&
-      (this.localPress || !!b.grips?.length)
-    );
+  localPress = true;
+  private get pressure() {
+    return this.tool === 'brush' && this.bench
+      ? pressMode(this.bench, this.layers.locked !== undefined, this.localPress)
+      : null;
   }
   private readonly hands: FingerMarks;
   private readonly plan = new HandPlan();
@@ -587,7 +583,7 @@ export class PaperScene {
       this.handles.boundaryGrips(m, b.scores, b.fixed, this.hover);
     }
   }
-  private ray(e: PointerEvent) {
+  private ray(e: Pick<PointerEvent, 'clientX' | 'clientY'>) {
     const rect = this.canvas.getBoundingClientRect();
     this.raycaster.setFromCamera(
       new THREE.Vector2(
@@ -718,8 +714,10 @@ export class PaperScene {
     return at ? this.clamp(at) : null;
   }
   private trackBrush(e: PointerEvent) {
-    const sampling = this.tool === 'refine' || this.pressingLocally;
+    const sampling =
+      this.tool === 'refine' || this.pressure === 'held' || this.pressure === 'point';
     this.cursor.hidden =
+      (this.gesture?.type === 'dab' && !this.gesture.stroke.active) ||
       (this.tool === 'refine' && this.refineLine) ||
       (!sampling && this.tool !== 'brush') ||
       this.navigation.panning ||
@@ -826,14 +824,22 @@ export class PaperScene {
     } else if (!pan && this.tool === 'refine' && this.refineLine) {
       const a = this.lineHit(ray, e.altKey);
       if (a) this.gesture = { ...base, type: 'line', a, b: null };
-    } else if (!pan && (this.tool === 'refine' || this.pressingLocally)) {
+    } else if (!pan && this.pressure === 'point') {
+      const at = this.pick(ray);
+      if (at)
+        this.gesture = {
+          ...base,
+          type: 'dab',
+          stroke: new PointStroke(this.clamp(at), this.bench.panels, this.brushRadius),
+        };
+    } else if (!pan && (this.tool === 'refine' || this.pressure === 'held')) {
       const at = this.pick(ray);
       if (at) {
         const panel = this.bench.panels[this.layers.locked ?? -1];
         this.gesture = {
           ...base,
           type: 'sample',
-          press: this.pressingLocally,
+          press: this.pressure === 'held',
           path: [this.clamp(at)],
           radius: this.brushRadius,
           ...(panel ? { panel } : {}),
@@ -1031,7 +1037,7 @@ export class PaperScene {
     }
     this.gesture ??= { ...base, type: 'orbit', pan };
     this.canvas.setPointerCapture(e.pointerId);
-    this.canvas.style.cursor = 'grabbing';
+    this.canvas.style.setProperty('--paper-cursor', 'grabbing');
     this.invalidate();
   };
   private bend(g: Extract<Gesture, { type: 'bend' | 'plan' }>, e: MouseEvent, final: boolean) {
@@ -1098,6 +1104,20 @@ export class PaperScene {
       if (Math.hypot(dx, dy) >= 4) this.endGesture();
       else if (final)
         this.callbacks.send({ type: 'commit', op: { op: 'anchor', at: g.at, panel: g.panel } });
+    } else if (g.type === 'dab') {
+      // Probe between sparse events. A pointer crossing an edge or a hole
+      // must never draw a material chord into the next visible layer.
+      const count = Math.ceil(Math.hypot(dx, dy) / 4);
+      for (let i = 1; i <= count; i++) {
+        const at = this.pick(
+          this.ray({ clientX: g.x + (dx * i) / count, clientY: g.y + (dy * i) / count }),
+        );
+        if (!g.stroke.add(at && this.clamp(at), Math.hypot(dx, dy) / (count * this.scale))) break;
+      }
+      g.x = e.clientX;
+      g.y = e.clientY;
+      if (!g.stroke.active) this.cursor.hidden = true;
+      if (final) this.callbacks.send({ type: 'commit', op: g.stroke.operation() });
     } else if (g.type === 'sample') {
       const at = this.pick(this.ray(e)),
         last = g.path.at(-1);
@@ -1120,6 +1140,7 @@ export class PaperScene {
           type: 'commit',
           op: {
             op: 'refine',
+            balanced: true,
             relax: true,
             points: g.panel ? [g.path[0] as UV] : [],
             path: g.path,
@@ -1236,7 +1257,7 @@ export class PaperScene {
     this.snapped = this.snap(ray, e.altKey || e.shiftKey);
     if (this.tool === 'brush' || this.tool === 'refine') {
       if (this.tool === 'refine' && this.refineLine) this.invalidate();
-      this.canvas.style.cursor = 'crosshair';
+      this.canvas.style.setProperty('--paper-cursor', 'crosshair');
       return;
     }
     this.hover = ray.clone();
@@ -1258,7 +1279,7 @@ export class PaperScene {
     if (this.tool === 'angle')
       this.angles.hover(ray, 12 / this.scale, this.bench?.panels[this.layers.locked ?? -1]);
     if (this.layers.editing) this.layers.hover(ray, this.tolerance);
-    this.canvas.style.cursor =
+    const pointer =
       !free &&
       !this.bench?.held &&
       !this.bench?.hand &&
@@ -1271,6 +1292,7 @@ export class PaperScene {
           : this.tool === 'grab' || this.tool === 'pull' || this.tool === 'hold'
             ? 'grab'
             : 'crosshair';
+    this.canvas.style.setProperty('--paper-cursor', pointer);
     this.invalidate();
   };
   private up = (e: PointerEvent) => {
@@ -1285,7 +1307,7 @@ export class PaperScene {
     this.hoverEdge = null;
     if (id !== undefined && this.canvas.hasPointerCapture(id))
       this.canvas.releasePointerCapture(id);
-    this.canvas.style.cursor = 'grab';
+    this.canvas.style.setProperty('--paper-cursor', 'grab');
     this.invalidate();
   }
   // An OS interruption ends only the current pass. Explicit Escape

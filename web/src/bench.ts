@@ -1,5 +1,6 @@
 import { clearance, MAX_FINGERS, type PinchPlan, touchSetting } from './hand-plan';
 import { stepName } from './history';
+import { pressMode } from './pressure';
 import type { Bench, FoldDocument, UV } from './protocol';
 import type { Tool } from './scene';
 import { type ToolSelection, toolAllowed, toolState } from './tool-state';
@@ -94,14 +95,22 @@ export function describeTool(tool: Tool, b: Bench, layers: ToolSelection, canLif
   element('split').hidden = !state.split;
   element('splitStack').hidden = !state.split || state.split.count < 3;
   element('splitStack').title = `Split all ${state.split?.count ?? 0} faces in the stack`;
-  const canDab = tool === 'brush' && !b.held && !b.hand && !b.spread;
-  const local = canDab && (!!state.grips || element<HTMLInputElement>('localPress').checked);
-  element('localRow').hidden = !canDab || !!state.grips;
+  const mode =
+    tool === 'brush'
+      ? pressMode(b, !!layers.active, element('localPress').getAttribute('aria-pressed') === 'true')
+      : null;
+  const local = mode === 'held' || mode === 'point';
+  element('localRow').hidden = mode !== 'point' && mode !== 'flap';
   const line = state.painting && element('refineLine').getAttribute('aria-pressed') === 'true';
   element('refineMode').hidden = !state.painting;
   element('radiusRow').hidden = (!state.painting || line) && !local;
   if (line) element('hint').textContent = 'Drag or pick two endpoints to refine without a crease';
-  if (local) element('hint').textContent = 'Tap or brush a flap down · Other holds stay in place';
+  if (mode === 'point')
+    element('hint').textContent = 'Tap or brush to push down · Flatten to finish';
+  if (mode === 'flap' || mode === 'layer')
+    element('hint').textContent = 'Click to lower the flap · Drag along a ridge to crease';
+  if (mode === 'held')
+    element('hint').textContent = 'Tap or brush a flap down · Other holds stay in place';
   const together = tool === 'hold' && state.grips >= 2;
   const staging = together && element<HTMLInputElement>('together').checked;
   const pinching = staging && element<HTMLSelectElement>('handAction').value === 'pinch';

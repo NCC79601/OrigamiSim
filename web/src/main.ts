@@ -33,7 +33,7 @@ import {
 } from 'lucide';
 import { describeTool, element, showClearance, showPairs, supports, timeline } from './bench';
 import { Bending } from './bending';
-import { StudioClient } from './client';
+import { type ReplayStatus, StudioClient } from './client';
 import { Diagnostics } from './diagnostics';
 import { stillRaised } from './geometry';
 import { carry, heldPress, MAX_FINGERS, touchSetting } from './hand-plan';
@@ -104,6 +104,7 @@ function choose(next: Tool) {
     scene.coordinate(false);
   }
   if (next !== 'hold' && !element('heightMenu').hidden) closeInspector();
+  if (tool !== 'brush' && next === 'brush') setPointPress(true);
   tool = next;
   scene.configure(tool, input('mountain').checked);
   if (current) describeTool(tool, current.bench, scene.layers, !!scene.flapTip);
@@ -123,6 +124,7 @@ function show(state: FrameState, mesh: Mesh, start: number) {
       lastAction === 'seat' ||
       lastAction === 'pinch' ||
       lastAction === 'lower' ||
+      lastAction === 'dab' ||
       lastAction === 'press' ||
       lastAction === 'turn',
     state.document ? standingSheet(state.document) : undefined,
@@ -250,12 +252,56 @@ function seek(cursor: number) {
   const delta = cursor - doc.cursor;
   for (let i = 0; i < Math.abs(delta); i++) client.send({ type: delta > 0 ? 'redo' : 'undo' });
 }
+let replayClock = 0;
+function replay(status: ReplayStatus | null, steps = 0) {
+  const blocked = status !== null;
+  const running = status === 'opening' || status === 'restoring';
+  const box = element('replayStatus');
+  box.hidden = !blocked;
+  for (const item of document.querySelectorAll<HTMLElement>(
+    '#stage,.toolbar,.navbar fieldset,#stock,#new',
+  ))
+    item.inert = blocked;
+  // A failed restore leaves the last acknowledged file available for export.
+  button('open').inert = blocked && status !== 'failed';
+  button('save').inert = running;
+  clearInterval(replayClock);
+  if (!status) return;
+  closeInspector();
+  hint('');
+  const messages = {
+    opening: 'Opening',
+    restoring: 'Restoring',
+    failed: 'Could not restore the sheet. Save a copy or retry.',
+    incompatible: 'The studio was updated. Save a copy and reload this page.',
+    offline: 'Reconnecting to Julia…',
+  };
+  element('replayLabel').textContent = running
+    ? `${messages[status]} ${steps} ${steps === 1 ? 'step' : 'steps'}…`
+    : messages[status];
+  button('retryReplay').hidden = status !== 'failed';
+  element('replaySpinner').hidden = !running && status !== 'offline';
+  const clock = element('replayTime');
+  clock.textContent = '';
+  if (running) {
+    const start = performance.now();
+    replayClock = window.setInterval(() => {
+      clock.textContent = `${Math.floor((performance.now() - start) / 1000)} s`;
+    }, 1000);
+  }
+}
 const client = new StudioClient({
+  replay,
+  pressure(pending) {
+    button('press').disabled = pending;
+    element('hint').hidden = pending;
+    element('pressStatus').hidden = !pending;
+    element('stage').setAttribute('aria-busy', String(pending));
+  },
   ready(on) {
     const el = element('connection');
     el.textContent = on ? 'Julia connected' : 'Reconnecting…';
     button('metrics').classList.toggle('online', on);
-    if (!on) hint('Reconnecting to Julia…');
     if (!on) {
       scene.cancelGesture();
       scene.fold.rejected();
@@ -272,6 +318,7 @@ const client = new StudioClient({
     } else hint(message);
   },
 });
+button('retryReplay').onclick = () => client.retryRestore();
 const pull = new Bending(client, () => {
   pull.end();
   hint('Pull saved. Grab again to continue.');
@@ -439,7 +486,15 @@ for (const op of ['unfold', 'flip', 'press', 'resume'] as const) {
       type: 'commit',
       op:
         op === 'press'
-          ? { op, rework: true, refine: true, adaptive: true, dense: true, quality: true }
+          ? {
+              op,
+              balanced: true,
+              rework: true,
+              refine: true,
+              adaptive: true,
+              dense: true,
+              quality: true,
+            }
           : op === 'unfold'
             ? { op, quality: true }
             : { op },
@@ -492,10 +547,17 @@ input('pinchGap').onkeydown = (e) => {
     button('pinch').click();
   }
 };
-input('localPress').onchange = () => {
-  scene.localPress = input('localPress').checked;
-  if (current) describeTool(tool, current.bench, scene.layers);
-};
+function setPointPress(point: boolean) {
+  scene.localPress = point;
+  button('localPress').setAttribute('aria-pressed', String(point));
+  button('flapPress').setAttribute('aria-pressed', String(!point));
+}
+for (const id of ['localPress', 'flapPress'])
+  button(id).onclick = () => {
+    scene.cancelGesture();
+    setPointPress(id === 'localPress');
+    if (current) describeTool(tool, current.bench, scene.layers);
+  };
 input('lift').onchange = () => {
   scene.lift = input('lift').checked;
 };
@@ -553,7 +615,7 @@ button('refine').onclick = () => {
   scene.cancelGesture();
   send({
     type: 'commit',
-    op: { op: 'refine', points: scene.layers.points(), quality: true, relax: true },
+    op: { op: 'refine', balanced: true, points: scene.layers.points(), quality: true, relax: true },
   });
 };
 button('save').onclick = () => {
@@ -591,6 +653,7 @@ input('file').onchange = async () => {
   }
 };
 window.addEventListener('keydown', (e) => {
+  if (!element('replayStatus').hidden) return;
   if (e.key === 'Escape') {
     if (closeInspector()) return;
     hint('');
@@ -658,6 +721,7 @@ window.addEventListener('pagehide', (e) => {
   if (!e.persisted) {
     diagnostics.dispose();
     scene.dispose();
+    clearInterval(replayClock);
     client.dispose();
   }
 });
