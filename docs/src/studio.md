@@ -167,6 +167,11 @@ several passes if needed. **Press down** compresses the stack and lets go of
 the fingers. **Flatten** can retry a seat that springs open under old crease
 memory. A press can relax an old bend in the compressed region.
 
+For new moves made with **Path** or **Together**, each edge stays within
+5% of its original length throughout every solver step. If a short edge
+would exceed the limit, the studio retries that step with a stiffer sheet.
+Older saved moves replay with their original checks.
+
 To sharpen a bend in midair, hold the paper with **Hold**. Choose
 **Press → Squeeze**. Tap the bend or drag along it on the visible layer.
 A stroke follows connected bends turning in the same direction. A fold

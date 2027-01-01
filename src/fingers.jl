@@ -21,7 +21,7 @@ function read_move(raw)
         throw(ArgumentError("Steady a single Feather grip."))
     adaptive=flag(raw, "adaptive")
     adaptive && !steady && throw(ArgumentError("Sampling needs a steady grip."))
-    return MoveHands(path, touch, steady, adaptive)
+    return MoveHands(path, touch, steady, adaptive, flag(raw, "swept"))
 end
 
 # Lower the *incremental* resistance of worked creases during manipulation.
@@ -80,13 +80,15 @@ function advance(b::BenchState, op::MoveHands, motion = nothing)
                 target=prev[i]+(j/steps)*(dest[i]-prev[i])
                 springs[i]=GrabState(true, v, target, drive)
             end
-            _pressure_trial!(m, w, saved, Inf, springs, motion; initial_steps = 7) ||
+            _pressure_trial!(
+                m, w, saved, Inf, springs, motion; initial_steps = 7, swept = op.swept) ||
                 throw(ArgumentError("The paper is taut. Bring the targets closer."))
         end
         prev=dest
     end
     if steady
-        _pressure_trial!(m, w, saved, Inf, springs, motion; initial_steps = 50) ||
+        _pressure_trial!(
+            m, w, saved, Inf, springs, motion; initial_steps = 50, swept = op.swept) ||
             throw(ArgumentError("The paper is taut. Bring the targets closer."))
     end
     _check_bonds(m, w.bonds)
