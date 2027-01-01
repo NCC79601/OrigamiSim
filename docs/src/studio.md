@@ -170,6 +170,8 @@ memory. A press can relax an old bend in the compressed region.
 For new moves made with **Path** or **Together**, each edge stays within
 5% of its original length throughout every solver step. If a short edge
 would exceed the limit, the studio retries that step with a stiffer sheet.
+When tightly pressed layers turn together, the solver can follow their
+rotation while checking clearance throughout the move.
 Older saved moves replay with their original checks.
 
 To sharpen a bend in midair, hold the paper with **Hold**. Choose

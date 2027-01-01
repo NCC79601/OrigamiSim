@@ -80,6 +80,10 @@ struct MoveHands
     steady::Bool
     adaptive::Bool
     swept::Bool
+    glide::Bool
+end
+function MoveHands(path, touch, steady, adaptive, swept)
+    MoveHands(path, touch, steady, adaptive, swept, false)
 end
 MoveHands(path, touch, steady, adaptive) = MoveHands(path, touch, steady, adaptive, false)
 MoveHands(path, touch, steady) = MoveHands(path, touch, steady, false)

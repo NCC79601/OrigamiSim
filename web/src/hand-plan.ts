@@ -202,7 +202,7 @@ export class HandPlan {
       !path ||
       !send({
         type: 'commit',
-        op: { op: 'move', path, swept: true, ...support, ...(touch ? { touch } : {}) },
+        op: { op: 'move', path, swept: true, glide: true, ...support, ...(touch ? { touch } : {}) },
       })
     )
       return false;

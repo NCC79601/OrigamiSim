@@ -190,7 +190,49 @@ end
 
 const _CCD_EPS = 1.0e-13
 
-function _pair_limit(kind, x, dx, ids, cap, gap)
+# For every pair of corners the relative position and the proposed
+# separating normal interpolate linearly. Their dot product is quadratic.
+# Its three Bernstein coefficients bound it over the full interval.
+# The interpolated normal has length at most one, so a positive lower
+# bound on the projection is also a lower bound on separation.
+@inline function _turning_plane(a, b, n, m, guard)
+    return min(_dot3(a, n), _dot3(b, m), 0.5*(_dot3(a, m)+_dot3(b, n)))>guard
+end
+
+# The fixed support planes can advance very slowly when two nearly
+# touching sheets rotate together. Try to certify a longer interval
+# from the original pose. Never shorten the previously certified step.
+function _glide_limit(kind, x, dx, ids, cap, gap, safe)
+    i, j, k, l=ids
+    a, b, c, d=x[i], x[j], x[k], x[l]
+    r, _=_closest_pair(kind, a, b, c, d)
+    v=norm(r)
+    guard=max(_CCD_EPS, 0.05*min(gap, v))+1e-14
+    v>guard || return safe
+    n=r/v
+    h=cap
+    while h>safe && h>=1e-6
+        p, q, y, z=a+h*dx[i], b+h*dx[j], c+h*dx[k], d+h*dx[l]
+        s, _=_closest_pair(kind, p, q, y, z)
+        u=norm(s)
+        if u>guard
+            m=s/u
+            if _turning_plane(a-c, p-y, n, m, guard) &&
+               _turning_plane(a-d, p-z, n, m, guard)
+                if kind isa Val{:vf}
+                    _turning_plane(a-b, p-q, n, m, guard) && return h
+                elseif _turning_plane(b-c, q-y, n, m, guard) &&
+                       _turning_plane(b-d, q-z, n, m, guard)
+                    return h
+                end
+            end
+        end
+        h*=0.5
+    end
+    return safe
+end
+
+function _pair_limit(kind, x, dx, ids, cap, gap, glide = false)
     i, j, k, l = ids
     @inbounds begin
         a, b, c, d = x[i], x[j], x[k], x[l]
@@ -211,7 +253,7 @@ function _pair_limit(kind, x, dx, ids, cap, gap)
         dt > 1.0e-14 || break
         t += dt
     end
-    return t
+    return glide && t<cap ? _glide_limit(kind, x, dx, ids, cap, gap, t) : t
 end
 
 """
@@ -220,7 +262,7 @@ Use swept boxes and conservative advancement for disjoint vertex-face and
 edge-edge pairs. The penalty gap is soft. Only crossing is forbidden.
 """
 function contact_limit(x::Vector{Offset3}, dx::Vector{Offset3}, data::ContactData,
-        gap::Float64, cache::Union{Nothing, ContactCache} = nothing)
+        gap::Float64, cache::Union{Nothing, ContactCache} = nothing; glide = false)
     cache===nothing || _contact_candidates!(cache, x, dx, data, gap)
     cap = 1.0
     @inbounds for (row, (a, b, c)) in pairs(data.faces)
@@ -232,7 +274,7 @@ function contact_limit(x::Vector{Offset3}, dx::Vector{Offset3}, data::ContactDat
             u, v = x[i], x[i]+dx[i]
             maximum(max.(lo-max.(u, v), min.(u, v)-hi)) > _CCD_EPS && continue
             cache===nothing && (i==a || i==b || i==c) && continue
-            cap = _pair_limit(Val(:vf), x, dx, (i, a, b, c), cap, gap)
+            cap = _pair_limit(Val(:vf), x, dx, (i, a, b, c), cap, gap, glide)
         end
     end
     @inbounds for i in eachindex(data.edges)
@@ -247,7 +289,7 @@ function contact_limit(x::Vector{Offset3}, dx::Vector{Offset3}, data::ContactDat
             lower = max.(lo-max.(x[c], x[d], r, s), min.(x[c], x[d], r, s)-hi)
             maximum(lower) > _CCD_EPS && continue
             cache===nothing && (a==c || a==d || b==c || b==d) && continue
-            cap = _pair_limit(Val(:ee), x, dx, (a, b, c, d), cap, gap)
+            cap = _pair_limit(Val(:ee), x, dx, (a, b, c, d), cap, gap, glide)
         end
     end
     return cap

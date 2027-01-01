@@ -54,9 +54,14 @@
     @test_throws ArgumentError O.read_op(wire(merge(raw, (; swept = 1))))
     op=O.read_op(wire(merge(raw, (; swept = true))))
     @test O.record(op).swept
+    @test !op.glide && !hasproperty(O.record(op), :glide)
+    @test_throws ArgumentError O.read_op(wire(merge(raw, (; glide = true))))
+    @test_throws ArgumentError O.read_op(wire(merge(raw, (; swept = true, glide = 1))))
+    op=O.read_op(wire(merge(raw, (; swept = true, glide = true))))
+    @test O.record(op).glide
     moved=O.append_op(h, op)
     replay=O.read_history(wire(O.document(moved)))
-    @test replay.ops[end].swept
+    @test replay.ops[end].swept && replay.ops[end].glide
     @test O.active(replay).mesh.positions==O.active(moved).mesh.positions
     @test O.active(moved).mesh.positions==O.active(O.append_op(h, oldop)).mesh.positions
     @test O.active(moved).grips==b.grips
