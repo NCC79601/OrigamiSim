@@ -48,6 +48,7 @@ type Gesture = { id: number; x: number; y: number } & (
   | {
       type: 'plan';
       finger: number;
+      step: number | undefined;
       origin: THREE.Vector3;
       start: THREE.Vector3;
       depth: number;
@@ -230,6 +231,12 @@ export class PaperScene {
     this.callbacks.staged?.(0);
     this.invalidate();
     return true;
+  }
+  /** A rejected move leaves the displayed sheet and its contact order unchanged. */
+  rejectMove() {
+    if (!this.plan.restoreRejected(this.bench?.grips?.length ?? 0)) return;
+    this.callbacks.staged?.(this.plan.steps);
+    this.invalidate();
   }
   /** Keep the hand on the paper between successive strokes. */
   keep = false;
@@ -554,8 +561,10 @@ export class PaperScene {
         const trail = this.plan.trail(i, start);
         const goal = trail.at(-1);
         if (goal && trail.length > 1) {
-          planned.set(i, goal.z);
+          const step = g?.type === 'plan' && finger === i ? g.step : undefined;
+          planned.set(i, this.plan.goal(i, start, step)?.z ?? goal.z);
           this.handles.goal(i, start, goal, trail);
+          for (const { point } of this.plan.waypoints(i, start)) this.handles.waypoint(point);
         }
       }
     }
@@ -920,16 +929,26 @@ export class PaperScene {
       // the one-shot target. A finger in front must stay in place.
       this.layers.depth.clear();
       let target: THREE.Vector3 | undefined;
+      let step: number | undefined;
       if (index < 0 && this.together && !this.pairing) {
         let best = 11;
         for (const [i, uv] of grips.entries()) {
-          const goal = this.plan.goal(i, this.handles.point(m, uv));
-          if (!goal) continue;
-          const d = this.camera.screenDistance(ray, goal);
-          if (d < best) {
+          const origin = this.handles.point(m, uv);
+          const goal = this.plan.goal(i, origin);
+          const d = goal ? this.camera.screenDistance(ray, goal) : Infinity;
+          if (d < best || (d === best && step !== undefined)) {
             index = i;
             target = goal;
+            step = undefined;
             best = d;
+          }
+          for (const control of this.plan.waypoints(i, origin)) {
+            const distance = this.camera.screenDistance(ray, control.point);
+            if (distance >= Math.min(best, 8)) continue;
+            index = i;
+            target = control.point;
+            step = control.step;
+            best = distance;
           }
         }
       }
@@ -942,6 +961,7 @@ export class PaperScene {
             ...base,
             type: 'plan',
             finger: index,
+            step,
             origin,
             start: target ?? origin,
             depth: 0,
@@ -1114,8 +1134,10 @@ export class PaperScene {
       if (Math.hypot(dx, dy) >= 4 || Math.abs(g.depth) >= 1e-6) g.active = true;
       if (g.active) {
         const d = new THREE.Vector3(...this.camera.handDelta(dx, dy, g.start, g.depth, false));
-        this.plan.set(g.finger, d.add(g.start).sub(g.origin).clampLength(0, 0.4).toArray());
-      } else if (final) this.plan.set(g.finger);
+        const delta = d.add(g.start).sub(g.origin).clampLength(0, 0.4).toArray();
+        if (g.step === undefined) this.plan.set(g.finger, delta);
+        else this.plan.moveWaypoint(g.finger, g.step, delta);
+      } else if (final && g.step === undefined) this.plan.set(g.finger);
       this.invalidate();
       return;
     }
@@ -1178,7 +1200,7 @@ export class PaperScene {
       g.x = e.clientX;
       g.y = e.clientY;
       if (!g.stroke.active) this.cursor.hidden = true;
-      if (final) this.callbacks.send({ type: 'commit', op: g.stroke.operation() });
+      if (final) this.callbacks.send({ type: 'commit', op: g.stroke.operation(this.keep) });
     } else if (g.type === 'dab' || g.type === 'sample') {
       // Probe between sparse events. A pointer crossing an edge or a hole
       // must never draw a material chord into the next visible layer.

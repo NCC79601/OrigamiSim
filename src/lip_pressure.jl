@@ -120,7 +120,11 @@ end
 function release_hand(b, motion)
     m=deepcopy(b.mesh)
     w=ShellWork(m, b)
-    minimize!(m.positions, w, GrabState(), 96; motion)
-    _check_edge_strain(m, w)
+    if w.gap<=COMPACT_GAP
+        _relax_stack!(m, w, b.mesh, 96, motion)
+    else
+        minimize!(m.positions, w, GrabState(), 96; motion)
+        _check_edge_strain(m, w)
+    end
     return bench_result(b, m, w)
 end

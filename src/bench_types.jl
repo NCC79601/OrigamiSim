@@ -105,7 +105,9 @@ end
 struct Iron
     path::Vector{PointUV}
     radius::Float64
+    keep::Bool
 end
+Iron(path, radius) = Iron(path, radius, false)
 struct Dab
     path::Vector{PointUV}
     radius::Float64

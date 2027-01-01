@@ -156,6 +156,8 @@ it('keeps taps, stops on missing ray hits and caps long stack strokes', () => {
   const tap = strips(4, 0.08);
   tap.trace(1, 1, 0, 0, 1000, pick);
   expect(tap.operation()).toEqual({ op: 'iron', radius: 0.08, path: [[0.001, 0.1]] });
+  expect(tap.operation(true)).toEqual({ ...tap.operation(), keep: true });
+  expect(stepName(tap.operation(true))).toBe('Press and hold');
   tap.trace(1, 1, 10, 0, 1000, () => null);
   expect(tap.active).toBe(false);
   const stroke = strips(4, 0.004);

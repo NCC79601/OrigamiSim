@@ -107,6 +107,53 @@ function replay_pull(b, op)
     return bench_result(b, d.mesh, d.work)
 end
 
+# Retry a rejected release one step at a time. A stiffer membrane can
+# suggest a safer direction, but acceptance uses the original energy.
+function _ease_release!(m, w, motion, budget)
+    x=m.positions
+    saved=similar(x)
+    energy_at_rest() = first(shell_terms!(
+        nothing, nothing, x, w, GrabState(), Inf, (), w.cache))
+    cost=energy_at_rest()
+    for _ in 1:budget
+        copyto!(saved, x)
+        accepted=false
+        for gain in (1, 4, 16, 64)
+            w.p.mem_stiffness .*= gain
+            w.p.mem_compliance ./= gain
+            try
+                minimize!(x, w, GrabState(), 1)
+            finally
+                _restore_membrane!(w, gain)
+            end
+            if _edge_strain_ok(m, w) && _bonds_closed(m, w.bonds)
+                next=energy_at_rest()
+                if next<cost
+                    cost=next
+                    isnothing(motion) || sample_motion!(motion, x)
+                    accepted=true
+                    break
+                end
+            end
+            copyto!(x, saved)
+        end
+        accepted || break
+    end
+    return nothing
+end
+
+function _relax_stack!(m, w, original, budget, motion)
+    checkpoint=isnothing(motion) ? 0 : motion.used
+    minimize!(m.positions, w, GrabState(), budget; motion)
+    _edge_strain_ok(m, w) && _bonds_closed(m, w.bonds) && return
+    # No rejected frames should enter a rendered path or a motion audit.
+    copyto!(m.positions, original.positions)
+    isnothing(motion) || (motion.used=checkpoint)
+    _check_edge_strain(m, w)
+    _check_bonds(m, w.bonds)
+    _ease_release!(m, w, motion, budget)
+end
+
 function compress(b, press, motion = nothing, refine = false)
     m=press && refine ? refined_pressure_mesh(b) : deepcopy(b.mesh)
     if !isnothing(motion)
@@ -128,6 +175,10 @@ function compress(b, press, motion = nothing, refine = false)
     # A freshly divided panel can unload through a large angle. Give
     # contact time to settle without changing existing document trajectories.
     budget=any(s->s.bounded, b.scores) ? 128 : (press ? 40 : 20)
-    minimize!(m.positions, w, GrabState(), budget; motion)
+    if !press && w.gap<=COMPACT_GAP && _edge_strain_ok(m, w) && _bonds_closed(m, w.bonds)
+        _relax_stack!(m, w, b.mesh, budget, motion)
+    else
+        minimize!(m.positions, w, GrabState(), budget; motion)
+    end
     return bench_result(b, m, w)
 end

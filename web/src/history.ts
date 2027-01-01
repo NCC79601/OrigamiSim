@@ -47,7 +47,7 @@ export function stepName(op: Op): string {
     case 'move':
       return op.path[0]?.length === 1 ? 'Move finger' : 'Move fingers together';
     case 'iron':
-      return 'Press stack';
+      return op.keep ? 'Press and hold' : 'Press stack';
     case 'dab':
       return 'Press locally';
     case 'hold':

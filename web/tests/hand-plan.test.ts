@@ -432,3 +432,125 @@ it('requests temporary support for one Feather path only', () => {
     });
   }
 });
+
+it('restores an editable arc after rejection, preserving the other moving and stationary fingers', () => {
+  const plan = new HandPlan();
+  const mid: Delta = [0.02, 0.01, 0.02];
+  const finish: Delta = [-0.02, 0, 0.005];
+  plan.arc = true;
+  plan.set(0, mid);
+  plan.set(2, [-0.01, 0, 0.02]);
+  expect(plan.add(3)).toBe(true);
+  plan.set(0, [0.08, 0, 0.004]);
+  plan.set(2, finish);
+  const origin = new Vector3();
+  const original = plan.trail(0, origin);
+  const send = vi.fn(() => true);
+  expect(plan.submit(3, send, 'light')).toBe(true);
+  expect(plan.steps).toBe(0);
+  expect(plan.submit(3, send, 'light')).toBe(false);
+  expect(plan.restoreRejected(3)).toBe(true);
+  expect(plan.restoreRejected(3)).toBe(false);
+  expect(plan.steps).toBe(1);
+  expect(plan.arc).toBe(true);
+  expect(plan.trail(0, origin)).toEqual(original);
+  expect(send).toHaveBeenCalledTimes(1);
+  const shorter: Delta = [0.04, 0, 0.004];
+  plan.set(0, shorter);
+  expect(
+    plan.submit(3, (command) => {
+      if (command.type !== 'commit' || command.op.op !== 'move') throw Error('Wrong draft type');
+      expect(command.op.path).toHaveLength(10);
+      expect(command.op.path[4]?.[0]).toEqual(mid);
+      expect(command.op.path[9]).toEqual([shorter, [0, 0, 0], finish]);
+      return true;
+    }),
+  ).toBe(true);
+});
+
+it('abandons an outstanding draft on a changed mesh, gesture, grip count, mode or history edit', () => {
+  const submitted = () => {
+    const plan = new HandPlan();
+    plan.set(0, [0.02, 0, 0]);
+    expect(plan.add(2)).toBe(true);
+    plan.set(0);
+    expect(plan.submit(2, () => true)).toBe(true);
+    return plan;
+  };
+  const plan = submitted();
+  expect(plan.restoreRejected(2)).toBe(true);
+  expect(plan.trail(0, new Vector3()).map((p) => p.x)).toEqual([0, 0.02, 0]);
+  const reset = submitted();
+  reset.clear();
+  expect(reset.restoreRejected(2)).toBe(false);
+  const fresh = submitted();
+  fresh.set(1, [0, 0, 0.01]);
+  expect(fresh.restoreRejected(2)).toBe(false);
+  expect(fresh.goal(1, new Vector3())?.z).toBe(0.01);
+  const changed = submitted();
+  expect(changed.restoreRejected(1)).toBe(false);
+  expect(changed.restoreRejected(2)).toBe(false);
+  const switched = submitted();
+  switched.arc = true;
+  expect(switched.restoreRejected(2)).toBe(false);
+  const history = submitted();
+  expect(
+    history.resume(
+      [
+        [
+          [0, 0.04, 0],
+          [0, 0, 0],
+        ],
+      ],
+      2,
+    ),
+  ).toBe(true);
+  expect(history.restoreRejected(2)).toBe(false);
+  expect(history.goal(0, new Vector3())?.y).toBe(0.04);
+});
+
+it('edits the original arc control, not its ten samples, and retains the final target', () => {
+  const plan = new HandPlan();
+  const contact = new Vector3(0.1, 0.02, 0);
+  const finish: Delta = [0.06, 0, 0];
+  plan.arc = true;
+  plan.set(0, [0.03, 0, 0.02]);
+  expect(plan.add(2)).toBe(true);
+  expect(plan.waypoints(0, contact)).toEqual([]);
+  plan.set(0, finish);
+  expect(plan.waypoints(1, contact)).toEqual([]);
+  expect(plan.waypoints(0, contact)).toEqual([{ point: new Vector3(0.13, 0.02, 0.02), step: 0 }]);
+  plan.moveWaypoint(0, 0, [0.03, 0, 0.012]);
+  const trail = plan.trail(0, contact);
+  expect(trail).toHaveLength(11);
+  expect(trail[5]?.z).toBe(0.012);
+  expect(trail[10]).toEqual(contact.clone().add(new Vector3(...finish)));
+});
+
+it('adjusts just one step of a rejected path without altering the submitted command', () => {
+  const plan = new HandPlan();
+  const origin = new Vector3();
+  plan.set(1, [0, 0, 0.01]);
+  plan.set(0, [0.02, 0, 0]);
+  plan.add(2);
+  plan.set(0, [0.04, 0, 0]);
+  plan.add(2);
+  plan.set(1, [0, 0, 0.03]);
+  plan.set(0, [0.06, 0, 0]);
+  const paths: Delta[][][] = [];
+  const send = (command: import('../src/protocol').Command) => {
+    if (command.type !== 'commit' || command.op.op !== 'move') throw Error('Wrong draft type');
+    paths.push(command.op.path);
+    return true;
+  };
+  expect(plan.waypoints(1, origin)).toHaveLength(1);
+  expect(plan.submit(2, send)).toBe(true);
+  expect(plan.restoreRejected(2)).toBe(true);
+  plan.moveWaypoint(0, 1, [0.03, 0.01, 0]);
+  expect(plan.submit(2, send)).toBe(true);
+  expect(paths[0]?.[1]?.[0]).toEqual([0.04, 0, 0]);
+  expect(paths[1]?.[1]?.[0]).toEqual([0.03, 0.01, 0]);
+  expect(paths[1]?.[1]?.[1]).toEqual(paths[0]?.[1]?.[1]);
+  expect(paths[1]?.[0]).toEqual(paths[0]?.[0]);
+  expect(paths[1]?.[2]).toEqual(paths[0]?.[2]);
+});

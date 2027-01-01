@@ -25,6 +25,20 @@
     for bad in ((; radius = 0.081), (; path = []), (; path = fill(V(0, 0), 601)))
         @test_throws ArgumentError O.read_op(wire(merge(O.record(op), bad)))
     end
+    partial=O.Iron(op.path, op.radius, true)
+    @test O.read_op(wire(O.record(partial))).keep
+    @test !haskey(O.record(op), :keep)
+    @test !O.read_op(wire((; O.record(op)..., keep = false))).keep
+    @test_throws ArgumentError O.read_op(wire((; O.record(op)..., keep = 1)))
+    paused=O.append_op(h, partial)
+    a=O.active(paused)
+    @test a.grips==b.grips && a.anchors==b.anchors
+    @test a.mesh.positions[a.mesh.pinned]==saved[b.mesh.pinned]
+    @test maximum(last, a.mesh.positions)<maximum(last, saved)
+    @test O._edge_strain_ok(a.mesh, O.ShellWork(a.mesh, a))
+    @test O.active(O.read_history(wire(O.document(paused)))).mesh.positions==a.mesh.positions
+    @test O.advance(a, partial).grips==b.grips
+    @test isempty(O.advance(a, op).grips)
     h=O.append_op(h, op)
     c=O.active(h)
     @test b.mesh.positions==saved
@@ -52,7 +66,11 @@ end
     O._iron_memory!(m, path, 0.03, falses(4))
     O._iron_memory!(m, [O.PointUV(0, 0.05)], 0.01, loaded)
     @test only(m.crease_kinds)==O.FLAT
-    O._iron_memory!(m, path, 0.03, loaded)
+    x[4]=X(0, 0.05, 0.01)
+    O._iron_memory!(m, path, 0.03, loaded; seated = true)
+    @test only(m.crease_kinds)==O.FLAT
+    x[4]=X(0, 0.05, 0.001)
+    O._iron_memory!(m, path, 0.03, loaded; seated = true)
     @test only(m.crease_kinds)==O.PRESSED
     @test only(m.rest_angles)≈O.dihedral_angle(x...)
     x[4]=X(0, -0.05, 0)

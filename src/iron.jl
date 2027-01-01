@@ -14,8 +14,60 @@ function _iron_path(m, op)
     return path
 end
 
-function _iron_load!(m, b, active, motion)
+# A held brush covers a material area. Lumping one third of each triangle
+# at its corners keeps total pressure independent of local subdivision.
+function _pad_load(m, w, active, rate)
+    stiffness=zeros(length(active))
+    for (t, tri) in pairs(m.triangles)
+        share=rate*w.p.rest_tri_area[t]/3
+        for v in tri
+            active[v] && (stiffness[v]+=share)
+        end
+    end
+    return stiffness
+end
+
+function _iron_work(m, b)
     w=ShellWork(m, b; gap = COMPACT_GAP)
+    for e in eachindex(m.rest_angles)
+        w.p.hinge_stiffness[e]*=abs(m.rest_angles[e])>0.5 ? 0.0025 : 0.005
+    end
+    return w
+end
+
+const SEATED_BEND_HEIGHT=0.002
+
+function _held_iron!(m, b, active, motion)
+    w=_iron_work(m, b)
+    ids=findall(active)
+    isempty(ids) && throw(ArgumentError("Brush over free paper or widen the stroke."))
+    springs=GrabState[]
+    for at in b.grips
+        v=bench_node(m, at)
+        p=m.positions[v]
+        target=active[v] ? Offset3(p[1], p[2], 0.0005) : p
+        push!(springs, GrabState(true, v, target, 22.0))
+    end
+    top=0.0006
+    start=max(top, maximum(i->last(m.positions[i]), ids))
+    stiffness=_pad_load(m, w, active, 1.5e6)
+    saved=similar(m.positions)
+    level=Inf
+    for z in range(start, top; length = clamp(ceil(Int, (start-top)/0.003)+1, 5, 40))
+        lid=CompliantPlaten(z, stiffness, active)
+        _pressure_trial!(
+            m, w, saved, lid, springs, motion; initial_steps = 10, min_gap = 1e-9) || break
+        level=z
+    end
+    _check_bonds(m, w.bonds)
+    level<=top || level<start ||
+        throw(ArgumentError("The stack cannot move here. Shift a finger or narrow the brush."))
+    return BitVector([active[i] && level<last(p)<=SEATED_BEND_HEIGHT
+                      for (i, p) in pairs(m.positions)])
+end
+
+function _iron_load!(m, b, active, motion)
+    w=_iron_work(m, b)
     # The grip resists lateral slip but can settle as the lid descends.
     springs=GrabState[]
     for at in b.grips
@@ -29,9 +81,6 @@ function _iron_load!(m, b, active, motion)
         p=m.positions[i]
         push!(springs, GrabState(true, i, Offset3(p[1], p[2], 0.0005), 0.5))
     end
-    for e in eachindex(m.rest_angles)
-        w.p.hinge_stiffness[e]*=abs(m.rest_angles[e])>0.5 ? 0.0025 : 0.005
-    end
     loaded=falses(length(m.positions))
     top=0.0006
     start=max(top, maximum(i->last(m.positions[i]), ids))
@@ -44,19 +93,20 @@ function _iron_load!(m, b, active, motion)
         end
     end
     maximum(i->last(m.positions[i]), ids)<=0.012 ||
-        throw(ArgumentError("The stack is blocked. Ease the grip or release a raised pin."))
+        throw(ArgumentError("The stack is blocked. Try Keep holding and press in smaller passes."))
     _check_edge_strain(m, w)
     _check_bonds(m, w.bonds)
     return loaded
 end
 
-function _iron_memory!(m, path, radius, loaded)
+function _iron_memory!(m, path, radius, loaded; seated = false)
     # Both sides of a tight bend can carry a reaction. Only transfer it
     # across the compressed stack in the actual footprint of the stroke.
     work=PointUV[_table_xy(m.positions[i]) for i in findall(loaded)]
     for (e, edge) in pairs(m.hinge_edges)
         i, j, k, l=edge
         all(v->m.pinned[v], edge) && continue
+        seated && any(v->last(m.positions[v])>SEATED_BEND_HEIGHT, edge) && continue
         mid=_table_xy((m.positions[i]+m.positions[j])/2)
         under_brush(mid, path, radius) || continue
         any(v->loaded[v], edge) || any(p->sum(abs2, mid-p)<=radius^2, work) || continue
@@ -77,6 +127,12 @@ function advance(b::BenchState, op::Iron, motion = nothing)
     active=BitVector([!m.pinned[i] &&
                           under_brush(_table_xy(m.positions[i]), path, op.radius)
                       for i in eachindex(m.positions)])
+    if op.keep
+        loaded=_held_iron!(m, b, active, motion)
+        _iron_memory!(m, path, op.radius, loaded; seated = true)
+        held=bench_result(b, m, ShellWork(m, b; gap = COMPACT_GAP))
+        return _gripped(held, b.grips)
+    end
     loaded=_iron_load!(m, b, active, motion)
     _iron_memory!(m, path, op.radius, loaded)
     w=ShellWork(m, b; gap = COMPACT_GAP)
