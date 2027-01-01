@@ -146,6 +146,14 @@ pin or a blocked stack can prevent the press. The fingers stay in place
 so you can move the obstructing layer and retry. A seated bend may spring
 back after the pressure is removed.
 
+When folding across a narrow panel, the supported hand can sample a
+finer strip at the bend. Release any elevated pins and choose **Press down**.
+If the stack stalls, the tool retries once by squeezing new bends already
+past 90° before lowering the platen. To work only a short section, use
+**Squeeze** while holding the pocket open. An old
+pressed crease that opens flat under load retains a shallow signed bias.
+An unloaded crease keeps its previous memory.
+
 To squeeze a fold in the air, choose **Together → Pinch**. Select numbered
 contacts in pairs by clicking them or pressing 1 through 8. Click either
 partner again to remove a pair. Choose a vertical gap smaller than the

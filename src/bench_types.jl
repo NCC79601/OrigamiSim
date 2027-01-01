@@ -82,6 +82,10 @@ struct MoveHands
     swept::Bool
     glide::Bool
     force_only::Bool
+    narrow::Bool
+end
+function MoveHands(path, touch, steady, adaptive, swept, glide, force_only)
+    MoveHands(path, touch, steady, adaptive, swept, glide, force_only, false)
 end
 function MoveHands(path, touch, steady, adaptive, swept, glide)
     MoveHands(path, touch, steady, adaptive, swept, glide, false)
@@ -107,7 +111,9 @@ struct SeatSheet
     gap::Float64
     verified::Bool
     transmit::Bool
+    rework::Bool
 end
+SeatSheet(touch, gap, verified, transmit) = SeatSheet(touch, gap, verified, transmit, false)
 SeatSheet(touch, gap, verified) = SeatSheet(touch, gap, verified, false)
 SeatSheet(touch, gap) = SeatSheet(touch, gap, false)
 struct Pinch

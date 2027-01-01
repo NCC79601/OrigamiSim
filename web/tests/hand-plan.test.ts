@@ -196,6 +196,7 @@ it('uses the current grip strength for the staged move and subsequent seat', () 
       touch,
       verified: true,
       transmit: true,
+      rework: true,
     });
     expect(heldPress({ grips, anchors: [pin] }, touch)).toEqual({
       op: 'seat',
@@ -203,6 +204,7 @@ it('uses the current grip strength for the staged move and subsequent seat', () 
       touch,
       verified: true,
       transmit: true,
+      rework: true,
     });
     expect(heldPress({ grips: [], anchors: [] }, touch)).toBeNull();
   }
@@ -212,6 +214,7 @@ it('uses the current grip strength for the staged move and subsequent seat', () 
     touch: 'firm',
     verified: true,
     transmit: true,
+    rework: true,
   });
 });
 
@@ -411,6 +414,7 @@ it('records a single-finger arc with its exact waypoint and reopens the ten targ
     glide: true,
     forceOnly: true,
     steady: true,
+    narrow: true,
     adaptive: true,
     path,
     touch: 'light',
@@ -450,6 +454,7 @@ it('keeps one-finger steps tied to the same grip count and drops them on cancell
       glide: true,
       forceOnly: true,
       steady: true,
+      narrow: true,
       adaptive: true,
       path: [[[0, 0, 0.01]], [[0, 0, 0.03]]],
     },
@@ -491,6 +496,7 @@ it('requests the same temporary support for each single-finger path', () => {
         touch,
         path: [[[0, 0, 0.02]]],
         steady: true,
+        narrow: true,
         adaptive: true,
       },
     });

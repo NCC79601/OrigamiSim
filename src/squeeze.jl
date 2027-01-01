@@ -101,6 +101,11 @@ function advance(b::BenchState, op::Squeeze, motion = nothing)
     all(p->all(0 .<= p .<= bounds .+ PIN_EPSILON), op.path) ||
         throw(ArgumentError("Press within the sheet."))
     indices=_squeezed_edges(m, op, b.bonds)
+    _squeeze_patch!(b, m, indices, motion)
+    return _gripped(bench_result(b, m, ShellWork(m, b; gap = COMPACT_GAP)), b.grips)
+end
+
+function _squeeze_patch!(b, m, indices, motion)
     edges=m.hinge_edges[indices]
     lengths=[norm(m.rest_uv[i]-m.rest_uv[j]) for (i, j, _, _) in edges]
     w=_iron_work(m, b)
@@ -130,5 +135,5 @@ function advance(b::BenchState, op::Squeeze, motion = nothing)
         m.rest_angles[e]=theta
     end
     moved || throw(ArgumentError("This bend cannot close further. Move a grip or a pin."))
-    return _gripped(bench_result(b, m, ShellWork(m, b; gap = w.gap)), b.grips)
+    return m
 end

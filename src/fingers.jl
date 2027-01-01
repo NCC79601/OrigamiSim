@@ -26,7 +26,10 @@ function read_move(raw)
     glide=flag(raw, "glide")
     glide && !swept && throw(ArgumentError("Gliding requires a swept move."))
     force_only && !glide && throw(ArgumentError("Force-only moves require swept gliding."))
-    return MoveHands(path, touch, steady, adaptive, swept, glide, force_only)
+    narrow=flag(raw, "narrow")
+    narrow && !(adaptive && force_only) &&
+        throw(ArgumentError("Narrow sampling requires an adaptive force-only move."))
+    return MoveHands(path, touch, steady, adaptive, swept, glide, force_only, narrow)
 end
 
 # Lower the *incremental* resistance of worked creases during manipulation.
@@ -82,7 +85,7 @@ function advance(b::BenchState, op::MoveHands, motion = nothing)
            !isempty(b.anchors)
     surface=b.mesh
     if steady && op.adaptive
-        sample=op.force_only ? _reach_strip : _taut_band
+        sample=op.narrow ? _narrow_strip : op.force_only ? _reach_strip : _taut_band
         surface=sample(b.mesh, only(ids), op.path)
     end
     m=_private_patch(b, surface)

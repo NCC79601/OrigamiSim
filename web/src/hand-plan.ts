@@ -213,7 +213,7 @@ export class HandPlan {
   submit(count: number, send: (command: Command) => boolean, touch?: Touch) {
     if (this.problem(count)) return false;
     const path = this.path(count);
-    const support = count === 1 ? { steady: true, adaptive: true } : {};
+    const support = count === 1 ? { steady: true, adaptive: true, narrow: true } : {};
     if (
       !path ||
       !send({
@@ -259,7 +259,14 @@ export function touchSetting(value: string): Touch | undefined {
 /** Resolve a held press without silently increasing force under fixed pins. */
 export function heldPress(bench: Pick<Bench, 'grips' | 'anchors'>, touch?: Touch): Op | null {
   if (!bench.grips?.length) return null;
-  return { op: 'seat', touch: touch ?? 'firm', gap: 0.0016, verified: true, transmit: true };
+  return {
+    op: 'seat',
+    touch: touch ?? 'firm',
+    gap: 0.0016,
+    verified: true,
+    transmit: true,
+    rework: true,
+  };
 }
 
 /** Measured vertical clearance of the sheet in millimetres. */

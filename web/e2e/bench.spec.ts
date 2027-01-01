@@ -1218,6 +1218,7 @@ test('stage several fingers, press one down and keep the other hand', async ({ p
     touch: 'firm',
     verified: true,
     transmit: true,
+    rework: true,
   });
   expect(current().state.document?.ops.at(-1)).not.toHaveProperty('balanced');
   await page.locator('#flip').click();
@@ -1356,6 +1357,7 @@ test('steer soft fingers through two steps and pinch a pair on the sheet', async
     touch: 'soft',
     verified: true,
     transmit: true,
+    rework: true,
   });
   expect(current().info.grips).toEqual([]);
 });
@@ -1727,6 +1729,7 @@ test('single-finger Arc survives save, reload, history adjustment and press down
     touch: 'soft',
     verified: true,
     transmit: true,
+    rework: true,
   });
   expect(current().info.grips).toEqual([]);
 });
@@ -1930,6 +1933,7 @@ test('one pinned arc samples a free oblique bend without setting a crease', asyn
     swept: true,
     glide: true,
     forceOnly: true,
+    narrow: true,
     adaptive: true,
     steady: true,
   });
@@ -1968,6 +1972,7 @@ test('aim at a pin from Hold and press the resulting free bend without drawing a
   expect(current().state.document?.ops.at(-1)).toMatchObject({
     op: 'move',
     forceOnly: true,
+    narrow: true,
     adaptive: true,
   });
   expect(current().info.imprints).toEqual([]);

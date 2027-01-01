@@ -84,7 +84,7 @@ end
 
 # Use squared excess reach, affine along an unstrained material edge.
 # Existing tucks cannot take this load if the grip is slack across them.
-function _reach_strip(m, v, path)
+function _reach_strip(m, v, path, narrow = false)
     x, uv=m.positions, m.rest_uv
     room=min(32, DENSE_LIMIT-length(x))
     offset=only(last(path))
@@ -99,11 +99,16 @@ function _reach_strip(m, v, path)
     levels=sort!(unique([d for d in field if PIN_EPSILON<abs(d)<=ADAPT_ALTITUDE]); by = abs)
     pushfirst!(levels, 0.0)
     append!(levels, (ADAPT_ALTITUDE/2, -ADAPT_ALTITUDE/2, ADAPT_ALTITUDE, -ADAPT_ALTITUDE))
+    height=narrow ? PIN_LOCAL_ALTITUDE/2 : PIN_LOCAL_ALTITUDE
+    endpoint=narrow ? height : PIN_EPSILON
     for level in Iterators.take(levels, 12)
         cuts=Dict{NTuple{2, Int}, Float64}()
         for (i, j) in edges
             a, b=field[i]-level, field[j]-level
-            a*b<0 && min(abs(a), abs(b))>PIN_EPSILON || continue
+            a*b<0 && min(abs(a), abs(b))>endpoint || continue
+            # Grazing edges in a tucked layer can pick up several
+            # spurious intersections beside an existing junction.
+            narrow && abs(a-b)<0.2*norm(uv[i]-uv[j]) && continue
             t=a/(a-b)
             p=x[i]+t*(x[j]-x[i])
             q=uv[i]+t*(uv[j]-uv[i])
@@ -114,8 +119,15 @@ function _reach_strip(m, v, path)
         isempty(cuts) && return m
         length(cuts)<=room || continue
         out=_adapt_edges(
-            m, edges, cuts; limit = DENSE_LIMIT, min_altitude = PIN_LOCAL_ALTITUDE)
+            m, edges, cuts; limit = DENSE_LIMIT, min_altitude = height)
         isnothing(out) || return out
     end
     return m
+end
+
+# Keep the normal resolution wherever it succeeds. A single thin
+# triangle across an older bend can otherwise reject the entire band.
+function _narrow_strip(m, v, path)
+    out=_reach_strip(m, v, path)
+    return out===m ? _reach_strip(m, v, path, true) : out
 end

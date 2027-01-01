@@ -22,8 +22,7 @@ end
 # The low bit denotes pressure from above, the next bit from below.
 _opposed_support(a, b) = (a&1!=0 && b&2!=0) || (a&2!=0 && b&1!=0)
 
-# Tiny elements can span the full bend without touching both plates.
-function _seat_zone(m, top, residual, w = nothing)
+function _seat_reactions(m, top, residual, w)
     threshold=max(1e-5, 10residual)/TABLE_K
     direct=[m.pinned[i] ? 0 : last(p)>top+threshold ? 1 : last(p)<-threshold ? 2 : 0
             for (i, p) in pairs(m.positions)]
@@ -40,6 +39,29 @@ function _seat_zone(m, top, residual, w = nothing)
             direct[i]|=last(f)>0 ? 1 : 2
         end
     end
+    return direct, transmit
+end
+
+# Opening a pocket under pressure can flatten an old ridge while
+# closing a new one. Preserve its sign and the same bias as unfolding.
+function _open_memory!(m, direct)
+    for (e, ids) in pairs(m.hinge_edges)
+        m.crease_kinds[e]==PRESSED && abs(m.rest_angles[e])>pi/2 || continue
+        any(i->direct[i]!=0, ids) || continue
+        abs(_bend_angle(m, e))<=0.32 || continue
+        m.rest_angles[e]=copysign(0.32, m.rest_angles[e])
+    end
+end
+
+function _rework_open!(m, top, w, residual)
+    direct, loaded=_seat_reactions(m, top, residual, w)
+    loaded && _open_memory!(m, direct)
+    return nothing
+end
+
+# Tiny elements can span the full bend without touching both plates.
+function _seat_zone(m, top, residual, w = nothing)
+    direct, transmit=_seat_reactions(m, top, residual, w)
     near=copy(direct)
     for (i, j, k) in m.triangles
         load=direct[i]|direct[j]|direct[k]
@@ -131,8 +153,7 @@ function _check_plate!(m, w, top, springs, motion)
         empty!(springs)
         residual=_plate_balance!(m, w, top, springs, 240, motion)
     end
-    _in_seat(m.positions, top) && residual<=SEAT_RESIDUAL ||
-        throw(ArgumentError("The paper has not settled under pressure. Move a grip or release a pin."))
+    _in_seat(m.positions, top) && residual<=SEAT_RESIDUAL || return nothing
     return residual
 end
 
@@ -183,11 +204,16 @@ function _seat_load!(m, b, op, motion)
             springs, motion, strain_uv = m.rest_uv, glide = true)
     end
     residual=_check_plate!(m, w, top, springs, motion)
+    isnothing(residual) && return nothing
     _check_edge_strain(m, w)
     _check_bonds(m, w.bonds)
     _seated_memory!(m, top, residual)
     indices=_seat_zone(m, top, residual, op.transmit ? w : nothing)
     w=_close_seated!(m, b, w, top, indices, motion)
+    if op.rework
+        loaded=isempty(indices) ? residual : sqrt(maximum(_normsq, w.gradient))
+        _rework_open!(m, top, w, loaded)
+    end
 
     # Rebuild all hinge data from the accepted memory. The unloaded solve
     # has no finger or lid forces and uses the same material and clearance.
@@ -202,11 +228,37 @@ function _seat_load!(m, b, op, motion)
     return result
 end
 
+# A vertical platen cannot always finish rolling an overhanging bend.
+# Only squeeze fresh, already sharp hinges in the original held shape.
+# Failed trial geometry must never determine the retry's footprint.
+function _rolling_bends(m, bonds)
+    indices=Int[]
+    for (e, ids) in pairs(m.hinge_edges)
+        m.crease_kinds[e]==FLAT && iszero(m.rest_angles[e]) || continue
+        all(i->m.pinned[i], ids) && continue
+        abs(_bend_angle(m, e))>pi/2 || continue
+        !isempty(bonds) && _clamped_turn(m, e, bonds) && continue
+        push!(indices, e)
+    end
+    return indices
+end
+
 function verified_seat(b::BenchState, op::SeatSheet, motion = nothing)
     isempty(b.grips) && throw(ArgumentError("Hold the paper first."))
     checkpoint=isnothing(motion) ? 0 : motion.used
     try
-        return _seat_load!(deepcopy(b.mesh), b, op, motion)
+        result=_seat_load!(deepcopy(b.mesh), b, op, motion)
+        if isnothing(result) && op.rework
+            indices=_rolling_bends(b.mesh, b.bonds)
+            if !isempty(indices)
+                isnothing(motion) || (motion.used=checkpoint)
+                m=_squeeze_patch!(b, deepcopy(b.mesh), indices, motion)
+                result=_seat_load!(m, b, op, motion)
+            end
+        end
+        isnothing(result) &&
+            throw(ArgumentError("The paper has not settled under pressure. Move a grip or release a pin."))
+        return result
     catch
         isnothing(motion) || (motion.used=checkpoint)
         rethrow()

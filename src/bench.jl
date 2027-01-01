@@ -218,6 +218,7 @@ function record(op::MoveHands)
     op.swept && (r=merge(r, (; swept = true)))
     op.glide && (r=merge(r, (; glide = true)))
     op.force_only && (r=merge(r, (; forceOnly = true)))
+    op.narrow && (r=merge(r, (; narrow = true)))
     return op.touch==:firm ? r : merge(r, (; touch = string(op.touch)))
 end
 record(op::Squeeze) = (; op = "squeeze", path = map(Tuple, op.path), radius = op.radius)
