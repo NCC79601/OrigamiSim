@@ -101,25 +101,74 @@ function advance(b::BenchState, op::Squeeze, motion = nothing)
     all(p->all(0 .<= p .<= bounds .+ PIN_EPSILON), op.path) ||
         throw(ArgumentError("Press within the sheet."))
     indices=_squeezed_edges(m, op, b.bonds)
-    _squeeze_patch!(b, m, indices, motion)
+    _squeeze_patch!(b, m, indices, motion; retry = true)
     return _gripped(bench_result(b, m, ShellWork(m, b; gap = COMPACT_GAP)), b.grips)
 end
 
-function _squeeze_patch!(b, m, indices, motion)
+# When a short edge saturates, support the held material over the same
+# 20 mm footprint as a coordinated grip. Lump pressure by triangle area
+# so adding samples at a fingertip does not multiply its support.
+function _squeeze_support!(fingers, m, w)
+    centres=[s.vertex for s in fingers]
+    append!(centres, findall(m.pinned))
+    stiffness=_pad_load(m, w, .!m.pinned, 1e7)
+    x=m.positions
+    for i in eachindex(x)
+        iszero(stiffness[i]) && continue
+        r2=minimum(j->_normsq(x[i]-x[j]), centres)
+        r2<0.020^2 || continue
+        k=stiffness[i]*(1-r2/0.020^2)^2
+        push!(fingers, GrabState(true, i, x[i], k))
+    end
+    return fingers
+end
+
+struct SupportedRidge
+    ridge::RidgeLoad
+    edges::Vector{NTuple{2, Int}}
+    uv::Vector{PointUV}
+end
+
+function springs!(g, H, x, s::SupportedRidge)
+    return springs!(g, H, x, s.ridge)+_grip_strain!(g, H, x, s.edges, s.uv)
+end
+
+# A stalled trial can contain accepted intermediate steps. Restore the
+# positions and the playback cursor before changing support. Never retry a
+# failed contact or strain check or write the failed trial's crease memory.
+function _squeeze_patch!(b, m, indices, motion; retry = false)
+    checkpoint=isnothing(motion) ? 0 : motion.used
+    _squeeze_trial!(b, m, indices, motion, false) && return m
+    if retry
+        copyto!(m.positions, b.mesh.positions)
+        isnothing(motion) || (motion.used=checkpoint)
+        _squeeze_trial!(b, m, indices, motion, true) && return m
+    end
+    isnothing(motion) || (motion.used=checkpoint)
+    throw(ArgumentError("This bend cannot close further. Move a grip or a pin."))
+end
+
+function _squeeze_trial!(b, m, indices, motion, supported)
     edges=m.hinge_edges[indices]
     lengths=[norm(m.rest_uv[i]-m.rest_uv[j]) for (i, j, _, _) in edges]
-    w=_iron_work(m, b)
+    w=supported ? first(soft_work(m, b, :light)) : _iron_work(m, b)
     fingers=GrabState[]
     for at in b.grips
         v=bench_node(m, at)
-        push!(fingers, GrabState(true, v, m.positions[v], 24.0))
+        push!(fingers, GrabState(true, v, m.positions[v], supported ? 160.0 : 24.0))
     end
     _check_edge_strain(m, w)
+    if supported
+        _squeeze_support!(fingers, m, w)
+        isfinite(_grip_strain!(
+            nothing, nothing, m.positions, w.contact.edges, m.rest_uv)) || return false
+    end
     # Freeze the footprint across the line search. The pad only loads the
     # sheet during this gesture; any memory comes from actual closing work.
     for step in 1:10
         load=RidgeLoad(fingers, edges, lengths, 0.04*step)
-        minimize!(m.positions, w, GrabState(), 10; springs = load,
+        springs=supported ? SupportedRidge(load, w.contact.edges, m.rest_uv) : load
+        minimize!(m.positions, w, GrabState(), 10; springs, glide = supported,
             motion, min_gap = 1e-9, strain_uv = m.rest_uv)
     end
     _check_edge_strain(m, w)
@@ -134,6 +183,5 @@ function _squeeze_patch!(b, m, indices, motion)
         m.crease_kinds[e]==FLAT && (m.crease_kinds[e]=PRESSED)
         m.rest_angles[e]=theta
     end
-    moved || throw(ArgumentError("This bend cannot close further. Move a grip or a pin."))
-    return m
+    return moved
 end
