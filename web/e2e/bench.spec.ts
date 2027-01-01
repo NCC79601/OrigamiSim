@@ -1732,3 +1732,57 @@ test('Press stack cancels without releasing and commits one reversible pass with
   expect(current().info.anchors).toEqual(pins);
   expect(current().mesh.positions).toEqual(before);
 });
+
+test('one pinned arc samples a free oblique bend without setting a crease', async ({ page }) => {
+  const { step, current } = await freeStudio(page);
+  const el = (id: string) => page.locator(`#${id}`);
+  const box = await page.locator('canvas').boundingBox();
+  if (!box) throw new Error('Missing paper view');
+  const scale = Math.min(0.76 * box.width, 0.8 * box.height, box.height - 140) / 200;
+  const at = (a: number, b: number) =>
+    [
+      box.x + box.width / 2 + (a - 100) * scale,
+      box.y + box.height / 2 + (100 - b) * scale,
+    ] as const;
+  await el('view-orientation').click();
+  await el('view-front').click();
+  await el('pin').click();
+  await page.mouse.click(...at(190, 190));
+  await step(1);
+  await el('hold').click();
+  await page.mouse.click(...at(0.45, 0.45));
+  await step(2);
+  const before = current();
+  await el('together').check();
+  await el('handAction').selectOption('arc');
+  await el('touch').selectOption('feather');
+  const hand = await page.locator('[data-hand="1"]').boundingBox();
+  if (!hand) throw new Error('Missing hand');
+  const x = Math.round(hand.x + hand.width / 2),
+    y = Math.round(hand.y + hand.height / 2);
+  for (const t of [0.5, 1]) {
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 160 * t * scale, y - 80 * t * scale, { steps: 4 });
+    if (t === 0.5) await page.mouse.wheel(0, -89 * 25);
+    await page.mouse.up();
+    if (t === 0.5) await el('addStep').click();
+  }
+  await el('moveTogether').click();
+  await step(3);
+  const moved = current();
+  expect(moved.state.document?.ops.at(-1)).toMatchObject({
+    op: 'move',
+    adaptive: true,
+    steady: true,
+  });
+  expect(moved.info.imprints).toEqual([]);
+  expect(moved.info.anchors).toEqual(before.info.anchors);
+  expect(moved.mesh.uvs.length).toBeGreaterThan(before.mesh.uvs.length);
+  await el('undo').click();
+  await expect(el('count')).toHaveText('2 / 3');
+  expect(current().mesh.uvs).toEqual(before.mesh.uvs);
+  await el('redo').click();
+  await step(3);
+  expect(current().mesh.positions).toEqual(moved.mesh.positions);
+});

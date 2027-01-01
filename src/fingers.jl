@@ -19,7 +19,9 @@ function read_move(raw)
     steady=flag(raw, "steady")
     steady && (touch!=:feather || length(first(path))!=1) &&
         throw(ArgumentError("Steady a single Feather grip."))
-    return MoveHands(path, touch, steady)
+    adaptive=flag(raw, "adaptive")
+    adaptive && !steady && throw(ArgumentError("Sampling needs a steady grip."))
+    return MoveHands(path, touch, steady, adaptive)
 end
 
 # Lower the *incremental* resistance of worked creases during manipulation.
@@ -59,14 +61,16 @@ function advance(b::BenchState, op::MoveHands, motion = nothing)
     ids=[bench_node(b.mesh, at) for at in b.grips]
     !isempty(ids) && all(f->length(f)==length(ids), op.path) ||
         throw(ArgumentError("Set one target for each held point."))
-    m=deepcopy(b.mesh)
+    steady=op.steady && op.touch==:feather && length(ids)==1 && !isempty(b.anchors)
+    surface=steady && op.adaptive ? _taut_band(b.mesh, only(ids), op.path) : b.mesh
+    m=_private_patch(b, surface)
+    surface===b.mesh || _restart_pressure!(motion, m)
     w, drive, stride=op.touch==:firm ? (finger_work(m, b), 160.0, 0.005) :
                      soft_work(m, b, op.touch)
     saved=similar(m.positions)
     origins=m.positions[ids]
     prev=origins
     springs=Vector{GrabState}(undef, length(ids))
-    steady=op.steady && op.touch==:feather && length(ids)==1 && !isempty(b.anchors)
     steady && _steady_palm!(springs, m, w, only(ids), op.path, stride)
     for offsets in op.path
         dest=origins+offsets

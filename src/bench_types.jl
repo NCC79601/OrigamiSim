@@ -78,7 +78,9 @@ struct MoveHands
     path::Vector{Vector{Offset3}}
     touch::Symbol
     steady::Bool
+    adaptive::Bool
 end
+MoveHands(path, touch, steady) = MoveHands(path, touch, steady, false)
 MoveHands(path, touch) = MoveHands(path, touch, false)
 MoveHands(path) = MoveHands(path, :firm)
 struct MeshLine

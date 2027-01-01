@@ -171,7 +171,7 @@ export class HandPlan {
   submit(count: number, send: (command: Command) => boolean, touch?: Touch) {
     if (this.problem(count)) return false;
     const path = this.path(count);
-    const support = count === 1 && touch === 'feather' ? { steady: true } : {};
+    const support = count === 1 && touch === 'feather' ? { steady: true, adaptive: true } : {};
     if (
       !path ||
       !send({ type: 'commit', op: { op: 'move', path, ...support, ...(touch ? { touch } : {}) } })

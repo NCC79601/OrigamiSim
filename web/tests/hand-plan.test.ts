@@ -427,7 +427,7 @@ it('requests temporary support for one Feather path only', () => {
         op: 'move',
         touch,
         path: [[[0, 0, 0.02]]],
-        ...(touch === 'feather' ? { steady: true } : {}),
+        ...(touch === 'feather' ? { steady: true, adaptive: true } : {}),
       },
     });
   }

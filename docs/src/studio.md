@@ -92,6 +92,9 @@ use **Together**. Drag the numbered markers to set their targets. Click a
 marker to clear its target. Choose **Steps** (one finger) or **Targets**
 (several fingers) and use **Add step** between drags for up to 24 steps.
 With one grip and a pin down, **Feather** steadies the rest of the sheet during a path.
+On a longer path the solver can add mesh samples where the moving fingertip
+starts to pull on stationary material. These samples carry no crease memory
+of their own. A pressure stroke can then set the resulting bend.
 The support fades where the paper needs to move to reach your target. It ends
 when the drag finishes. Choose another strength to let the whole sheet move.
 
