@@ -154,6 +154,7 @@ function show(state: FrameState, mesh: Mesh, start: number) {
   const wasHeld = current?.bench.held || current?.bench.hand;
   const previous = geometry;
   const before = doc?.cursor;
+  if (!element('fraction').hidden) showFraction(false);
   current = state;
   geometry = mesh;
   doc = state.document;
@@ -518,6 +519,26 @@ button('next').onclick = () => {
 button('unlock').onclick = () => {
   scene.layers.clear();
   choose(tool === 'fold' ? 'fold' : current?.bench.grips?.length ? 'hold' : 'grab');
+};
+function fractionLocation() {
+  const at = scene.measurePin(input('numerator').valueAsNumber, input('denominator').valueAsNumber);
+  button('placeFraction').disabled = !at;
+  return at;
+}
+function showFraction(open: boolean) {
+  element('fraction').hidden = !open;
+  button('divide').setAttribute('aria-expanded', String(open));
+  if (open) fractionLocation();
+  else scene.measurePin(0, 0);
+}
+button('divide').onclick = () => showFraction(element('fraction').hidden);
+element('fraction').oninput = fractionLocation;
+element<HTMLFormElement>('fraction').onsubmit = (e) => {
+  e.preventDefault();
+  const at = fractionLocation();
+  if (!at) return;
+  showFraction(false);
+  send({ type: 'commit', op: { op: 'anchor', at, panel: false, exact: true } });
 };
 button('span').onclick = () => {
   const points = current?.bench.anchors

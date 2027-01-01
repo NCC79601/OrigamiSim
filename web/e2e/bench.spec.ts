@@ -80,6 +80,30 @@ async function freeStudio(page: Page) {
   return { count, step, commands, drag, to, current, actual, pull, xy };
 }
 
+test('divide a span in the picked view without drawing a crease', async ({ page }) => {
+  const { step, to, current } = await freeStudio(page);
+  await page.locator('#pin').click();
+  await page.mouse.click(...to(40, 40));
+  await step(1);
+  await expect(page.locator('#divide')).toBeHidden();
+  await page.mouse.click(...to(160, 160));
+  await step(2);
+  await page.locator('#divide').click();
+  await page.locator('#denominator').fill('1');
+  await expect(page.locator('#placeFraction')).toBeDisabled();
+  await page.locator('#denominator').fill('5');
+  await page.locator('#numerator').fill('2');
+  await page.locator('#placeFraction').click();
+  await step(3);
+  const { info } = current();
+  expect(info.anchors).toHaveLength(3);
+  const p = info.anchors[2]?.at;
+  if (!p) throw Error('Missing fraction pin');
+  for (const x of p) expect(x).toBeCloseTo(0.088, 2);
+  expect(info.imprints).toHaveLength(0);
+  await expect(page.locator('#fraction')).toBeHidden();
+});
+
 test('a side view of a held edge stays level and leaves the material untouched', async ({
   page,
 }) => {

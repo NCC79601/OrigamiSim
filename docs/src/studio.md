@@ -146,6 +146,15 @@ pin or a blocked stack can prevent the press. The fingers stay in place
 so you can move the obstructing layer and retry. A seated bend may spring
 back after the pressure is removed.
 
+### Divide the distance between pins
+
+Choose **Pin** and place two point pins in order. Use **Divide** to set
+a fraction of the way from the first pin to the second. The dot previews
+the hit on the visible layer. Choose **Pin here** to add a third pin.
+The ruler measures the straight line between the two pins in space and
+projects the mark onto the paper from the current camera. Use a parallel
+top view for a flat stack. The saved action is an ordinary material pin.
+
 ### Precrease a stack and open the last fold
 
 1. Choose **Grab** and **Hold flat** on an unpinned stack. A temporary
