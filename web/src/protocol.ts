@@ -97,7 +97,8 @@ export interface Bench {
 /** Local registration and release keep exact material coordinates at one pick. */
 export type SpotAction =
   | { op: 'merge'; points: UV[]; stack: true; spot: true }
-  | { op: 'split'; points: [UV]; spot: true; group?: false };
+  | { op: 'split'; points: [UV]; spot: true; group?: false }
+  | { op: 'split'; points: UV[]; spot: true; span: true; group?: false };
 /** One atomic user edit. */
 export type Op =
   | Turn
@@ -224,7 +225,7 @@ export interface FrameState {
   canReopen?: boolean;
 }
 /** Current application protocol. Handshake mismatches require a refresh. */
-export const VERSION = '2.31.0';
+export const VERSION = '2.32.0';
 /** Parse a full little-endian mesh, validating sizes before creating views. */
 export function decodeMesh(buffer: ArrayBuffer): Mesh {
   if (buffer.byteLength < 16) throw new Error('Truncated header');

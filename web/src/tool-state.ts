@@ -22,7 +22,8 @@ const tips: Record<Tool, string> = {
 export type ToolSelection = Pick<
   LayerEditor,
   'selection' | 'isSelected' | 'selected' | 'active' | 'merged' | 'joined' | 'spot'
->;
+> &
+  Partial<Pick<LayerEditor, 'release'>>;
 
 /** Material grips that restrict tool changes while a hand is active. */
 export type Hands = Pick<Bench, 'held' | 'hand' | 'grips'>;
@@ -69,7 +70,13 @@ export function toolState(
   const merge = actions && picking && count > 1 && !layers.joined;
   const context = tool === 'hold' || folding || painting || turning || guiding || pinning || locked;
   let hint = tips[tool];
-  if (site) hint = 'Split here releases only the marked connection';
+  if (site)
+    hint =
+      (layers.release?.total ?? 0) > 1
+        ? 'Click again to switch joins'
+        : (layers.release?.count ?? 0) > 2
+          ? 'Choose a gap in the original layer order'
+          : 'Split here releases only the marked connection';
   else if (spot)
     hint =
       count > 1

@@ -1,6 +1,12 @@
-# OrigamiSim protocol 2.31.0
+# OrigamiSim protocol 2.32.0
 
 A localhost WebSocket at `/ws` carries UTF-8 JSON and little-endian binary mesh snapshots. Each connection owns a separate history. The flat page starts at the origin, front normal +Z. Geometry uses SI units. A positive angle in radians is a valley, a negative angle a mountain. The table is at z = 0.
+
+## Splitting part of a local join
+
+- `{"op":"split","spot":true,"span":true,"points":[[0.04,0.08],[0.16,0.08]]}` releases just the links along the supplied path. Supply two to eight distinct, exact material points of a single local pick in forward or reverse order. Every consecutive pair must be a surviving link. A gap, a stale endpoint, mixing picks or using `group:true` rejects the entire operation. The remaining links keep their original order and site. This also works with active fingers.
+- A site identifies the original pick. Its live links can now form several disconnected runs. Derive each marker from a maximal run of shared UV endpoints at that site. Stack membership, projected overlap and proximity do not join runs. Repeated picks can reach markers at the same screen position. Use a span of two points for a single interface, and the whole current run to release that marker.
+- The original one-point split below still releases all surviving links of the original pick when replaying old documents. A span requires the explicit flag and multiple points so a previous reader rejects it before releasing a larger set.
 
 ## Pressure at a crease junction
 

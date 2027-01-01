@@ -5,16 +5,17 @@
     const X=O.Offset3
     # A nearly closed four-ply accordion. Tiny positive slopes separate
     # the faces while leaving the same projection on each panel.
-    function stack()
+    function stack(n = 4)
+        width=0.2/n
         h=O.History(:square)
-        for i in 1:3
-            h=O.append_op(h, O.Score(V(0.05i, 0), V(0.05i, 0.2), isodd(i) ? VALLEY :
-                                                                 MOUNTAIN))
+        for i in 1:(n - 1)
+            h=O.append_op(h, O.Score(V(width*i, 0), V(width*i, 0.2), isodd(i) ? VALLEY :
+                                                                     MOUNTAIN))
         end
         b=O.active(h)
         m=deepcopy(b.mesh)
         for (i, (u, v)) in pairs(m.rest_uv)
-            m.positions[i]=X(0.05-abs(mod(u, 0.1)-0.05), v, 0.02+0.004u)
+            m.positions[i]=X(width-abs(mod(u, 2width)-width), v, 0.02+0.004u)
         end
         return O.bench_result(b, m, O.ShellWork(m, b))
     end
@@ -60,6 +61,37 @@
     @test length(only(O.bond_groups(cut, cell)))==2
     @test isempty(O.advance(g, O.SplitFaces([p[1]], true)).bonds)
     @test length(O.advance(cut, split(q[3])).bonds)==1
+    # A second route through the same faces must not reconnect a cut
+    # at this pick. Releasing a single interface keeps the fingers too.
+    path(points) = wire(O.SplitFaces(points, false, true))
+    middle=O.advance(g, path(reverse(p[2:3])))
+    @test middle.bonds==g.bonds[[1, 3, 4, 5, 6]]
+    @test length(only(O.bond_groups(middle, cell)))==4
+    @test O.advance(middle, path(p[1:2])).bonds==g.bonds[3:6]
+    @test O.advance(middle, wire(split(p[1]))).bonds==g.bonds[4:6]
+    @test O.advance(g, path(reverse(q))).bonds==f.bonds
+    @test O.advance(g, path(p[1:3])).bonds==g.bonds[3:6]
+    for stale in (p, p[[1, 3]], [p[1], q[2]], p[2:3], [p[1], p[2], q[4]])
+        @test_throws ArgumentError O.advance(middle, path(stale))
+    end
+    @test middle.bonds==g.bonds[[1, 3, 4, 5, 6]]
+    for bad in ((; op = "split", points = p, span = true),
+        (; op = "split", points = p, span = true, spot = true, group = true),
+        (; op = "split", points = p[1:1], span = true, spot = true),
+        (; op = "split", points = p, span = 1, spot = true),
+        (; op = "split", a = p[1], b = p[2], span = true),
+        (; op = "merge", points = p, span = true, spot = true, stack = true))
+        @test_throws ArgumentError O.read_op(JSON.parse(JSON.json(bad)))
+    end
+    # Removing the centre of a five-layer pick leaves two independent runs.
+    r=[V(0.02+0.04i, 0.048) for i in 0:4]
+    five=O.advance(stack(5), join(r))
+    two=O.advance(five, O.SplitFaces([r[3]], false))
+    @test two.bonds==five.bonds[[1, 4]]
+    @test length(O.bond_groups(two, O._bond_cells(two)))==2
+    @test O.advance(two, path(r[4:5])).bonds==five.bonds[1:1]
+    @test isempty(O.advance(two, split(r[1])).bonds)
+    @test_throws ArgumentError O.advance(two, path(r))
     # Divide all four faces after attachment. Each new child has a
     # unique material owner. The two locations are now independent.
     halves=[V[V(x, y), V(x+0.05, y), V(x+0.05, y+0.1), V(x, y+0.1)]

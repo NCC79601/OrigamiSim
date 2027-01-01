@@ -12,7 +12,7 @@ import {
 } from 'three';
 import { expect, it, vi } from 'vitest';
 import { stepName } from '../src/history';
-import { LayerEditor } from '../src/layer-editor';
+import { joinPanel, LayerEditor } from '../src/layer-editor';
 import type { Mesh, UV } from '../src/protocol';
 
 // Selection and construction use real materials and geometry. Only the
@@ -306,7 +306,30 @@ it('rejects a repeated material face, a crease boundary and a click on an expose
   editor.dispose();
 });
 
-it('groups local links by site across face splits and releases just the chosen material endpoint', () => {
+it('highlights the same material child after the face list changes order', () => {
+  const left: UV[] = [
+    [0, 0],
+    [0.1, 0],
+    [0.1, 0.2],
+    [0, 0.2],
+  ];
+  const right: UV[] = [
+    [0.1, 0],
+    [0.2, 0],
+    [0.2, 0.2],
+    [0.1, 0.2],
+  ];
+  for (const panels of [
+    [left, right],
+    [right, left],
+  ]) {
+    expect(panels[joinPanel(panels, [0.1, 0.05])]).toBe(left);
+    expect(panels[joinPanel(panels, [0.1 + 1e-9, 0.05])]).toBe(right);
+    expect(joinPanel(panels, [0.3, 0.05])).toBe(-1);
+  }
+});
+
+it('cycles overlapping fragments after a face split without changing the release target on hover', () => {
   const { editor, panels, world, mesh, positions, ray } = touchingRibbon(4);
   const a: UV = [0.175, 0.0703456789012],
     b: UV = [0.125, 0.07];
@@ -323,16 +346,46 @@ it('groups local links by site across face splits and releases just the chosen m
       (o): o is Sprite => o instanceof Sprite && o.visible && o.name === 'Local join',
     );
   editor.render(2000, 0.005);
-  expect(markers()).toHaveLength(2);
+  expect(markers()).toHaveLength(3);
   const pixelDistance = (p: Vector3) => ray.distanceToPoint(p) * 2000;
   expect(editor.pickSite(pixelDistance)).toBe(true);
   expect(editor.spot).toBeUndefined();
   expect(editor.pickSite(pixelDistance, true)).toBe(true);
   expect(editor.selected).toEqual([]);
-  expect(editor.spot).toEqual({ op: 'split', points: [a], spot: true });
+  expect(editor.spot).toEqual({ op: 'split', points: [a, b], spot: true, span: true });
+  expect(editor.release).toEqual({ index: 0, total: 2, gap: 0, count: 2 });
+  expect(editor.pickSite(pixelDistance, true)).toBe(true);
+  expect(editor.pickSite(pixelDistance)).toBe(true);
+  expect(editor.release?.index).toBe(1);
+  editor.clearProjectedJoins();
+  expect(editor.release?.total).toBe(1);
+  expect(editor.spot).toEqual({
+    op: 'split',
+    points: [separated.a, separated.b],
+    spot: true,
+    span: true,
+  });
+  editor.render(2000, 0.005);
+  expect(editor.pickSite(pixelDistance, true)).toBe(true);
+  expect(editor.spot?.points).toEqual([a, b]);
   const release = editor.spot;
   if (!release) throw Error('Missing local release');
   expect(stepName(release)).toBe('Split here');
+  // A bridge restored in a different list order produces a single run.
+  const bridge = { a: b, b: separated.a, site: 1, spot: true };
+  editor.configurePanels({ panels, bonds: [separated, first, bridge], stacks });
+  expect(editor.pickSite(pixelDistance, true)).toBe(true);
+  expect(editor.release).toEqual({ index: 0, total: 1, gap: 0, count: 4 });
+  expect(editor.spot?.points).toEqual([a, b, separated.a, separated.b]);
+  for (const invalid of [4, -1, 0.1, NaN]) editor.selectGap(invalid);
+  expect(editor.release?.gap).toBe(0);
+  editor.selectGap(2);
+  editor.pickSite(pixelDistance, true);
+  editor.clearProjectedJoins();
+  expect(editor.release?.gap).toBe(2);
+  expect(editor.spot?.points).toEqual([b, separated.a]);
+  editor.selectGap(0);
+  expect(editor.spot?.points).toHaveLength(4);
   editor.configurePanels({ panels, bonds: [second], stacks });
   editor.render(2000, 0.005);
   expect(markers()).toHaveLength(1);
@@ -343,7 +396,12 @@ it('groups local links by site across face splits and releases just the chosen m
   expect(markers()[0]?.position.z).toBeCloseTo(0.0045, 7);
   ray.origin.y = 0.156;
   expect(editor.pickSite(pixelDistance, true)).toBe(true);
-  expect(editor.spot).toEqual({ op: 'split', points: [second.a], spot: true });
+  expect(editor.spot).toEqual({
+    op: 'split',
+    points: [second.a, second.b],
+    spot: true,
+    span: true,
+  });
   editor.clear();
   expect(editor.spot).toBeUndefined();
   editor.dispose();

@@ -79,6 +79,7 @@
         <button type="button" class="btn btn-light" id="toggleFace" title="Add the focused face">Add</button>
         <button type="button" class="btn btn-light" id="foldOnly" title="Use just the focused face" hidden>Only</button>
         <button type="button" class="btn btn-light dropdown-toggle" id="selectionCount" aria-controls="selectionMenu" title="Review selected faces"><span id="selectedNumber"></span> <span class="detail">selected</span></button>
+        <select class="form-select form-select-sm w-auto" id="joinGap" aria-label="Release layers in original pick order" aria-describedby="spotHelp" hidden></select>
         <button type="button" class="btn btn-primary" id="spot" aria-describedby="spotHelp" hidden></button>
         <button type="button" class="btn btn-primary" id="merge" title="Merge selected faces across their overlap until split">Merge faces</button>
         <button type="button" class="btn btn-light" id="split" title="Detach the focused face from this stack" hidden>Split face</button>
@@ -241,7 +242,7 @@
       <p><kbd>D</kbd> Pull a point, or hold Alt while dragging. Scroll to adjust depth. <kbd>P</kbd> Pin a point or clamp a panel. Click a solid or hollow lock to release it.</p>
       <p><kbd>B</kbd> Press a point down or brush a short path on the same layer. Choose Flap to lower a whole face or stroke a ridge. Flatten presses the whole sheet.</p>
       <p><kbd>L</kbd> Click faces to select or deselect. Use Next and Add or Shift-click for hidden faces. Select a tinted face to split it from its stack.</p>
-      <p id="spotHelp">Click an overlap and choose Merge here to join up to eight touching layers at that point. Use Next and Add to select consecutive layers at the same point. Click the teal marker in Layer and choose Split here to release just that connection.</p>
+      <p id="spotHelp">Click an overlap and choose Merge here to join up to eight touching layers at that point. Use Next and Add to select consecutive layers at the same point. Click the teal marker in Layer and choose Split here to release just that connection. Choose a gap to separate only two neighbours in the original pick order. Click again to switch between overlapping markers.</p>
       <p><kbd>A</kbd> Select a crease and scroll to adjust its angle. Hold Shift for finer control. <kbd>C</kbd> Draw a guide.</p>
       <p>Choose a free folded corner with Layer. Lift raises it. Spread opens the fold before pressing down.</p>
       <p><kbd>M</kbd> Paint a finer mesh. Brush over an area or choose Line and drag between two points to refine without creasing. Press M again to finish. Show mesh also reveals Refine for selected faces or the whole sheet. Hold, Pin and Line snap to nearby mesh vertices. Hold Alt for a free pick.</p>

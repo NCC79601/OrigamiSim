@@ -2,6 +2,7 @@ import type { Ray, Scene, Vector3 } from 'three';
 import { HoldDepth } from './hold-depth';
 import { contains, type LayerHit, LayerPick } from './layer-pick';
 import { LayerView } from './layer-view';
+import { localJoins } from './local-joins';
 import { alignEdges, nearestEdge, snapPoint, through } from './panel-guides';
 import type { Bench, Mesh, Op, SpotAction, UV } from './protocol';
 
@@ -28,6 +29,22 @@ const middle = (poly: UV[], i: number): UV => {
 function centroid(poly: UV[]): UV {
   const sum = poly.reduce<UV>(([x, y], [a, b]) => [x + a, y + b], [0, 0]);
   return [sum[0] / poly.length, sum[1] / poly.length];
+}
+
+/** Resolve a local link on a new crease to the same child as the solver.
+ * Both the point and polygons are Float64 material data from the snapshot. */
+export function joinPanel(panels: UV[][], at: UV) {
+  let panel = -1;
+  let best: UV = [Infinity, Infinity];
+  for (const [index, poly] of panels.entries()) {
+    if (!contains(poly, at, 1e-12)) continue;
+    const p = centroid(poly);
+    if (p[0] < best[0] || (p[0] === best[0] && p[1] < best[1])) {
+      panel = index;
+      best = p;
+    }
+  }
+  return panel;
 }
 
 function onBoundary(poly: UV[], at: UV) {
@@ -85,7 +102,9 @@ export class LayerEditor {
   private signature = '';
   private stack: Sample[] = [];
   private contacts: (Sample & LayerHit)[] = [];
-  private sites = new Map<number, UV>();
+  private sites = new Map<UV, UV[]>();
+  private cut = 0;
+  private overlapping: UV[] = [];
   private markers: { at: UV; point: Vector3 }[] | undefined;
   private site: UV | undefined;
   private hoveredSite: UV | undefined;
@@ -132,12 +151,7 @@ export class LayerEditor {
             b?.panels ?? [],
             bonds.filter((bond) => !bond.spot),
           );
-      // A face split may break the chain into disconnected pairs. They
-      // still share one local release, unlike other joins on the same faces.
-      this.sites.clear();
-      for (const { a, site, spot } of bonds) {
-        if (spot && site !== undefined && !this.sites.has(site)) this.sites.set(site, a);
-      }
+      this.sites = localJoins(bonds);
       this.markers = this.site = this.hoveredSite = undefined;
       this.contacts = [];
       this.bondSignature = key;
@@ -229,10 +243,35 @@ export class LayerEditor {
     );
   }
 
+  /** Index zero opens this whole run. Positive values name gaps in pickup order. */
+  get release() {
+    const points = this.site && this.sites.get(this.site);
+    if (!points || !this.site) return undefined;
+    return {
+      count: points.length,
+      gap: this.cut,
+      index: this.overlapping.indexOf(this.site),
+      total: this.overlapping.length,
+    };
+  }
+
+  /** Preview the two material faces on either side of the selected gap. */
+  selectGap(gap: number) {
+    const run = this.release;
+    if (!run || !Number.isInteger(gap) || gap < 0 || gap >= run.count) return;
+    this.cut = gap;
+    this.changed();
+  }
+
   /** Join only consecutive intersections of the same click. The stored face
    * selection can span unrelated picks or survive later mesh edits. */
   get spot(): SpotAction | undefined {
-    if (this.site) return { op: 'split', points: [[...this.site]], spot: true };
+    if (this.site) {
+      const run = this.sites.get(this.site);
+      if (!run) return undefined;
+      const path = this.cut ? run.slice(this.cut - 1, this.cut + 1) : run;
+      return { op: 'split', spot: true, span: true, points: path.map((at) => [...at]) };
+    }
     const hits = this.contacts;
     if (hits !== this.stack || hits.length < 2) return undefined;
     const touching = (i: number) => {
@@ -263,29 +302,38 @@ export class LayerEditor {
   }
 
   private get siteMarkers() {
-    this.markers ??= [...this.sites.values()].flatMap((at) => {
+    this.markers ??= [...this.sites.keys()].flatMap((at) => {
       const point = this.position(at);
       return point ? [{ at, point }] : [];
     });
     return this.markers;
   }
 
+  /** Discard screen-space ties after navigation, retaining the selected material gap. */
+  clearProjectedJoins() {
+    this.hoveredSite = undefined;
+    if (!this.site || this.overlapping.length < 2) return;
+    this.overlapping = [this.site];
+    this.changed();
+  }
+
   /** Highlight or choose the nearest join in CSS pixels, including hidden sites. */
   pickSite(distance: (p: Vector3) => number, select = false) {
-    let best = 10;
-    let hit: UV | undefined;
-    for (const { at, point } of this.siteMarkers) {
-      const d = distance(point);
-      if (d < best) {
-        hit = at;
-        best = d;
-      }
-    }
+    const hits = this.siteMarkers
+      .map(({ at, point }) => ({ at, d: distance(point) }))
+      .filter((h) => h.d < 10);
+    const nearest = Math.min(...hits.map((h) => h.d));
+    // A few CSS pixels of pointer jitter must not make a hidden run
+    // unreachable. Keep document order within a projected tie.
+    const tied = hits.filter((h) => h.d <= nearest + 2).map((h) => h.at);
+    const index = this.site ? tied.indexOf(this.site) : -1;
+    const hit = tied[select && tied.length ? (index + 1) % tied.length : Math.max(0, index)];
     this.hoveredSite = hit;
     if (!hit) return false;
     this.cursor = null;
     if (select) {
-      this.clear();
+      if (hit !== this.site) this.clear();
+      this.overlapping = tied;
       this.site = hit;
       this.changed();
     }
@@ -488,6 +536,8 @@ export class LayerEditor {
     this.stack = [];
     this.contacts = [];
     this.site = undefined;
+    this.overlapping = [];
+    this.cut = 0;
     this.index = 0;
     this.members = [];
     this.reset();
@@ -658,6 +708,16 @@ export class LayerEditor {
     for (const { at, point } of this.siteMarkers) {
       const active = at === this.site || at === this.hoveredSite;
       v.dot(point, (active ? 21 : 15) / scale, 'site');
+    }
+    if (this.site) {
+      const op = this.spot;
+      if (op?.op === 'split') {
+        for (const at of op.points) {
+          const panel = joinPanel(this.panels, at);
+          if (panel >= 0) this.showFace({ panel, at }, scale);
+        }
+      }
+      return;
     }
     if (pin) v.dot(this.position(pin), 12 / scale, 'active');
     if (!this.mode || this.mode === 'pick') {

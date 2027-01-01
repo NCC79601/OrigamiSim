@@ -511,7 +511,8 @@ for (const width of [960, 1280]) {
     expect(current().state.document?.ops.at(-1)).toMatchObject({
       op: 'split',
       spot: true,
-      points: [first?.[0]?.a],
+      span: true,
+      points: [first?.[0]?.a, ...(first?.map((t) => t.b) ?? [])],
     });
     expect(current().info.bonds).toEqual(links?.slice(-1));
     await expect(layer).toHaveAttribute('aria-pressed', 'true');
@@ -536,9 +537,41 @@ for (const width of [960, 1280]) {
     await tap(18, 79);
     await expect(spot).toHaveText('Split here');
     await expect(page.locator('#letGo')).toBeHidden();
+    const gap = page.locator('#joinGap');
+    await expect(gap).toHaveValue('0');
+    await gap.selectOption('2');
+    await tap(17, 78);
+    await expect(gap).toHaveValue('2');
+    const packet = current().info.bonds?.slice(-3) ?? [];
     await spot.click();
     await step(8);
     await expect(layer).toHaveAttribute('aria-pressed', 'true');
+    expect(current().info.grips).toEqual(held);
+    expect(current().info.bonds).toEqual([links?.at(-1), packet[0], packet[2]]);
+    expect(current().state.document?.ops.at(-1)).toMatchObject({
+      op: 'split',
+      spot: true,
+      span: true,
+      points: [packet[1]?.a, packet[1]?.b],
+    });
+    await tap(17, 78);
+    await expect(gap).toBeHidden();
+    await expect(page.locator('#layer')).toHaveText('Join 1 / 2');
+    await tap(17, 78);
+    await expect(page.locator('#layer')).toHaveText('Join 2 / 2');
+    await page.mouse.wheel(0, -40);
+    await expect(page.locator('#layer')).toBeHidden();
+    await expect(spot).toHaveText('Split here');
+    await spot.click();
+    await step(9);
+    expect(current().info.bonds).toEqual([links?.at(-1), packet[0]]);
+    await page.locator('#undo').click();
+    await expect.poll(() => current().info.bonds).toHaveLength(3);
+    await page.locator('#redo').click();
+    await step(9);
+    await tap(17, 78);
+    await spot.click();
+    await step(10);
     expect(current().info.grips).toEqual(held);
     expect(current().info.bonds).toEqual(links?.slice(-1));
   });
