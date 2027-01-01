@@ -314,9 +314,13 @@ function _swept_strain_ok(x, y, uv, edges)
     return true
 end
 
+# For pad pressure, strain_uv shortens an unsafe line search step. For
+# staged motion, retry_uv asks the caller to repeat the entire load step
+# with a stiffer membrane. Only a retry request returns false.
 function minimize!(
         x, w, grip, n; ceiling = Inf, damping = 0.12,
-        springs = (), motion = nothing, min_gap = 0.0, strain_uv = nothing)
+        springs = (), motion = nothing, min_gap = 0.0, strain_uv = nothing,
+        retry_uv = nothing, glide = false)
     for _ in 1:n
         E, _, _=shell_terms!(w.gradient, w.H, x, w, grip, ceiling, springs, w.cache)
         isfinite(E) ||
@@ -327,7 +331,7 @@ function minimize!(
         @inbounds for i in eachindex(x)
             slope+=_dot3(w.gradient[i], w.step[i])
         end
-        alpha=contact_limit(x, w.step, w.contact, CONTACT_GAP, w.cache)
+        alpha=contact_limit(x, w.step, w.contact, CONTACT_GAP, w.cache; glide)
         accepted=false
         while alpha>=1e-6
             @inbounds for i in eachindex(x)
@@ -343,6 +347,12 @@ function minimize!(
                     # Stop this loading interval before near-coincident layers
                     # stall the following solve. Never publish a rejected pose.
                     distance<min_gap && break
+                    # A hand can stretch a short edge and relax it again inside
+                    # one load step. Reject the step before exposing this pose.
+                    if !isnothing(retry_uv) &&
+                       !_swept_strain_ok(x, w.trial, retry_uv, w.contact.edges)
+                        return false
+                    end
                     copyto!(x, w.trial)
                     isnothing(motion) || sample_motion!(motion, x)
                     accepted=true
@@ -353,5 +363,5 @@ function minimize!(
         end
         accepted || break
     end
-    return nothing
+    return true
 end

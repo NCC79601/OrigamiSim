@@ -76,6 +76,8 @@ it('reopens a coordinated gesture without changing redo or losing the earlier st
     type: 'commit',
     op: {
       op: 'move',
+      swept: true,
+      glide: true,
       touch: 'soft',
       path: [
         path[0],
@@ -106,6 +108,8 @@ it('moves drafted fingers in grip order and holds every untouched contact statio
     type: 'commit',
     op: {
       op: 'move',
+      swept: true,
+      glide: true,
       path: [
         [
           [-0.02, 0, -0.003],
@@ -172,6 +176,8 @@ it('uses the current grip strength for the staged move and subsequent seat', () 
       type: 'commit',
       op: {
         op: 'move',
+        swept: true,
+        glide: true,
         path: [
           [
             [0, 0, 0],
@@ -298,6 +304,8 @@ it('submits one path of absolute offsets and does not duplicate its final step',
     type: 'commit',
     op: {
       op: 'move',
+      swept: true,
+      glide: true,
       touch: 'feather',
       path: [
         [...frame, [0.02, 0, 0.01]],
@@ -331,6 +339,8 @@ it('enforces the maximum simultaneous distance, with a return to the starting po
     type: 'commit',
     op: {
       op: 'move',
+      swept: true,
+      glide: true,
       path: [
         [
           [0.12, 0, 0],
@@ -380,7 +390,7 @@ it('records a single-finger arc with its exact waypoint and reopens the ten targ
   expect(path).toHaveLength(10);
   expect(path[4]).toEqual([mid]);
   expect(path[9]).toEqual([end]);
-  const op = { op: 'move', path, touch: 'light' } as const;
+  const op = { op: 'move', swept: true, glide: true, path, touch: 'light' } as const;
   expect(stepName(op)).toBe('Move finger');
   expect(send).toHaveBeenCalledWith({ type: 'commit', op });
   expect(plan.resume(path, 1)).toBe(true);
@@ -410,7 +420,7 @@ it('keeps one-finger steps tied to the same grip count and drops them on cancell
   expect(plan.submit(1, send)).toBe(true);
   expect(send).toHaveBeenCalledWith({
     type: 'commit',
-    op: { op: 'move', path: [[[0, 0, 0.01]], [[0, 0, 0.03]]] },
+    op: { op: 'move', swept: true, glide: true, path: [[[0, 0, 0.01]], [[0, 0, 0.03]]] },
   });
   expect(plan.trail(0, origin)).toEqual([origin]);
 });
@@ -425,6 +435,8 @@ it('requests temporary support for one Feather path only', () => {
       type: 'commit',
       op: {
         op: 'move',
+        swept: true,
+        glide: true,
         touch,
         path: [[[0, 0, 0.02]]],
         ...(touch === 'feather' ? { steady: true, adaptive: true } : {}),

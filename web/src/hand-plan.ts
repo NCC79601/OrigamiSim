@@ -200,7 +200,10 @@ export class HandPlan {
     const support = count === 1 && touch === 'feather' ? { steady: true, adaptive: true } : {};
     if (
       !path ||
-      !send({ type: 'commit', op: { op: 'move', path, ...support, ...(touch ? { touch } : {}) } })
+      !send({
+        type: 'commit',
+        op: { op: 'move', path, swept: true, glide: true, ...support, ...(touch ? { touch } : {}) },
+      })
     )
       return false;
     // Keep the editable waypoint and live offsets separate from the sampled

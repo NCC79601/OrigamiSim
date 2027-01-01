@@ -2,16 +2,18 @@
 # already be using a stiffer membrane for a simultaneous hand constraint.
 function _pressure_trial!(
         m, w, saved, lid, springs, motion; initial_steps = 5,
-        grip = GrabState(), min_gap = 0.0)
+        grip = GrabState(), min_gap = 0.0, swept = false, glide = false)
     x=m.positions
     copyto!(saved, x)
     checkpoint=isnothing(motion) ? 0 : motion.used
     gain=1
     try
         for trial in 1:4
-            minimize!(x, w, grip, trial==1 ? initial_steps : 12;
-                ceiling = lid, springs, motion, min_gap)
-            _edge_strain_ok(m, w) && return true
+            safe=minimize!(x, w, grip, trial==1 ? initial_steps : 12;
+                ceiling = lid, springs, motion, min_gap, glide, retry_uv = swept ?
+                                                                           m.rest_uv :
+                                                                           nothing)
+            safe && _edge_strain_ok(m, w) && return true
             copyto!(x, saved)
             isnothing(motion) || (motion.used=checkpoint)
             trial==4 && return false

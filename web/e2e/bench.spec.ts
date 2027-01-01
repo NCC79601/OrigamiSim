@@ -1916,6 +1916,8 @@ test('one pinned arc samples a free oblique bend without setting a crease', asyn
   const moved = current();
   expect(moved.state.document?.ops.at(-1)).toMatchObject({
     op: 'move',
+    swept: true,
+    glide: true,
     adaptive: true,
     steady: true,
   });
