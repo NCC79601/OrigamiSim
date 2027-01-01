@@ -1,9 +1,9 @@
 @testitem "A masked compliant platen has one-sided force and a stiff floor" tags=[:unit] begin
     const O=OrigamiSim
     const X=O.Offset3
-    function verify()
+    function verify(stiffness)
         x=X[(0, 0, 0.011), (0.1, 0.1, 0.015), (0, 0.1, -0.00005), (0, 0, 0.001)]
-        plate=O.CompliantPlaten(0.003, 120.0, BitVector([true, false, false, true]))
+        plate=O.CompliantPlaten(0.003, stiffness, BitVector([true, false, false, true]))
         g=zeros(X, length(x))
         H=zeros(3length(x), 3length(x))
         E=O.table!(g, H, x, plate)
@@ -22,7 +22,18 @@
         end
         @test (@allocated O.table!(g, H, x, plate))==0
     end
-    verify()
+    verify(120.0)
+    verify([120.0, 710.0, 35.0, 120.0])
+    b=O.active(O.History(:square))
+    for a in (b, O.advance(b, O.RefineMesh(O.PointUV[])))
+        m=a.mesh
+        active=trues(length(m.positions))
+        w=O.ShellWork(m, a)
+        weights=O._pad_load(m, w, active, 1.5e6)
+        @test sum(weights)≈1.5e6*0.2^2
+        active[1]=false
+        @test sum(O._pad_load(m, w, active, 1.5e6))≈sum(weights)-weights[1]
+    end
 end
 
 @testitem "Point pressure adds working nodes and leaves anchors and source untouched" tags=[:unit] begin

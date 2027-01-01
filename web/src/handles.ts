@@ -77,6 +77,8 @@ export class PaperHandles {
   private readonly marks: SupportMarks;
   private readonly target = new THREE.Sprite(markerMaterial(false, '#0e9775'));
   private readonly goals = new Map<number, { dot: THREE.Sprite; spring: Line2 }>();
+  private readonly waypoints: THREE.Sprite[] = [];
+  private shownWaypoints = 0;
   private readonly ridge: Line2[] = [];
   private readonly guides = { grip: line('grip'), target: line('target'), force: line('force') };
   private readonly material = markerMaterial(false, '#137968');
@@ -104,6 +106,8 @@ export class PaperHandles {
     for (const g of this.grabs) g.sprite.visible = false;
     this.target.visible = false;
     for (const { dot, spring } of this.goals.values()) dot.visible = spring.visible = false;
+    for (const dot of this.waypoints) dot.visible = false;
+    this.shownWaypoints = 0;
     for (const stroke of Object.values(this.guides)) stroke.visible = false;
     for (const stroke of this.ridge) stroke.visible = false;
     this.marks.clear();
@@ -177,6 +181,17 @@ export class PaperHandles {
     }
     this.show(cue.dot, target, 13);
     draw(cue.spring, path ?? [contact, target], this.camera.scaleAt(target));
+  }
+  /** Reuse smaller markers for editable positions along the target path. */
+  waypoint(point: THREE.Vector3) {
+    let dot = this.waypoints[this.shownWaypoints++];
+    if (!dot) {
+      dot = new THREE.Sprite(this.target.material);
+      dot.renderOrder = 6;
+      this.scene.add(dot);
+      this.waypoints.push(dot);
+    }
+    this.show(dot, point, 9);
   }
   /** Return the closest eligible simulation vertex in a seven-pixel disc.
    * A lock allows an explicitly chosen layer through the nearer surface. */
@@ -317,6 +332,7 @@ export class PaperHandles {
       spring.material.dispose();
     }
     this.goals.clear();
+    for (const dot of this.waypoints) dot.removeFromParent();
     for (const g of this.grabs) g.sprite.removeFromParent();
     for (const m of [this.target.material, this.material]) {
       m.map?.dispose();

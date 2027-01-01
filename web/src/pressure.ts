@@ -167,7 +167,7 @@ export class StackStroke {
   }
 
   /** Preserve the exact material samples, including a one-point tap. */
-  operation(): Extract<Op, { op: 'iron' }> {
-    return { op: 'iron', path: this.path, radius: this.radius };
+  operation(keep = false): Extract<Op, { op: 'iron' }> {
+    return { op: 'iron', path: this.path, radius: this.radius, ...(keep ? { keep } : {}) };
   }
 }

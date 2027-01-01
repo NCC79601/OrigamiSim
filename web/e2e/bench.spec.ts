@@ -1717,8 +1717,17 @@ test('Press stack cancels without releasing and commits one reversible pass with
     expect(current().info.grips).toEqual(grips);
     await expect(el('pressStack')).toBeChecked();
   }
+  await el('keep').check();
   await drag(to(88, 100), to(111, 100));
   await step(3);
+  expect(current().state.document?.ops.at(-1)).toMatchObject({ op: 'iron', keep: true });
+  expect(current().info.anchors).toEqual(pins);
+  expect(current().info.grips).toEqual(grips);
+  await expect(el('pressStack')).toBeChecked();
+  await expect(el('keep')).toBeChecked();
+  await el('keep').uncheck();
+  await drag(to(88, 100), to(111, 100));
+  await step(4);
   const op = current().state.document?.ops.at(-1);
   if (op?.op !== 'iron') throw Error('Missing stack press');
   expect(op.path.length).toBeGreaterThan(1);
@@ -1726,7 +1735,10 @@ test('Press stack cancels without releasing and commits one reversible pass with
   expect(current().info.anchors).toEqual(pins);
   expect(current().info.grips).toEqual([]);
   await el('undo').click();
-  await expect(el('count')).toHaveText('2 / 3');
+  await expect(el('count')).toHaveText('3 / 4');
+  expect(current().info.grips).toEqual(grips);
+  await el('undo').click();
+  await expect(el('count')).toHaveText('2 / 4');
   await expect(el('hold')).toHaveAttribute('aria-pressed', 'true');
   expect(current().info.grips).toEqual(grips);
   expect(current().info.anchors).toEqual(pins);

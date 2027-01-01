@@ -47,7 +47,7 @@ function _edge_strain_ok(m, work)
 end
 function _check_edge_strain(m, work)
     _edge_strain_ok(m, work) ||
-        throw(ArgumentError("Too much edge distortion. Release conflicting anchors first."))
+        throw(ArgumentError("Too much edge distortion. Ease the bend or move a grip closer."))
     return nothing
 end
 

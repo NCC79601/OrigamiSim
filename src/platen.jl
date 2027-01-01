@@ -1,18 +1,18 @@
 # The work surface remains stiff. A compliant upper surface can keep
 # moving while a nearly closed hinge redistributes load to its neighbours.
-struct CompliantPlaten
+struct CompliantPlaten{T <: Union{Float64, Vector{Float64}}}
     height::Float64
-    stiffness::Float64
+    stiffness::T
     active::BitVector
 end
 
 function table!(g, H, x, platen::CompliantPlaten)
     cost=table!(g, H, x, Inf)
-    k=platen.stiffness
     @inbounds for i in eachindex(x)
         platen.active[i] || continue
         dz=x[i][3]-platen.height
         dz>0 || continue
+        k=platen.stiffness isa Float64 ? platen.stiffness : platen.stiffness[i]
         cost+=0.5k*dz^2
         g===nothing || (g[i]+=Offset3(0, 0, k*dz))
         H===nothing || (H[3i, 3i]+=k)

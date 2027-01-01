@@ -33,7 +33,7 @@ class TestSocket {
     this.onmessage?.({ data: mesh });
   }
   handshake() {
-    this.event({ type: 'hello', version: '2.17.0' });
+    this.event({ type: 'hello', version: '2.18.0' });
     this.pair(0);
   }
 }
@@ -146,5 +146,29 @@ it('does not save or seek stale history while a numeric edit is pending', () => 
   client.send({ type: 'undo' });
   socket.pair(3);
   expect(read).toHaveBeenCalledTimes(2);
+  client.dispose();
+});
+
+it('matches a rejected move by request id and allows retry after rejection or acceptance', () => {
+  const { client, socket, hooks } = fixture();
+  const move = () => client.send({ type: 'commit', op: { op: 'move', path: [[[0.001, 0, 0]]] } });
+  expect(move()).toBe(true);
+  expect(move()).toBe(false);
+  socket.event({ type: 'error', id: 1, message: 'Taut' });
+  expect(hooks.error).toHaveBeenLastCalledWith('Taut', 'move');
+  expect(move()).toBe(true);
+  socket.pair(2);
+  expect(move()).toBe(true);
+  socket.pair(3);
+  expect(client.send({ type: 'undo' })).toBe(true);
+  socket.event({ type: 'error', id: 4, message: 'Cannot undo' });
+  expect(hooks.error).toHaveBeenLastCalledWith('Cannot undo');
+  expect(move()).toBe(true);
+  socket.close();
+  vi.advanceTimersByTime(1500);
+  const next = TestSocket.latest;
+  next.handshake();
+  next.pair(6);
+  expect(move()).toBe(true);
   client.dispose();
 });

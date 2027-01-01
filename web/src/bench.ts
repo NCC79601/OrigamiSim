@@ -151,7 +151,10 @@ export function describeTool(tool: Tool, b: Bench, layers: ToolSelection, canLif
     element('hint').textContent = 'Click to lower the flap · Drag along a ridge to crease';
   if (mode === 'held')
     element('hint').textContent = 'Tap or brush a flap down · Other holds stay in place';
-  if (stack) element('hint').textContent = 'Press through layers · Releases fingers and keeps pins';
+  if (stack)
+    element('hint').textContent = element<HTMLInputElement>('keep').checked
+      ? 'Lower in passes · Only seated bends take a crease'
+      : 'Press through layers · Releases fingers and keeps pins';
   const { staging, pinching } = describePlan(tool, state.grips);
   const touch = element<HTMLSelectElement>('touch');
   const soft = !!touchSetting(touch.value);
@@ -189,7 +192,7 @@ export function describeTool(tool: Tool, b: Bench, layers: ToolSelection, canLif
   element('pins').hidden = !pinning;
   element('span').hidden = tool !== 'pin' || b.anchors.filter((a) => !a.panel).length < 2;
   element('guides').hidden = !guiding;
-  element('keepRow').hidden = tool !== 'brush' || !b.held;
+  element('keepRow').hidden = tool !== 'brush' || (!b.held && !stack);
   element('liftRow').hidden =
     tool !== 'pull' && (tool !== 'hold' || staging || state.grips >= MAX_FINGERS);
   element('handling').hidden = held || contextual;

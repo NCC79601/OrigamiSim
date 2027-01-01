@@ -55,19 +55,44 @@ function through(mid: Delta, end: Delta): Delta[] {
 export class HandPlan {
   /** Interpolate through one explicit waypoint before sending ordinary move frames. */
   arc = false;
-  private readonly frames: Delta[][] = [];
-  private readonly offsets = new Map<number, Delta>();
+  private frames: Delta[][] = [];
+  private offsets = new Map<number, Delta>();
+  private pending:
+    | { count: number; arc: boolean; frames: Delta[][]; offsets: Map<number, Delta> }
+    | undefined;
 
   /** Replace one goal, or remove it on a tap or a return to the contact. */
   set(index: number, delta?: Delta) {
+    this.pending = undefined;
     if (delta && Math.hypot(...delta) > 1e-7) this.offsets.set(index, delta);
     else this.offsets.delete(index);
   }
 
-  /** World-space goal for drawing the spring, in metres. */
-  goal(index: number, contact: Vector3) {
-    const delta = this.offsets.get(index);
+  /** World-space target or captured control point, in metres. */
+  goal(index: number, contact: Vector3, step?: number) {
+    const delta = step === undefined ? this.offsets.get(index) : this.frames[step]?.[index];
     return delta && contact.clone().add(new Vector3(...delta));
+  }
+
+  /** Expose only distinct, draggable controls, never interpolated arc samples. */
+  waypoints(index: number, contact: Vector3) {
+    const controls: { point: Vector3; step: number }[] = [];
+    const end = this.goal(index, contact) ?? contact;
+    for (let step = 0; step < this.steps; step++) {
+      const point = this.goal(index, contact, step);
+      if (!point || point.equals(contact) || point.equals(end)) continue;
+      if (!controls.some((p) => p.point.equals(point))) controls.push({ point, step });
+    }
+    return controls;
+  }
+
+  /** Change one recorded position without moving later targets or mutating a sent path. */
+  moveWaypoint(index: number, step: number, delta: Delta) {
+    const frame = this.frames[step];
+    if (!frame?.[index]) return;
+    const adjusted = frame.slice();
+    adjusted[index] = delta;
+    this.frames[step] = adjusted;
   }
 
   /** Number of captured intermediate steps. Move also sends the live target. */
@@ -95,7 +120,8 @@ export class HandPlan {
 
   /** Forget all targets before the reference mesh or tool changes. */
   clear() {
-    const had = this.offsets.size > 0 || this.frames.length > 0;
+    const had = this.offsets.size > 0 || this.frames.length > 0 || !!this.pending;
+    this.pending = undefined;
     this.offsets.clear();
     this.frames.length = 0;
     return had;
@@ -177,7 +203,21 @@ export class HandPlan {
       !send({ type: 'commit', op: { op: 'move', path, ...support, ...(touch ? { touch } : {}) } })
     )
       return false;
-    this.clear();
+    // Keep the editable waypoint and live offsets separate from the sampled
+    // wire path until the next mesh, cancellation, or a new target replaces it.
+    this.pending = { count, arc: this.arc, frames: this.frames, offsets: this.offsets };
+    this.frames = [];
+    this.offsets = new Map();
+    return true;
+  }
+
+  /** Recover a rejected gesture on the same sheet without replaying or resending it. */
+  restoreRejected(count: number) {
+    const draft = this.pending;
+    this.pending = undefined;
+    if (!draft || draft.count !== count || draft.arc !== this.arc) return false;
+    this.frames = draft.frames;
+    this.offsets = draft.offsets;
     return true;
   }
 }

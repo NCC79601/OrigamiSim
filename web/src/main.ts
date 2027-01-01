@@ -197,7 +197,8 @@ function show(state: FrameState, mesh: Mesh, start: number) {
     if (!element('selectionMenu').hidden) closeInspector();
   }
   if (tool === 'fold' && b.guided) choose('fold');
-  else if (last === 'dab' && tool === 'brush') choose('brush');
+  else if ((last === 'dab' || (last === 'iron' && b.grips?.length)) && tool === 'brush')
+    choose('brush');
   else if (last === 'refine' && tool === 'refine') choose('refine');
   else if (b.grips?.length) {
     // A single path is a one-off gesture. On acceptance, undo or file load,
@@ -326,7 +327,13 @@ const client = new StudioClient({
     }
   },
   frame: show,
-  error(message) {
+  error(message, rejected) {
+    if (rejected === 'move') {
+      // Staged paths have no server preview to roll back.
+      scene.rejectMove();
+      hint(message);
+      return;
+    }
     scene.cancelGesture();
     scene.fold.rejected();
     if (current && geometry) scene.show(geometry, current.bench);
@@ -601,6 +608,7 @@ input('lift').onchange = () => {
 };
 input('keep').onchange = () => {
   scene.keep = input('keep').checked;
+  if (current && scene.stackPress) describeTool(tool, current.bench, scene.layers);
 };
 input('mountain').onchange = () => choose(tool);
 for (const type of ['undo', 'redo'] as const)

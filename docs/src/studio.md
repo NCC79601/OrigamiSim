@@ -101,8 +101,10 @@ when the drag finishes. Choose another strength to let the whole sheet move.
 For an **Arc**, drag to one intermediate point, choose **Set waypoint**
 and drag the green target to its destination.
 
-The sheet stays still until you choose **Move** or press Enter. Escape
-discards the draft. With one finger, either action returns you to direct
+The sheet stays still until you choose **Move** or press Enter. Drag a
+small green waypoint to adjust the path. If a move fails, the draft stays
+editable so you can shorten the reach of one finger and try again. Escape
+discards the draft. With one finger, success or cancellation returns you to direct
 dragging with the grip still in place. You can then use **Press down**.
 Each finger acts like a spring, so the paper can stop short of its target.
 A crease can turn through flat without changing its stored angle.
@@ -163,8 +165,12 @@ To press through overlapping layers, hold a point with **Hold**, choose
 Choose a **Radius** from 4 to 80 mm. Tap or drag on the visible paper.
 The stroke can cross from one face to another and stops at the first
 gap. Release the mouse to apply it. Escape or an interrupted drag
-discards the pass. A successful press releases the fingers and keeps
-the pins. Undo restores the previous grips and shape.
+discards the pass. With **Keep holding** checked, the pad lowers the stack
+as far as the paper allows and leaves the fingers in place. Only bends
+pressed close to the table can take a crease. Change the stroke or adjust
+a finger in **Hold** before the next pass. Uncheck **Keep holding** for
+a finishing press that releases the fingers and keeps the pins.
+Undo restores the previous grips and shape.
 
 For local pressure, uncheck **Press stack**. To release a point yourself,
 click its numbered marker in **Hold**, or use **Let go** to release all.

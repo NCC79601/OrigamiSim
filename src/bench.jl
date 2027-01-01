@@ -50,7 +50,7 @@ function read_hand(raw, kind)
         path isa AbstractVector && 1<=length(path)<=MAX_SAMPLES && 0.004<=radius<=0.08 ||
             throw(ArgumentError("Invalid pressure footprint."))
         points=PointUV[material_point(x) for x in path]
-        kind=="iron" && return Iron(points, radius)
+        kind=="iron" && return Iron(points, radius, flag(raw, "keep"))
         return Dab(points, radius, sampling_flags(raw)...)
     end
     kind=="turn" && return read_turn(raw)
@@ -216,7 +216,10 @@ function record(op::MoveHands)
     op.adaptive && (r=merge(r, (; adaptive = true)))
     return op.touch==:firm ? r : merge(r, (; touch = string(op.touch)))
 end
-record(op::Iron) = (; op = "iron", path = map(Tuple, op.path), radius = op.radius)
+function record(op::Iron)
+    item=(; op = "iron", path = map(Tuple, op.path), radius = op.radius)
+    return op.keep ? (; item..., keep = true) : item
+end
 function record(op::Dab)
     item=(; op = "dab", path = map(Tuple, op.path), radius = op.radius)
     op.isotropic && return merge(item, (; balanced = true, isotropic = true))

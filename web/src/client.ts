@@ -16,7 +16,7 @@ export interface Listeners {
   pressure?: (pending: boolean) => void;
   replay?: (status: ReplayStatus | null, steps?: number) => void;
   frame: (state: FrameState, mesh: Mesh, start: number) => void;
-  error: (message: string) => void;
+  error: (message: string, rejected?: 'move') => void;
 }
 
 /** A single in-flight preview bounds backlog. Durable operations bypass that queue. */
@@ -36,6 +36,7 @@ export class StudioClient {
   private retry = 0;
   private open = false;
   private pressureId: number | undefined;
+  private moveId: number | undefined;
   private loadId: number | undefined;
   // After reconnect, the server owns a blank sheet until it acknowledges
   // the restored document. A rejected load must leave edits suspended.
@@ -79,7 +80,10 @@ export class StudioClient {
             // A stroke may cross flat patches. Report errors only when it ends.
             const skipped = this.previewId !== 0 && message.id === this.previewId;
             this.finishPreview(message.id);
-            if (!skipped) this.listeners.error(message.message);
+            if (this.moveId !== undefined && message.id === this.moveId) {
+              this.moveId = undefined;
+              this.listeners.error(message.message, 'move');
+            } else if (!skipped) this.listeners.error(message.message);
             return;
           }
           if (message.type !== 'state') throw new Error('Unexpected event');
@@ -92,6 +96,7 @@ export class StudioClient {
         pending = null;
         const start = this.times.get(mesh.id) ?? performance.now();
         this.times.delete(mesh.id);
+        if (mesh.id === this.moveId) this.moveId = undefined;
         this.finishPressure(mesh.id);
         if (mesh.id === 0) {
           this.open = true;
@@ -125,6 +130,7 @@ export class StudioClient {
       if (this.socket !== ws) return;
       this.open = false;
       this.finishPressure(this.pressureId);
+      this.moveId = undefined;
       this.loadId = undefined;
       this.queued = null;
       this.previewId = 0;
@@ -166,12 +172,16 @@ export class StudioClient {
       (command.op.op === 'iron' ||
         ((command.op.op === 'dab' || command.op.op === 'press') && command.op.balanced));
     if (pressing && this.pressureId !== undefined) return false;
+    // A second set of relative targets cannot use the old pickup positions.
+    const moving = command.type === 'commit' && command.op.op === 'move';
+    if (moving && this.moveId !== undefined) return false;
     const preview = command.type === 'preview';
     if (preview && this.previewId) {
       this.queued = { command, start };
       return true;
     }
     const id = this.next++;
+    if (moving) this.moveId = id;
     if (preview) {
       this.previewId = id;
     } else {
