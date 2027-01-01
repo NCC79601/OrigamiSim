@@ -229,6 +229,7 @@ function record(op::MoveHands)
     op.force_only && (r=merge(r, (; forceOnly = true)))
     op.narrow && (r=merge(r, (; narrow = true)))
     op.packet && (r=merge(r, (; packet = true)))
+    op.stack_grip && (r=merge(r, (; stackGrip = true)))
     op.align_samples && (r=merge(r, (; alignSamples = true)))
     return op.touch==:firm ? r : merge(r, (; touch = string(op.touch)))
 end

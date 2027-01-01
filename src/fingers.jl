@@ -35,8 +35,12 @@ function read_move(raw)
     align_samples=flag(raw, "alignSamples")
     align_samples && !narrow &&
         throw(ArgumentError("Sample alignment needs a narrow adaptive move."))
+    stack_grip=flag(raw, "stackGrip")
+    stack_grip && (!force_only || length(first(path))<2) &&
+        throw(ArgumentError("Grip a stack with at least two fingers in a swept force-only move."))
     return MoveHands(
-        path, touch, steady, adaptive, swept, glide, force_only, narrow, packet, align_samples)
+        path, touch, steady, adaptive, swept, glide, force_only,
+        narrow, packet, align_samples, stack_grip)
 end
 
 # Lower the *incremental* resistance of worked creases during manipulation.
@@ -110,6 +114,7 @@ function advance(b::BenchState, op::MoveHands, motion = nothing)
     prev=origins
     springs=Vector{GrabState}(undef, length(ids))
     steady && _steady_palm!(springs, m, w, only(ids), op.path, stride)
+    load=op.stack_grip ? _stack_grip(m, w, ids, springs) : springs
     for offsets in op.path
         dest=origins+offsets
         steps=max(1, ceil(Int, maximum(norm, dest-prev)/stride))
@@ -119,13 +124,17 @@ function advance(b::BenchState, op::MoveHands, motion = nothing)
                 springs[i]=GrabState(true, v, target, drive)
             end
             _pressure_trial!(
-                m, w, saved, Inf, springs, motion;
+                m, w, saved, Inf, load, motion;
                 initial_steps = 7, swept = op.swept, glide) ||
                 throw(ArgumentError("The paper is taut. Bring the targets closer."))
         end
         prev=dest
     end
-    if steady
+    if op.stack_grip
+        minimize!(m.positions, w, GrabState(), 180; springs = load,
+            strain_uv = m.rest_uv, glide, motion)
+        _check_edge_strain(m, w)
+    elseif steady
         _pressure_trial!(
             m, w, saved, Inf, springs, motion; initial_steps = 50, swept = op.swept, glide) ||
             throw(ArgumentError("The paper is taut. Bring the targets closer."))

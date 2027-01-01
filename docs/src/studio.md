@@ -109,6 +109,13 @@ set the resulting bend.
 The support fades where the paper needs to move to reach your target. It ends
 when the drag finishes. Remove the pin to let the whole sheet move.
 
+When several layers are already touching, select **Grip stack** in
+**Together** before moving. A soft grip around each finger and pin
+helps carry the nearby layers as the paper turns. The grip extends
+up to 20 mm from each contact and weakens near its edge. It lets
+layers slip under load and releases after the stroke. Leave it off
+to separate a pocket. Use **Merge** to keep layers together across moves.
+
 For an **Arc**, drag to one intermediate point, choose **Set waypoint**
 and drag the green target to its destination. To aim several fingers at
 pins, drag each numbered finger onto a pin in **Together → Arc**. Hold

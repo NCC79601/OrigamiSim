@@ -1233,6 +1233,63 @@ test('drag numbered hands to separate pins above and below the sheet', async ({ 
   await expect(page.locator('#count')).toHaveText('4 / 4');
 });
 
+test('Grip stack lasts for one coordinated move and returns when editing that move', async ({
+  page,
+}) => {
+  const { step, current, to, drag, commands } = await freeStudio(page);
+  const together = page.locator('#together');
+  const grip = page.getByRole('checkbox', { name: 'Grip stack' });
+  const action = page.locator('#handAction');
+  await page.locator('#hold').click();
+  await page.mouse.click(...to(55, 100));
+  await step(1);
+  await together.check();
+  await expect(grip).toBeHidden();
+  await together.uncheck();
+  await page.mouse.click(...to(150, 100));
+  await step(2);
+  const sent = commands.length;
+  await expect(grip).toBeHidden();
+  await together.check();
+  await expect(grip).toBeVisible();
+  await expect(grip).not.toBeChecked();
+  await expect(grip).toHaveAccessibleDescription(/20 mm/);
+  await grip.check();
+  await action.selectOption('pinch');
+  await expect(grip).toBeHidden();
+  await action.selectOption('arc');
+  await expect(grip).not.toBeChecked();
+  await action.selectOption('targets');
+  for (const i of [1, 2]) {
+    const box = await page.locator(`[data-hand="${i}"]`).boundingBox();
+    if (!box) throw new Error('Missing grip');
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    await drag([x, y], [x + 10, y + 3]);
+  }
+  await grip.check();
+  expect(commands).toHaveLength(sent);
+  await grip.press('Enter');
+  await step(3);
+  const move = current().state.document?.ops.at(-1);
+  if (move?.op !== 'move') throw new Error('Expected a coordinated move');
+  expect(move).toMatchObject({ stackGrip: true, swept: true, glide: true, forceOnly: true });
+  expect(move.path[0]).toHaveLength(2);
+  await expect(grip).not.toBeChecked();
+
+  await page.locator('#undo').click();
+  await expect(page.locator('#count')).toHaveText('2 / 3');
+  await page.locator('#recent').click();
+  await page.locator('#previewFold').click();
+  await expect(grip).toBeChecked();
+  await grip.uncheck();
+  await page.locator('#moveTogether').click();
+  await step(3);
+  const edited = current().state.document?.ops.at(-1);
+  expect(edited).not.toHaveProperty('stackGrip');
+  expect(edited).toMatchObject({ op: 'move', path: move.path });
+});
+
 test('arc mode keeps one hand still and records an editable move', async ({ page }) => {
   const { step, to, current } = await freeStudio(page);
   await page.locator('#hold').click();
