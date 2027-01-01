@@ -226,9 +226,9 @@ export class PaperScene {
     );
   }
   /** Apply all drafted goals relative to the last accepted mesh. */
-  moveTogether(touch?: Touch) {
+  moveTogether(touch?: Touch, packet = false) {
     const count = this.planCount(false);
-    if (!count || !this.plan.submit(count, this.callbacks.send, touch)) return false;
+    if (!count || !this.plan.submit(count, this.callbacks.send, touch, packet)) return false;
     this.callbacks.staged?.(0);
     this.invalidate();
     return true;

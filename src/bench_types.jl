@@ -21,6 +21,8 @@ struct Unfold
 end
 Unfold() = Unfold(false)
 struct Flip end
+struct Palm end
+struct Reopen end
 struct Sweep
     path::Vector{PointUV}
     release::Bool
@@ -83,6 +85,10 @@ struct MoveHands
     glide::Bool
     force_only::Bool
     narrow::Bool
+    packet::Bool
+end
+function MoveHands(path, touch, steady, adaptive, swept, glide, force_only, narrow)
+    MoveHands(path, touch, steady, adaptive, swept, glide, force_only, narrow, false)
 end
 function MoveHands(path, touch, steady, adaptive, swept, glide, force_only)
     MoveHands(path, touch, steady, adaptive, swept, glide, force_only, false)
@@ -112,6 +118,10 @@ struct SeatSheet
     verified::Bool
     transmit::Bool
     rework::Bool
+    continue_solve::Bool
+end
+function SeatSheet(touch, gap, verified, transmit, rework)
+    SeatSheet(touch, gap, verified, transmit, rework, false)
 end
 SeatSheet(touch, gap, verified, transmit) = SeatSheet(touch, gap, verified, transmit, false)
 SeatSheet(touch, gap, verified) = SeatSheet(touch, gap, verified, false)
@@ -318,4 +328,4 @@ const HandAction = Union{
     CarrySheet, SeatSheet, Pinch, SupportSpan, Dab, LetGo,
     MergeFaces, SplitFaces, RefineMesh, LipGrip,
     FacePair, SetAngle, Unpin, Pull, Lower, Press, Settle,
-    EdgeGrip, PointGrip, Sweep, Unfold, Flip}
+    EdgeGrip, PointGrip, Sweep, Unfold, Flip, Palm}

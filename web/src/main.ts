@@ -45,7 +45,7 @@ import { type ReplayStatus, StudioClient } from './client';
 import { Diagnostics } from './diagnostics';
 import { stillRaised } from './geometry';
 import { carry, heldPress, MAX_FINGERS, touchSetting } from './hand-plan';
-import { standingSheet } from './history';
+import { standingSheet, supportedPickup, supportedPress } from './history';
 import { inspectors } from './inspectors';
 import type { Command, FoldDocument, FrameState, Mesh, Stock } from './protocol';
 import { PaperScene, type Tool } from './scene';
@@ -131,7 +131,9 @@ function show(state: FrameState, mesh: Mesh, start: number) {
     state.bench,
     state.motion,
     state.preview,
-    lastAction === 'carry' ||
+    lastAction === 'palm' ||
+      lastAction === 'reopen' ||
+      lastAction === 'carry' ||
       lastAction === 'seat' ||
       lastAction === 'pinch' ||
       lastAction === 'lower' ||
@@ -166,6 +168,7 @@ function show(state: FrameState, mesh: Mesh, start: number) {
   }
   if (
     operation?.op === 'seat' &&
+    !state.canReopen &&
     operation.verified &&
     state.motion?.length &&
     mesh.positions.some((value, i) => i % 3 === 2 && value > 0.012)
@@ -190,6 +193,8 @@ function show(state: FrameState, mesh: Mesh, start: number) {
   const clearSelection =
     !!b.hand ||
     last === 'bench' ||
+    last === 'palm' ||
+    last === 'reopen' ||
     last === 'flip' ||
     last === 'unfold' ||
     last === 'merge' ||
@@ -241,6 +246,9 @@ function show(state: FrameState, mesh: Mesh, start: number) {
     choose('grab');
   else describeTool(tool, b, scene.layers, !!scene.flapTip);
   button('resume').hidden = !state.canResume;
+  button('reopen').hidden = !state.canReopen;
+  button('palm').hidden = b.spread || b.anchors.length > 0 || last === 'palm';
+  if (last === 'palm') hint('Stack supported. Pin the target, then use Hold to lift a point.');
   const whole = button('fullBend');
   whole.hidden = !b.held || !scene.fullBend || !b.ridge?.some((s) => !s.pressed);
   element('fullBendLabel').textContent = b.ridge?.some((s) => s.pressed)
@@ -485,7 +493,11 @@ for (const action of ['lift', 'spread'] as const) {
 }
 button('lower').onclick = () => {
   if (current?.bench.grips?.length) {
-    const op = heldPress(current.bench, touchSetting(strength.value));
+    const op = heldPress(
+      current.bench,
+      touchSetting(strength.value),
+      supportedPress(current.document),
+    );
     if (!op) return;
     scene.cancelGesture();
     hint('');
@@ -528,7 +540,7 @@ button('clearPins').onclick = () => {
   closeInspector();
   send({ type: 'commit', op: { op: 'unpin' } });
 };
-for (const op of ['unfold', 'flip', 'press', 'resume'] as const) {
+for (const op of ['palm', 'reopen', 'unfold', 'flip', 'press', 'resume'] as const) {
   button(op).onclick = () => {
     if (
       current?.bench.held ||
@@ -592,7 +604,7 @@ action.onchange = refreshHand;
 strength.onchange = refreshHand;
 button('addStep').onclick = () => scene.addStep();
 button('moveTogether').onclick = () => {
-  scene.moveTogether(touchSetting(strength.value));
+  scene.moveTogether(touchSetting(strength.value), supportedPickup(current?.document));
 };
 button('pinch').onclick = () => {
   const spacing = input('pinchGap');

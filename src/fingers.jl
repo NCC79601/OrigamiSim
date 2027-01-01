@@ -29,7 +29,11 @@ function read_move(raw)
     narrow=flag(raw, "narrow")
     narrow && !(adaptive && force_only) &&
         throw(ArgumentError("Narrow sampling requires an adaptive force-only move."))
-    return MoveHands(path, touch, steady, adaptive, swept, glide, force_only, narrow)
+    packet=flag(raw, "packet")
+    packet && !narrow &&
+        throw(ArgumentError("Stack sampling requires a narrow adaptive move."))
+    return MoveHands(
+        path, touch, steady, adaptive, swept, glide, force_only, narrow, packet)
 end
 
 # Lower the *incremental* resistance of worked creases during manipulation.
@@ -87,6 +91,9 @@ function advance(b::BenchState, op::MoveHands, motion = nothing)
     if steady && op.adaptive
         sample=op.narrow ? _narrow_strip : op.force_only ? _reach_strip : _taut_band
         surface=sample(b.mesh, only(ids), op.path)
+        if op.packet && surface===b.mesh
+            surface=_packet_strip(b, only(ids), op.path)
+        end
     end
     m=_private_patch(b, surface)
     surface===b.mesh || _restart_pressure!(motion, m)

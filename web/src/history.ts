@@ -12,6 +12,26 @@ export function standingSheet(doc: FoldDocument) {
   return false;
 }
 
+/** Use stack sampling only during a pickup made under a temporary palm. */
+export function supportedPickup(doc?: FoldDocument) {
+  if (!doc) return false;
+  for (let i = doc.cursor - 1; i >= 0; --i) {
+    const action = doc.ops[i]?.op;
+    if (action === 'palm') return true;
+    if (action !== 'hold' && action !== 'anchor' && action !== 'unpin') break;
+  }
+  return false;
+}
+
+/** Continue the same pressure solve after the pins of a stack move are removed. */
+export function supportedPress(doc?: FoldDocument) {
+  if (!doc) return false;
+  let i = doc.cursor - 1;
+  if (doc.ops[i]?.op === 'unpin') --i;
+  const move = doc.ops[i];
+  return move?.op === 'move' && !!move.packet;
+}
+
 /** Describe user actions independently of the selected view. */
 export function stepName(op: Op): string {
   switch (op.op) {
@@ -74,6 +94,10 @@ export function stepName(op: Op): string {
       return op.points.length > 1 ? `Press down ${op.points.length} layers` : 'Press down layer';
     case 'point':
       return 'Bring points together';
+    case 'palm':
+      return 'Support stack';
+    case 'reopen':
+      return 'Open last fold';
     case 'flip':
       return 'Turn over';
     case 'unfold':

@@ -107,7 +107,7 @@ export type Op =
       dense?: boolean;
       quality?: boolean;
     }
-  | { op: 'resume' | 'settle' | 'flip' }
+  | { op: 'resume' | 'settle' | 'flip' | 'palm' | 'reopen' }
   | { op: 'unfold'; quality?: boolean }
   | { op: 'unpin'; raised?: boolean }
   | { op: 'lower'; points: UV[]; adaptive?: boolean; dense?: boolean; quality?: boolean }
@@ -126,6 +126,7 @@ export type Op =
       glide?: boolean;
       forceOnly?: boolean;
       narrow?: boolean;
+      packet?: boolean;
     }
   | { op: 'pinch'; pairs: [UV, UV][]; gap: number }
   | { op: 'seat'; touch: Touch; gap: number; verified?: false }
@@ -135,6 +136,7 @@ export type Op =
       gap: number;
       verified: true;
       transmit?: boolean;
+      continueSolve?: boolean;
       rework?: boolean;
     }
   | { op: 'squeeze'; path: UV[]; radius: number }
@@ -210,9 +212,10 @@ export interface FrameState {
   motion?: number[][];
   document?: FoldDocument;
   canResume?: boolean;
+  canReopen?: boolean;
 }
 /** Current application protocol. Handshake mismatches require a refresh. */
-export const VERSION = '2.25.0';
+export const VERSION = '2.26.0';
 /** Parse a full little-endian mesh, validating sizes before creating views. */
 export function decodeMesh(buffer: ArrayBuffer): Mesh {
   if (buffer.byteLength < 16) throw new Error('Truncated header');

@@ -146,6 +146,29 @@ pin or a blocked stack can prevent the press. The fingers stay in place
 so you can move the obstructing layer and retry. A seated bend may spring
 back after the pressure is removed.
 
+### Precrease a stack and open the last fold
+
+1. Choose **Grab** and **Hold flat** on an unpinned stack. A temporary
+   palm steadies the layers for pickup without changing their crease memory.
+   Choose **Relax paper** to remove support without folding.
+2. **Pin** the destination, then use **Hold** to pick up the tip. Click
+   the pin to aim and press Enter to move. You can adjust the arc first.
+   When a long move crosses several nearly flat layers, the simulator can
+   sample the bend on those layers while preserving the existing ridges.
+3. Release the pins and choose **Press down**. The palm gives way to the
+   fingers during the move. The press finishes by releasing the paper.
+4. To keep a precrease, choose **Open fold** immediately after the press.
+   The same finger pulls back towards its pickup point and presses the
+   ridge open. Earlier folds can flex while the new ridge opens. If the
+   return is blocked, the document stays at the pressed state. **Unfold**
+   spreads the entire sheet.
+
+The return is available after a supported single-finger move that left
+a new strong crease. It requires the original point supports, an unpinned
+stack and no merges or intervening edits. On thick stacks, the pressure
+pads can back off when a stronger squeeze would jam the paper. Only the
+measured change under the accepted load sets a crease.
+
 When folding across a narrow panel, the supported hand can sample a
 finer strip at the bend. Release any elevated pins and choose **Press down**.
 If the stack stalls, the tool retries once by squeezing new bends already

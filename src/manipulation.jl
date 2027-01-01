@@ -32,7 +32,10 @@ function read_contact_tool(raw, kind)
         rework=flag(raw, "rework")
         rework && !transmit &&
             throw(ArgumentError("Reworking a crease requires transmitted pressure."))
-        return SeatSheet(touch, gap, verified, transmit, rework)
+        more=flag(raw, "continueSolve")
+        more && !rework &&
+            throw(ArgumentError("Extended descent requires a verified rework press."))
+        return SeatSheet(touch, gap, verified, transmit, rework, more)
     end
     pairs=field(raw, "pairs")
     0.0002<=gap<=0.02 && pairs isa AbstractVector && 1<=length(pairs)<=MAX_FINGERS÷2 ||
@@ -55,6 +58,7 @@ function record(op::SeatSheet)
     data=(; op = "seat", touch = string(op.touch), op.gap)
     op.verified && (data=(; data..., verified = true))
     op.transmit && (data=(; data..., transmit = true))
+    op.continue_solve && (data=(; data..., continueSolve = true))
     return op.rework ? (; data..., rework = true) : data
 end
 function record(op::Pinch)
