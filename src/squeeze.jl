@@ -45,20 +45,30 @@ end
 function _squeezed_edges(m, op, bonds)
     uv=m.rest_uv
     links=[Int[] for _ in uv]
+    taps=op.bounded && length(op.path)==1
+    degree=taps ? zeros(Int, length(uv)) : Int[]
     seed=0
     nearest=Inf
     for (e, edge) in pairs(m.hinge_edges)
         i, j, _, _=edge
-        all(v->m.pinned[v], edge) && continue
         _brush_yields(m.crease_kinds[e], _bend_angle(m, e)) || continue
+        # Count incident bends before footprint and restraint filtering.
+        # An unselected branch still makes continuation ambiguous.
+        if taps
+            degree[i]+=1
+            degree[j]+=1
+        end
+        all(v->m.pinned[v], edge) && continue
         a, b=uv[i], uv[j]
         follows_stroke(a, b, op.path) || continue
         d=length(op.path)==1 ? _mesh_distance2(first(op.path), (a, b)) :
           _mesh_distance2((a+b)/2, op.path)
         d<=op.radius^2 || continue
         !isempty(bonds) && _clamped_turn(m, e, bonds) && continue
-        push!(links[i], e)
-        push!(links[j], e)
+        if !taps || _mesh_distance2((a+b)/2, op.path)<=op.radius^2
+            push!(links[i], e)
+            push!(links[j], e)
+        end
         if d<nearest
             seed=e
             nearest=d
@@ -70,6 +80,7 @@ function _squeezed_edges(m, op, bonds)
     i, j, _, _=m.hinge_edges[seed]
     for (prev, v) in ((i, j), (j, i))
         while true
+            taps && degree[v]>=3 && break
             tangent=uv[v]-uv[prev]
             next=0
             tip=0

@@ -151,7 +151,9 @@ end
 struct Squeeze
     path::Vector{PointUV}
     radius::Float64
+    bounded::Bool
 end
+Squeeze(path, radius) = Squeeze(path, radius, false)
 struct Iron
     path::Vector{PointUV}
     radius::Float64

@@ -55,7 +55,7 @@ function read_hand(raw, kind)
         path isa AbstractVector && 1<=length(path)<=MAX_SAMPLES && 0.004<=radius<=0.08 ||
             throw(ArgumentError("Invalid pressure footprint."))
         points=PointUV[material_point(x) for x in path]
-        kind=="squeeze" && return Squeeze(points, radius)
+        kind=="squeeze" && return Squeeze(points, radius, flag(raw, "bounded"))
         kind=="iron" && return Iron(points, radius, flag(raw, "keep"))
         return Dab(points, radius, sampling_flags(raw)...)
     end
@@ -249,7 +249,10 @@ function record(op::MoveHands)
     op.align_samples && (r=merge(r, (; alignSamples = true)))
     return op.touch==:firm ? r : merge(r, (; touch = string(op.touch)))
 end
-record(op::Squeeze) = (; op = "squeeze", path = map(Tuple, op.path), radius = op.radius)
+function record(op::Squeeze)
+    stroke=(; op = "squeeze", path = map(Tuple, op.path), radius = op.radius)
+    return op.bounded ? (; stroke..., bounded = true) : stroke
+end
 function record(op::Iron)
     item=(; op = "iron", path = map(Tuple, op.path), radius = op.radius)
     return op.keep ? (; item..., keep = true) : item

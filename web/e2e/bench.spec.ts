@@ -2077,7 +2077,11 @@ test('Squeeze a raised bend without releasing the paper', async ({ page }) => {
   expect(commands).toHaveLength(sent);
   await page.mouse.click(...target);
   await step(7);
-  expect(current().state.document?.ops.at(-1)).toMatchObject({ op: 'squeeze', radius: 0.022 });
+  expect(current().state.document?.ops.at(-1)).toMatchObject({
+    op: 'squeeze',
+    radius: 0.022,
+    bounded: true,
+  });
   expect(current().info.imprints.length).toBeGreaterThan(0);
   expect(current().info.grips).toEqual(before.info.grips);
   expect(current().info.anchors).toEqual(before.info.anchors);
