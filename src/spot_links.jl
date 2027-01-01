@@ -115,6 +115,27 @@ function _attach_spot(b, points)
     return _spot_result(b, bonds)
 end
 
+# Local picks are simple paths in UV. Two surviving fragments may
+# belong to one pick even after a face split. Never infer a link from
+# spatial proximity, a shared panel or another path through the stack.
+function _detach_span(b, points)
+    2<=length(points)<=8 && allunique(points) ||
+        throw(ArgumentError("Choose a continuous set of local links."))
+    keep=trues(length(b.bonds))
+    site=0
+    for (a, c) in zip(points, Iterators.drop(points, 1))
+        owner=site
+        i=findfirst(b.bonds) do t
+            t.site>0 && (owner==0 || t.site==owner) &&
+                ((t.a==a && t.b==c) || (t.a==c && t.b==a))
+        end
+        isnothing(i) && throw(ArgumentError("Select connected layers at one marker."))
+        site=b.bonds[i].site
+        keep[i]=false
+    end
+    return _spot_result(b, b.bonds[keep])
+end
+
 function _detach_spot(b, at)
     idx=findfirst(t->t.site>0 && (t.a==at || t.b==at), b.bonds)
     isnothing(idx) && throw(ArgumentError("Select a local connection to split."))

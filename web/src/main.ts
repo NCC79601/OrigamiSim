@@ -480,6 +480,10 @@ element('selectionList').onclick = (event) => {
   if (!scene.layers.selected.length) closeInspector();
   choose(tool === 'fold' ? 'fold' : 'pick');
 };
+const joinGap = element<HTMLSelectElement>('joinGap');
+joinGap.onchange = () => {
+  scene.layers.selectGap(Number(joinGap.value));
+};
 button('spot').onclick = () => {
   const op = scene.layers.spot;
   if (!op || button('spot').hidden) return;

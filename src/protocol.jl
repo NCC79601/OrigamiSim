@@ -1,4 +1,4 @@
-const PROTOCOL_VERSION = "2.31.0"
+const PROTOCOL_VERSION = "2.32.0"
 const MAGIC = UInt32(0x314d534f)
 const MAX_MESSAGE_BYTES = 2^21
 

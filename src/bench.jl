@@ -112,10 +112,13 @@ function read_hand(raw, kind)
             throw(ArgumentError("Use a single face selection."))
         points=layer_hits(raw, "points", 8)
         spot=flag(raw, "spot")
+        span=flag(raw, "span")
+        span && !(kind=="split" && spot) &&
+            throw(ArgumentError("Only local splits accept a link path."))
         if kind=="split"
             group=flag(raw, "group")
-            spot && (group || length(points)!=1) &&
-                throw(ArgumentError("Choose a single point to split here."))
+            spot && (group || span!=(length(points)>1)) &&
+                throw(ArgumentError("Choose one marker or a path of local links."))
             return SplitFaces(points, group, spot)
         end
         length(points)>=2 || throw(ArgumentError("Select at least two faces."))
@@ -159,7 +162,7 @@ function read_hand(raw, kind)
                 throw(ArgumentError("Keep the fold within 175 degrees."))
             return SetAngle(a, b, theta, flag(raw, "stack"))
         end
-        flag(raw, "spot") &&
+        (flag(raw, "spot") || flag(raw, "span")) &&
             throw(ArgumentError("A local connection requires a point list."))
         return FacePair(a, b, kind=="split")
     end
@@ -228,6 +231,7 @@ function record(a::MergeFaces)
 end
 function record(a::SplitFaces)
     r=(; op = "split", points = map(Tuple, a.points), a.group)
+    a.spot && length(a.points)>1 && return merge(r, (; spot = true, span = true))
     return a.spot ? merge(r, (; spot = true)) : r
 end
 function record(a::Hold)
@@ -362,7 +366,11 @@ function advance(b::BenchState, a::MergeFaces, motion = nothing)
 end
 function advance(b::BenchState, op::SplitFaces)
     free_sheet(b; allow_fingers = op.spot)
-    op.spot && return _detach_spot(b, only(op.points))
+    if op.spot
+        op.group && throw(ArgumentError("Select a local connection or a whole stack."))
+        return length(op.points)==1 ? _detach_spot(b, only(op.points)) :
+               _detach_span(b, op.points)
+    end
     bonds=split_bonds(b, op.points; group = op.group)
     return measure_sheet(b.scores, b.anchors, b.mesh, true,
         ShellWork(b.mesh, b; bonds); back = b.back, bonds)

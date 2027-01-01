@@ -25,13 +25,13 @@ const cross = (a: UV, b: UV, p: UV) =>
   (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
 
 /** Test a material polygon with tolerance for mesh coordinates on the wire. */
-export function contains(polygon: UV[], p: UV) {
+export function contains(polygon: UV[], p: UV, tolerance = epsilon) {
   let sign = 0;
   let a = polygon.at(-1);
   if (!a) return false;
   for (const b of polygon) {
     const d = cross(a, b, p);
-    if (Math.abs(d) > epsilon * Math.hypot(b[0] - a[0], b[1] - a[1])) {
+    if (Math.abs(d) > tolerance * Math.hypot(b[0] - a[0], b[1] - a[1])) {
       if (sign * d < 0) return false;
       sign = Math.sign(d);
     }

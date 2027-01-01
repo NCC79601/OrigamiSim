@@ -33,7 +33,7 @@ class TestSocket {
     this.onmessage?.({ data: mesh });
   }
   handshake() {
-    this.event({ type: 'hello', version: '2.31.0' });
+    this.event({ type: 'hello', version: '2.32.0' });
     this.pair(0);
   }
 }

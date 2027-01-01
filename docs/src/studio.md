@@ -66,7 +66,10 @@ A local join does not pull a distant layer into place. Press the layers together
 first if there is a gap.
 
 Click the teal marker in **Layer** and choose **Split here** to release that
-location. Other locations on the same faces stay joined. You can do this while
+connected section. For three or more layers, choose a gap in the original
+pick order to open just that interface. The two sides stay joined separately
+where they still have links. Click again to cycle overlapping markers.
+Other locations on the same faces stay joined. You can do this while
 holding the paper with your fingers. The links follow the material through
 refinement. A later crease divides the face, and only the child containing the
 point inherits that link. **Split face** and **Split stack** also remove local

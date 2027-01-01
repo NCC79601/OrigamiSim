@@ -478,6 +478,7 @@ export class PaperScene {
   // Depth targets and the stack silhouette belong to a single projected pose.
   private clearViewPicks() {
     this.layers.depth.clear();
+    this.layers.clearProjectedJoins();
     if (this.gesture?.type === 'iron') this.endGesture();
   }
   /** Read local viewing metadata for a file download. */
@@ -1292,7 +1293,10 @@ export class PaperScene {
       dy = e.clientY - g.y;
     if (g.type === 'orbit') {
       if (g.pan) this.camera.pan(dx, dy);
-      else this.camera.orbit(dx, dy);
+      else {
+        this.camera.orbit(dx, dy);
+        if (dx || dy) this.layers.clearProjectedJoins();
+      }
       g.x = e.clientX;
       g.y = e.clientY;
     } else if (g.type === 'pair') {
@@ -1639,6 +1643,7 @@ export class PaperScene {
       this.camera.active,
     );
     this.camera.magnify(delta, ray.intersectObject(this.sheet, false)[0]?.point);
+    this.layers.clearProjectedJoins();
     this.invalidate();
   };
 }

@@ -119,7 +119,24 @@ export function describeTool(tool: Tool, b: Bench, layers: ToolSelection, canLif
   element('lock').hidden = !state.locked;
   element('unlock').hidden = !state.locked;
   if (state.locked) describeSelection(layers);
-  element('layer').hidden = state.spot?.op === 'split';
+  const release = state.spot?.op === 'split' ? layers.release : undefined;
+  const label = element('layer');
+  label.hidden = state.spot?.op === 'split' && !(release && release.total > 1);
+  if (release && release.total > 1)
+    label.textContent = `Join ${release.index + 1} / ${release.total}`;
+  const gap = element<HTMLSelectElement>('joinGap');
+  gap.hidden = !release || release.count <= 2;
+  if (release && !gap.hidden) {
+    if (gap.options.length !== release.count)
+      gap.replaceChildren(
+        ...Array.from(
+          { length: release.count },
+          (_, i) =>
+            new Option(i ? `Between ${i} and ${i + 1}` : `All ${release.count} layers`, String(i)),
+        ),
+      );
+    gap.value = String(release.gap);
+  }
   const toggle = element<HTMLButtonElement>('toggleFace');
   toggle.hidden = !state.toggle;
   toggle.disabled = !state.canToggle;
