@@ -26,7 +26,7 @@ function respond(h::History, draft::Union{Nothing, PullDraft, HandDraft, GripPre
            (!isnothing(active(h).held) ||
             action in
             ("unfold", "flip", "press", "lower", "move", "carry", "pinch", "seat",
-        "dab", "merge", "angle", "lift", "spread")) ?
+        "dab", "iron", "merge", "angle", "lift", "spread")) ?
            Motion(active(h).mesh.positions) : nothing
     next, c, preview=transition(h, cmd, motion)
     cached=nothing

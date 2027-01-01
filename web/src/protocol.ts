@@ -116,7 +116,7 @@ export type Op =
   | { op: 'span'; points: UV[] }
   | { op: 'carry'; height: number }
   | { op: 'subdivide'; a: UV; b: UV }
-  | { op: 'move'; path: Delta[][]; touch?: Touch; steady?: boolean }
+  | { op: 'move'; path: Delta[][]; touch?: Touch; steady?: boolean; adaptive?: boolean }
   | { op: 'pinch'; pairs: [UV, UV][]; gap: number }
   | { op: 'seat'; touch: Touch; gap: number }
   | { op: 'iron'; path: UV[]; radius: number }
@@ -193,7 +193,7 @@ export interface FrameState {
   canResume?: boolean;
 }
 /** Current application protocol. Handshake mismatches require a refresh. */
-export const VERSION = '2.16.0';
+export const VERSION = '2.17.0';
 /** Parse a full little-endian mesh, validating sizes before creating views. */
 export function decodeMesh(buffer: ArrayBuffer): Mesh {
   if (buffer.byteLength < 16) throw new Error('Truncated header');

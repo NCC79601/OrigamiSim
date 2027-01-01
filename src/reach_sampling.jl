@@ -1,0 +1,83 @@
+# A gripped material point and a stationary one can separate at most
+# by their distance in the sheet. Sample across a taut patch where
+# that constraint changes activity along a long hand stroke.
+function _taut_band(m, v, path)
+    length(m.positions)>=DENSE_LIMIT && return m
+    # Band width is the tolerance for a stationary material witness.
+    tol=0.0025
+    x, uv=m.positions, m.rest_uv
+    origin=x[v]
+    lastoffset=only(last(path))
+    travel=norm(lastoffset)
+    travel>=8tol || return m
+    sites=Int[]
+    for i in eachindex(x)
+        rest=norm(uv[i]-uv[v])
+        rest>=travel/2-tol || continue
+        d=x[i]-origin
+        abs(norm(d)-rest)<tol || continue
+        abs(norm(d-lastoffset)-rest)<tol || continue
+        all(f->abs(norm(d-only(f))-rest)<=2tol, path) && push!(sites, i)
+    end
+    length(sites)>=2 || return _free_band(m, v, origin+lastoffset, tol)
+    neighbours=[Int[] for _ in uv]
+    for (i, j) in ContactData(m).edges
+        push!(neighbours[i], j)
+        push!(neighbours[j], i)
+    end
+    pairsites=Tuple{Float64, Int, Int}[]
+    for (k, i) in pairs(sites), r in 1:(k - 1)
+
+        j=sites[r]
+        a, b=uv[i], uv[j]
+        span=norm(a-b)
+        span>=4tol || continue
+        abs(norm(x[i]-x[j])-span)<=PIN_LOCAL_ALTITUDE || continue
+        # Reject a nearly radial segment and a chord across an open pocket.
+        abs(_cross2(a-uv[v], b-uv[v]))>=span*travel*0.35 || continue
+        # Existing collinear hinge chains already let the two sides bend.
+        any(
+            k->abs(_cross2(b-a, uv[k]-a))<=span*PIN_EPSILON &&
+               sum((b-a) .* (uv[k]-a))>0, neighbours[i]) && continue
+        push!(pairsites, (-span, i, j))
+    end
+    # Longer spans resolve more material. Break ties by the original
+    # vertex order and cap work even in a tightly folded stack.
+    for (_, i, j) in sort!(pairsites)[1:min(end, 8)]
+        axis=(; a = uv[i], b = uv[j])
+        out=_sample_chord(
+            m, axis, PIN_LOCAL_ALTITUDE; clearance = PIN_LOCAL_ALTITUDE, budget = 32)
+        length(out.positions)>length(x) || continue
+        all((length(x) + 1):length(out.positions)) do k
+            d=out.positions[k]-origin
+            rest=norm(out.rest_uv[k]-uv[v])
+            abs(norm(d)-rest)<tol && abs(norm(d-lastoffset)-rest)<tol
+        end || continue
+        return out
+    end
+    return m
+end
+
+# When there is no pair of existing sites along the band, interpolate
+# the zero of squared excess reach on each edge. A slack layer cannot
+# transmit this load through a fold, even if it lies below the grip.
+function _free_band(m, v, target, tol)
+    x, uv=m.positions, m.rest_uv
+    excess=[sum(abs2, x[i]-target)-sum(abs2, uv[i]-uv[v]) for i in eachindex(x)]
+    splits=Dict{NTuple{2, Int}, Float64}()
+    edges=ContactData(m).edges
+    for (i, j) in edges
+        a, b=excess[i], excess[j]
+        a*b<0 || continue
+        t=a/(a-b)
+        min(t, 1-t)*norm(uv[i]-uv[j])>=ADAPT_ALTITUDE || continue
+        p=x[i]+t*(x[j]-x[i])
+        q=uv[i]+t*(uv[j]-uv[i])
+        abs(norm(p-x[v])-norm(q-uv[v]))<=tol || continue
+        splits[(i, j)]=t
+    end
+    2<=length(splits)<=min(32, DENSE_LIMIT-length(x)) || return m
+    return something(
+        _adapt_edges(
+            m, edges, splits; limit = DENSE_LIMIT, min_altitude = PIN_LOCAL_ALTITUDE), m)
+end

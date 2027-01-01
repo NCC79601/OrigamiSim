@@ -213,6 +213,7 @@ record(op::SupportSpan) = (; op = "span", points = [Tuple(op.a), Tuple(op.b)])
 function record(op::MoveHands)
     r=(; op = "move", path = [map(Tuple, f) for f in op.path])
     op.steady && (r=merge(r, (; steady = true)))
+    op.adaptive && (r=merge(r, (; adaptive = true)))
     return op.touch==:firm ? r : merge(r, (; touch = string(op.touch)))
 end
 record(op::Iron) = (; op = "iron", path = map(Tuple, op.path), radius = op.radius)
