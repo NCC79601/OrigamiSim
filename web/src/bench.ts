@@ -126,6 +126,9 @@ export function describeTool(tool: Tool, b: Bench, layers: ToolSelection, canLif
   element('addStep').hidden = !staging || pinching;
   element('moveTogether').hidden = !staging || pinching;
   if (staging) element('hint').textContent = 'Drag each target · Scroll for depth · Enter to move';
+  if (staging && element<HTMLSelectElement>('handAction').value === 'arc')
+    element('hint').textContent =
+      'Drag to a waypoint · Scroll for depth · Set waypoint · Drag to finish';
   if (pinching)
     element('hint').textContent = 'Click two fingers per pair · Pinch releases all fingers';
   else if (blocked && !staging && state.lower)

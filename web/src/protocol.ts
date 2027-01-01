@@ -100,6 +100,7 @@ export type Op =
   | {
       op: 'press';
       rework?: boolean;
+      supported?: boolean;
       balanced?: boolean;
       refine?: boolean;
       adaptive?: boolean;
@@ -191,7 +192,7 @@ export interface FrameState {
   canResume?: boolean;
 }
 /** Current application protocol. Handshake mismatches require a refresh. */
-export const VERSION = '2.14.0';
+export const VERSION = '2.15.0';
 /** Parse a full little-endian mesh, validating sizes before creating views. */
 export function decodeMesh(buffer: ArrayBuffer): Mesh {
   if (buffer.byteLength < 16) throw new Error('Truncated header');

@@ -61,6 +61,30 @@ it('picks all corners and lands on other corners and midpoints in either lens an
   }
 });
 
+it('registers on a finite mark at constant distance from a second corner', () => {
+  const size: UV = [0.21, 0.297];
+  const at: UV = [0.21, 0.297];
+  const pivot: UV = [0, 0.297];
+  const target: UV = [0.126, 0.129];
+  const mark = { a: [0.106, 0.119] as UV, b: [0.146, 0.139] as UV };
+  for (const back of [false, true]) {
+    for (const perspective of [false, true]) {
+      const { camera, ray } = setup(size, back, perspective);
+      const table = new TableTargets(size, back, [mark, mark, { a: at, b: at }]);
+      const hits = table.registered(at).filter((h) => h.pivot[0] === 0 && h.pivot[1] === 0.297);
+      expect(hits).toHaveLength(1);
+      expect(hits[0]?.pivot).toEqual(pivot);
+      const pick = table.move(at, ray(target, 8, -4), camera, null, false);
+      expect(pick?.target[0]).toBeCloseTo(target[0], 10);
+      expect(pick?.target[1]).toBeCloseTo(target[1], 10);
+      expect(table.move(at, ray(target, 17), camera, pick?.target ?? null, true)).toEqual(pick);
+      expect(table.move(at, ray(target, 23), camera, pick?.target ?? null, true)).not.toEqual(pick);
+      const short = new TableTargets(size, back, [{ a: mark.a, b: [0.116, 0.124] }]);
+      expect(short.move(at, ray(target, 3), camera, null, false)?.progress).toBeLessThan(1);
+    }
+  }
+});
+
 it('changes direction freely and keeps the lifted fingertip on the viewing ray', () => {
   const at: UV = [0.21, 0];
   for (const back of [false, true]) {

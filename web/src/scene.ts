@@ -157,7 +157,12 @@ export class PaperScene {
     return this.coordinated;
   }
   /** Switch between independent grips, staged goals and paired pressure. */
-  coordinate(enabled: boolean, pinch = false) {
+  coordinate(enabled: boolean, pinch = false, arc = false) {
+    if (this.plan.arc !== (enabled && arc)) {
+      this.plan.arc = enabled && arc;
+      this.callbacks.staged?.(this.plan.steps);
+      this.invalidate();
+    }
     if (this.coordinated === enabled && this.pairing === (enabled && pinch)) return;
     this.layers.depth.clear();
     this.coordinated = enabled;
@@ -208,7 +213,11 @@ export class PaperScene {
     const count = this.planCount(true);
     if (!count || !this.plan.add(count)) return;
     this.callbacks.staged?.(this.plan.steps);
-    this.callbacks.hint('Step saved locally. Drag a green target to continue.');
+    this.callbacks.hint(
+      this.plan.arc
+        ? 'Drag the targets to their destinations · Enter to move'
+        : 'Step saved locally. Drag a green target to continue.',
+    );
   }
   /** Apply all drafted goals relative to the last accepted mesh. */
   moveTogether(touch?: Touch) {
@@ -320,7 +329,7 @@ export class PaperScene {
     this.lineStart = undefined;
     this.snapped = null;
     this.size = b.paper === 'square' ? [0.2, 0.2] : [0.21, 0.297];
-    this.table = new TableTargets(this.size, b.back);
+    this.table = new TableTargets(this.size, b.back, b.spread ? [...b.imprints, ...b.scores] : []);
     this.camera.setPaper(...this.size);
     // A free edit may move or refine the mesh. Keep the orbit pivot
     // fixed so the next click still hits the same point on the paper.

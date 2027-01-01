@@ -931,6 +931,34 @@ test('lift a pocket on the hand-folded base, align both sides and squash it', as
   expect(last.info.anchors).toEqual([]);
   expect(last.info.creases?.some((c) => c.pressed && c.rest === 0)).toBe(true);
 });
+test('a corner lands on a pressed line even with a small pointer error', async ({ page }) => {
+  const { step, current, to, drag } = await freeStudio(page);
+  await drag(to(1, 100), to(199, 100));
+  await step(1);
+  await page.locator('#fullBend').click();
+  await step(2);
+  await page.locator('#unfold').click();
+  await step(3);
+  const memory = current().info.imprints;
+  expect(memory.length).toBeGreaterThan(0);
+  await drag(to(199, 199), to(102, 29));
+  await step(4);
+  const held = current().info.held;
+  if (held?.op !== 'point') throw new Error('Missing corner grip');
+  expect(held.target[0]).toBeCloseTo(0.1, 8);
+  expect(Math.hypot(held.target[0], 0.2 - held.target[1])).toBeCloseTo(0.2, 8);
+  // Adaptive pickup can split old edges without changing the crease.
+  const parts = current().info.imprints;
+  expect(
+    parts.every(
+      (p) => p.kind === 'valley' && Math.abs(p.a[0] - 0.1) < 1e-8 && Math.abs(p.b[0] - 0.1) < 1e-8,
+    ),
+  ).toBe(true);
+  const span = (parts: typeof memory) =>
+    parts.reduce((sum, p) => sum + Math.abs(p.b[1] - p.a[1]), 0);
+  expect(span(parts)).toBeCloseTo(span(memory), 8);
+});
+
 test('refold across three old creases, pause, then press from the other end', async ({ page }) => {
   test.slow();
   const { step, current, to, drag } = await freeStudio(page);
@@ -1099,6 +1127,40 @@ test('paint a mesh stroke and steer two hands independently without setting a cr
   expect(current().info.imprints).toEqual([]);
 });
 
+test('arc mode keeps one hand still and records an editable move', async ({ page }) => {
+  const { step, to, current } = await freeStudio(page);
+  await page.locator('#hold').click();
+  await page.mouse.click(...to(55, 100));
+  await step(1);
+  await page.mouse.click(...to(150, 100));
+  await step(2);
+  await page.locator('#together').check();
+  await page.locator('#handAction').selectOption('arc');
+  const box = await page.locator('[data-hand="2"]').boundingBox();
+  if (!box) throw new Error('Hidden hand');
+  const x = box.x + box.width / 2,
+    y = box.y + box.height / 2;
+  const drag = async (dx: number, wheel: number) => {
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + dx, y + 3);
+    await page.mouse.wheel(0, wheel);
+    await page.mouse.move(x + dx, y + 4);
+    await page.mouse.up();
+  };
+  await drag(-7, -250);
+  await page.getByRole('button', { name: 'Set waypoint' }).click();
+  await drag(-18, -40);
+  await page.locator('#moveTogether').click();
+  await step(3);
+  const move = current().state.document?.ops.at(-1);
+  if (move?.op !== 'move') throw new Error('Missing move');
+  expect(move.path).toHaveLength(10);
+  expect(move.path[4]?.[1]?.[2]).toBeGreaterThan(0.006);
+  expect(move.path.every((frame) => frame[0]?.every((v) => v === 0))).toBe(true);
+  expect(current().info.grips).toHaveLength(2);
+});
+
 test('stage several fingers, press one down and keep the other hand', async ({ page }) => {
   const { current, step, to, actual, xy } = await freeStudio(page);
   await page.locator('#hold').click();
@@ -1143,7 +1205,11 @@ test('stage several fingers, press one down and keep the other hand', async ({ p
   await page.locator('#lower').click();
   await step(6);
   expect(current().info.grips).toEqual([]);
-  expect(current().state.document?.ops.at(-1)).toMatchObject({ op: 'press', rework: true });
+  expect(current().state.document?.ops.at(-1)).toMatchObject({
+    op: 'press',
+    rework: true,
+    supported: true,
+  });
   expect(current().state.document?.ops.at(-1)).not.toHaveProperty('balanced');
   await page.locator('#flip').click();
   await step(7);
