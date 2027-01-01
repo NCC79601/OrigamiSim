@@ -86,7 +86,9 @@ MoveHands(path) = MoveHands(path, :firm)
 struct MeshLine
     a::PointUV
     b::PointUV
+    sites::Bool
 end
+MeshLine(a, b) = MeshLine(a, b, false)
 struct CarrySheet
     height::Float64
 end

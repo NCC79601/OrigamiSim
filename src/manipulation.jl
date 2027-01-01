@@ -19,7 +19,7 @@ function read_contact_tool(raw, kind)
         b=material_point(field(raw, "b"))
         norm(a-b)>PIN_EPSILON ||
             throw(ArgumentError("Choose two different material points."))
-        return MeshLine(a, b)
+        return MeshLine(a, b, flag(raw, "sites"))
     end
     gap=number(field(raw, "gap"))
     if kind=="seat"
@@ -38,7 +38,10 @@ function read_contact_tool(raw, kind)
     allunique(contacts) || throw(ArgumentError("Use each finger only once."))
     return Pinch(contacts, gap)
 end
-record(op::MeshLine) = (; op = "subdivide", a = Tuple(op.a), b = Tuple(op.b))
+function record(op::MeshLine)
+    data=(; op = "subdivide", a = Tuple(op.a), b = Tuple(op.b))
+    return op.sites ? merge(data, (; sites = true)) : data
+end
 record(op::CarrySheet) = (; op = "carry", height = op.height)
 record(op::SeatSheet) = (; op = "seat", touch = string(op.touch), op.gap)
 function record(op::Pinch)
@@ -71,25 +74,49 @@ function _retry_sample(m, a, c)
     return m
 end
 
+# A stroke starting inside a triangle would otherwise start at the first
+# crossed edge. A shared material endpoint lets another stroke meet it
+# without releasing a grip. Never slide a missed endpoint to a nearby fold.
+function _line_site(m, p)
+    length(m.rest_uv)>=DENSE_LIMIT && return m
+    q=m.rest_uv[bench_node(m, p)]
+    sum(abs2, q-p)<=PIN_EPSILON^2 && return m
+    face=_hit_face(m, p)
+    d, edge, t=minimum(_pin_candidates(m.rest_uv, face, p))
+    out=if d<=PIN_EPSILON^2
+        _adapt_edges(m, ContactData(m).edges, Dict(edge=>t);
+            limit = DENSE_LIMIT, min_altitude = PIN_LOCAL_ALTITUDE)
+    else
+        _insert_face_pin(m, face, p; min_altitude = PIN_LOCAL_ALTITUDE)
+    end
+    return something(out, m)
+end
+
+function _line_cuts(base, op)
+    m=_sample_chord(base, op, PIN_LOCAL_ALTITUDE)
+    length(m.positions)>length(base.positions) && return m
+    a=_sample_endpoint(base, op.a)
+    c=_sample_endpoint(base, op.b)
+    if (a!=op.a || c!=op.b) && norm(a-c)>PIN_EPSILON
+        m=_sample_chord(base, MeshLine(a, c), PIN_LOCAL_ALTITUDE)
+        length(m.positions)>length(base.positions) && return m
+    end
+    return _retry_sample(base, a, c)
+end
+
 function advance(b::BenchState, op::MeshLine)
-    free_sheet(b)
+    free_sheet(b; allow_fingers = op.sites)
     for pt in (op.a, op.b)
         _hit_face(b.mesh, pt)
     end
-    m=_sample_chord(b.mesh, op, PIN_LOCAL_ALTITUDE)
-    if length(m.positions)==length(b.mesh.positions)
-        a=_sample_endpoint(m, op.a)
-        c=_sample_endpoint(m, op.b)
-        if (a!=op.a || c!=op.b) && norm(a-c)>PIN_EPSILON
-            m=_sample_chord(b.mesh, MeshLine(a, c), PIN_LOCAL_ALTITUDE)
-        end
-        if length(m.positions)==length(b.mesh.positions)
-            m=_retry_sample(m, a, c)
-        end
-    end
+    base=op.sites ? _line_site(_line_site(b.mesh, op.a), op.b) : b.mesh
+    m=_line_cuts(base, op)
     length(m.positions)>length(b.mesh.positions) ||
         throw(ArgumentError("No safe splits here. Draw across a wider patch."))
-    return with_anchors(b, b.anchors, m)
+    state=with_anchors(b, b.anchors, m)
+    isempty(b.grips) && return state
+    _check_edge_strain(m, (; contact = ContactData(m)))
+    return _gripped(state, b.grips)
 end
 
 function shift_height!(m, height, motion)

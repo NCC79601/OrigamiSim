@@ -143,13 +143,20 @@ open on release.
 Use the mesh tool (`M`) and **Line** to sample across a narrow bend without
 scoring it. Drag a line or click each end separately. You can switch to
 **Layer** and return to **Line** between clicks. Escape cancels the first
-point. The solver splits crossed edges where triangle quality allows.
+point. The solver samples each endpoint before splitting crossed edges
+where triangle quality allows. Start a second line at the new vertex
+to add another bending direction at the same material point.
 With the mesh visible, **Pin**, **Hold** and **Line** snap to nearby vertices
 on the picked sheet. Hold Alt for a free material point.
 
-Press **M** with fingers down to refine a material patch without dropping
-anything. Use **M** again to return to **Hold**. The line tool is available
-after releasing the fingers. **Press** can also add local samples when a
+While holding a flap, press **P** to add a pin or click a lock on the
+sheet to remove that support. You can also release one pin from the
+pins menu. A pin or clamp cannot fix a point under a finger. Press
+**H** to continue moving the held flap.
+
+Press **M** with fingers down and choose **Brush** or **Line**. The paper
+stays in place, including the parts held by your other fingers. Press
+**M** again to return to **Hold**. **Press** can also add local samples when a
 small brush falls between vertices. Stop a stroke at the edge of a panel
 and begin another on the next layer.
 

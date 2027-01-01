@@ -108,11 +108,6 @@ function choose(next: Tool) {
   if (tool !== 'brush' && next === 'brush') setPointPress(true);
   if (next !== 'brush' || !current?.bench.grips?.length)
     scene.stackPress = input('pressStack').checked = false;
-  if (next === 'refine' && current?.bench.grips?.length) {
-    scene.refineLine = false;
-    button('refineBrush').setAttribute('aria-pressed', 'true');
-    button('refineLine').setAttribute('aria-pressed', 'false');
-  }
   tool = next;
   scene.configure(tool, input('mountain').checked);
   if (current) describeTool(tool, current.bench, scene.layers, !!scene.flapTip);
@@ -199,7 +194,9 @@ function show(state: FrameState, mesh: Mesh, start: number) {
   if (tool === 'fold' && b.guided) choose('fold');
   else if ((last === 'dab' || (last === 'iron' && b.grips?.length)) && tool === 'brush')
     choose('brush');
-  else if (last === 'refine' && tool === 'refine') choose('refine');
+  else if ((last === 'refine' || last === 'subdivide') && tool === 'refine') choose('refine');
+  else if ((last === 'anchor' || last === 'unpin') && (tool === 'pin' || tool === 'clamp'))
+    choose(tool === 'clamp' && b.panels.length === 1 ? 'pin' : tool);
   else if (b.grips?.length) {
     // A single path is a one-off gesture. On acceptance, undo or file load,
     // resume direct dragging and make Press down available on the held point.
@@ -211,8 +208,6 @@ function show(state: FrameState, mesh: Mesh, start: number) {
   } else if (last === 'carry' && tool === 'hold') choose('hold');
   else if (b.hand) choose('grab');
   else if (b.held) choose('brush');
-  else if ((last === 'anchor' || last === 'unpin') && (tool === 'pin' || tool === 'clamp'))
-    choose(tool === 'clamp' && b.panels.length === 1 ? 'pin' : tool);
   else if (
     tool === 'fold' ||
     wasHeld ||
