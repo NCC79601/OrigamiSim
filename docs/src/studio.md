@@ -174,6 +174,9 @@ Undo restores the previous grips and shape.
 
 For local pressure, uncheck **Press stack**. To release a point yourself,
 click its numbered marker in **Hold**, or use **Let go** to release all.
+If a compressed stack resists release, the solver retries with smaller
+increments. The paper can spring back or remain under stress after release.
+You can pick it up again without losing the pressed bends.
 Release pins separately. Once free of pins, grips and merges, **Turn over**
 makes the bottom of a folded stack accessible, preserving its shape.
 
