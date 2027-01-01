@@ -242,6 +242,11 @@ existing folds. To create new creases, trace a bend or press a pocket
 while holding it open.
 **Flatten** presses the entire stack.
 
+Use **Hold** to lift a flap and **Press → Squeeze** to pinch a bend
+between the fingers, even above the table. Tap a raised bend or follow
+it with the brush. This can set a crease where the two sides close.
+The grips remain attached. Use **Point** for local downward pressure.
+
 With one or more fingers in **Hold**, choose **Press → Press stack**
 to follow a narrower path through overlapping layers. The brush tracks
 the visible sheet. It stops at the first gap in the projected triangles.

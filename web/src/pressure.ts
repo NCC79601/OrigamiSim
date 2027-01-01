@@ -2,16 +2,19 @@ import { Triangle, Vector3 } from 'three';
 import { clipInterval, contains } from './layer-pick';
 import type { Bench, Mesh, Op, UV } from './protocol';
 
+/** Pressure tools available while the sheet is held by its material points. */
+export type HeldPress = 'held' | 'stack' | 'squeeze';
+
 /** A layer lock keeps its dedicated flap gesture and a held alignment
  * always follows its measured ridge. */
 export function pressMode(
   b: Pick<Bench, 'held' | 'hand' | 'spread' | 'grips' | 'guided'>,
   locked: boolean,
   point: boolean,
-  stack = false,
+  held: HeldPress = 'held',
 ) {
   if (b.held || b.hand) return 'guided';
-  if (b.grips?.length) return stack && !b.guided ? 'stack' : 'held';
+  if (b.grips?.length) return b.guided ? 'held' : held;
   if (b.spread) return 'guided';
   if (locked) return 'layer';
   return point ? 'point' : 'flap';
@@ -42,6 +45,11 @@ export class PointStroke {
   /** Whether this pass can still accept new points. */
   get active() {
     return !this.ended;
+  }
+
+  /** Most recent material pick, including sub-sample pointer motion. */
+  get tip() {
+    return this.last;
   }
 
   private onFace(at: UV) {

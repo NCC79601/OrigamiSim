@@ -167,8 +167,16 @@ several passes if needed. **Press down** compresses the stack and lets go of
 the fingers. **Flatten** can retry a seat that springs open under old crease
 memory. A press can relax an old bend in the compressed region.
 
-To press through overlapping layers, hold a point with **Hold**, choose
-**Press** and check **Press stack**. This clears the layer selection.
+To sharpen a bend in midair, hold the paper with **Hold**. Choose
+**Press → Squeeze**. Tap the bend or drag along it on the visible layer.
+A stroke follows connected bends turning in the same direction. A fold
+that closes past 90° can keep a crease. Your fingers stay attached.
+To reach a hidden bend, hold Alt (Option on Mac) and scroll
+to highlight its layer. Release the key, then tap or drag from that spot. If the
+bend resists pressure, move a nearby grip or release a pin.
+
+To press through overlapping layers, hold a point with **Hold** and
+choose **Press → Press stack**. This clears the layer selection.
 Choose a **Radius** from 4 to 80 mm. Tap or drag on the visible paper.
 The stroke can cross from one face to another and stops at the first
 gap. Release the mouse to apply it. Escape or an interrupted drag
@@ -179,7 +187,7 @@ a finger in **Hold** before the next pass. Uncheck **Keep holding** for
 a finishing press that releases the fingers and keeps the pins.
 Undo restores the previous grips and shape.
 
-For local pressure, uncheck **Press stack**. To release a point yourself,
+To push one spot down, select **Point**. To release a point yourself,
 click its numbered marker in **Hold**, or use **Let go** to release all.
 If a compressed stack resists release, the solver retries with smaller
 increments. The paper can spring back or remain under stress after release.

@@ -14,7 +14,7 @@ import { contains } from './layer-pick';
 import { ViewNavigation } from './navigation';
 import { Sheet } from './paper';
 import { PointGuides, TableTargets } from './point-grip';
-import { PointStroke, pressMode, StackStroke } from './pressure';
+import { type HeldPress, PointStroke, pressMode, StackStroke } from './pressure';
 import type { Bench, Command, Delta, EdgeGrip, Mesh, Op, PointGrip, Touch, UV } from './protocol';
 import { BrushPath, grip, Rim, reach, side } from './rim';
 
@@ -58,7 +58,7 @@ type Gesture = { id: number; x: number; y: number } & (
   | { type: 'line'; a: UV; b: UV | null }
   | { type: 'unpin'; at: UV; panel: boolean }
   | { type: 'iron'; stroke: StackStroke }
-  | { type: 'dab'; stroke: PointStroke; locked: boolean }
+  | { type: 'dab'; stroke: PointStroke; locked: boolean; through: boolean }
   | { type: 'sample'; stroke: PointStroke; locked: boolean }
   | {
       type: 'lip';
@@ -126,11 +126,11 @@ export class PaperScene {
   brushRadius = 0.022;
   /** Apply local pressure to free material instead of lowering a whole panel. */
   localPress = true;
-  /** Press all layers at a held point, committing only on pointer up. */
-  stackPress = false;
+  /** Pressure action for a held sheet, independent of free-sheet brush settings. */
+  heldPress: HeldPress = 'held';
   private get pressure() {
     return this.tool === 'brush' && this.bench
-      ? pressMode(this.bench, this.layers.locked !== undefined, this.localPress, this.stackPress)
+      ? pressMode(this.bench, this.layers.locked !== undefined, this.localPress, this.heldPress)
       : null;
   }
   private readonly hands: FingerMarks;
@@ -760,6 +760,7 @@ export class PaperScene {
     const sampling =
       this.tool === 'refine' ||
       this.pressure === 'held' ||
+      this.pressure === 'squeeze' ||
       this.pressure === 'point' ||
       this.pressure === 'stack';
     this.cursor.hidden =
@@ -890,15 +891,21 @@ export class PaperScene {
       }
     } else if (
       !pan &&
-      (this.pressure === 'point' || this.pressure === 'held' || this.tool === 'refine')
+      (this.pressure === 'point' ||
+        this.pressure === 'held' ||
+        this.pressure === 'squeeze' ||
+        this.tool === 'refine')
     ) {
-      const at = this.pick(ray);
+      const depth = this.pressure === 'squeeze' ? this.layers.depth.at(e) : null;
+      const at = depth ?? this.pick(ray);
+      if (depth) this.layers.depth.clear();
       const panel = this.bench.panels[this.layers.locked ?? -1];
       if (at)
         this.gesture = {
           ...base,
           type: this.tool === 'refine' ? 'sample' : 'dab',
           locked: !!panel,
+          through: !!depth,
           stroke: new PointStroke(
             this.clamp(at),
             panel ? [panel] : this.bench.panels,
@@ -1205,9 +1212,14 @@ export class PaperScene {
       // must never draw a material chord into the next visible layer.
       const count = Math.ceil(Math.hypot(dx, dy) / 4);
       for (let i = 1; i <= count; i++) {
-        const at = this.pick(
-          this.ray({ clientX: g.x + (dx * i) / count, clientY: g.y + (dy * i) / count }),
-        );
+        const probe = this.ray({
+          clientX: g.x + (dx * i) / count,
+          clientY: g.y + (dy * i) / count,
+        });
+        const at =
+          g.type === 'dab' && g.through
+            ? this.layers.nearby(probe, g.stroke.tip)
+            : this.pick(probe);
         if (!g.stroke.add(at && this.clamp(at), Math.hypot(dx, dy) / (count * this.scale))) break;
       }
       g.x = e.clientX;
@@ -1217,7 +1229,9 @@ export class PaperScene {
         const dab = g.stroke.operation();
         const op: Op =
           g.type === 'dab'
-            ? dab
+            ? this.pressure === 'squeeze'
+              ? { op: 'squeeze', path: dab.path, radius: dab.radius }
+              : dab
             : {
                 ...dab,
                 op: 'refine',
@@ -1337,7 +1351,8 @@ export class PaperScene {
     const ray = this.ray(e);
     this.snapped = this.layers.depth.at(e) ? null : this.snap(ray, e.altKey || e.shiftKey);
     if (this.tool === 'brush' || this.tool === 'refine') {
-      if (this.tool === 'refine' && this.refineLine) this.invalidate();
+      if ((this.tool === 'refine' && this.refineLine) || this.pressure === 'squeeze')
+        this.invalidate();
       this.canvas.style.setProperty('--paper-cursor', 'crosshair');
       return;
     }
@@ -1439,7 +1454,7 @@ export class PaperScene {
     }
     if (this.gesture) return;
     if (
-      (this.tool === 'hold' || this.tool === 'pin') &&
+      (this.tool === 'hold' || this.tool === 'pin' || this.pressure === 'squeeze') &&
       e.altKey &&
       !e.ctrlKey &&
       !e.metaKey &&
@@ -1449,7 +1464,13 @@ export class PaperScene {
     ) {
       this.finishMotion?.();
       this.snapped = null;
-      this.layers.depth.scroll(this.ray(e), e, delta, e.timeStamp, this.tool);
+      this.layers.depth.scroll(
+        this.ray(e),
+        e,
+        delta,
+        e.timeStamp,
+        this.tool === 'hold' || this.tool === 'pin' ? this.tool : 'squeeze',
+      );
       this.invalidate();
       return;
     }

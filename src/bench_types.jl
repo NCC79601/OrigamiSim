@@ -104,6 +104,10 @@ struct SupportSpan
     a::PointUV
     b::PointUV
 end
+struct Squeeze
+    path::Vector{PointUV}
+    radius::Float64
+end
 struct Iron
     path::Vector{PointUV}
     radius::Float64
@@ -290,7 +294,7 @@ function BenchState(s, a, m, moved, count, r, held, back, spread)
     BenchState(s, a, m, moved, count, r, held, back, spread, FaceBond[], CONTACT_GAP)
 end
 const HandAction = Union{
-    Turn, Score, Mark, Anchor, Hold, MoveHands, Iron, MeshLine,
+    Turn, Score, Mark, Anchor, Hold, MoveHands, Squeeze, Iron, MeshLine,
     CarrySheet, SeatSheet, Pinch, SupportSpan, Dab, LetGo,
     MergeFaces, SplitFaces, RefineMesh, LipGrip,
     FacePair, SetAngle, Unpin, Pull, Lower, Press, Settle,

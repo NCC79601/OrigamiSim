@@ -298,9 +298,25 @@ function sample_motion!(motion::Motion, x)
     return
 end
 
+# Along a linear step, the maximum squared length occurs at an endpoint.
+# Minimize the convex quadratic on the closed interval for compression.
+function _swept_strain_ok(x, y, uv, edges)
+    for (i, j) in edges
+        a=x[i]-x[j]
+        b=y[i]-y[j]
+        r2=sum(abs2, uv[i]-uv[j])
+        max(sum(abs2, a), sum(abs2, b))<=1.05^2*r2 || return false
+        d=b-a
+        s=_normsq(d)
+        t=s>0 ? clamp(-_dot3(a, d)/s, 0.0, 1.0) : 0.0
+        sum(abs2, a+t*d)>=0.95^2*r2 || return false
+    end
+    return true
+end
+
 function minimize!(
         x, w, grip, n; ceiling = Inf, damping = 0.12,
-        springs = (), motion = nothing, min_gap = 0.0)
+        springs = (), motion = nothing, min_gap = 0.0, strain_uv = nothing)
     for _ in 1:n
         E, _, _=shell_terms!(w.gradient, w.H, x, w, grip, ceiling, springs, w.cache)
         isfinite(E) ||
@@ -317,7 +333,9 @@ function minimize!(
             @inbounds for i in eachindex(x)
                 w.trial[i]=x[i]+alpha*w.step[i]
             end
-            if hinge_safe(x, w.trial, w.p.hinge_edges)
+            if (isnothing(strain_uv) ||
+                _swept_strain_ok(x, w.trial, strain_uv, w.contact.edges)) &&
+               hinge_safe(x, w.trial, w.p.hinge_edges)
                 # Armijo backtracking needs only the scalar energy.
                 trial, _, distance=shell_terms!(
                     nothing, nothing, w.trial, w, grip, ceiling, springs, w.cache)

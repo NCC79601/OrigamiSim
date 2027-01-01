@@ -1720,6 +1720,95 @@ test('single-finger Arc survives save, reload, history adjustment and press down
   expect(current().info.grips).toEqual([]);
 });
 
+test('Squeeze follows a chosen depth under the top sheet for the entire stroke', async ({
+  page,
+}) => {
+  const strokes: { op: string; path: number[][] }[] = [];
+  page.on('websocket', (socket) =>
+    socket.on('framesent', ({ payload }) => {
+      if (typeof payload !== 'string') return;
+      const { op } = JSON.parse(payload);
+      if (op?.op === 'squeeze') strokes.push(op);
+    }),
+  );
+  const { step, current, drag, to } = await freeStudio(page);
+  await drag(to(100, 199), to(100, 1));
+  await step(1);
+  await page.locator('#fullBend').click();
+  await step(2);
+  await page.keyboard.press('h');
+  await page.mouse.click(...to(71, 45));
+  await step(3);
+  const front = current().info.grips?.[0];
+  if (!front) throw Error('Missing grip');
+  await page.locator('#brush').click();
+  await page.locator('#squeeze').check();
+  const depth = page.locator('#holdDepth');
+  await page.mouse.move(...to(100, 45));
+  await page.keyboard.down('Alt');
+  await page.mouse.wheel(0, 100);
+  await expect(depth).toContainText('Layer 2 / 2');
+  await page.keyboard.up('Alt');
+  await drag(to(100, 45), to(127, 45));
+  await expect(depth).toBeHidden();
+  await expect.poll(() => strokes.length).toBe(1);
+  // Flat material rejects pressure. The submitted stroke must still
+  // traverse only the deeper material and must not stop at the first hit.
+  const path = strokes[0]?.path ?? [];
+  expect(path.length).toBeGreaterThan(4);
+  expect(path.every((p) => Math.abs((p[1] ?? front[1]) - front[1]) > 0.08)).toBe(true);
+  expect(current().state.document?.cursor).toBe(3);
+});
+
+test('Squeeze a raised bend without releasing the paper', async ({ page }) => {
+  const { step, current, commands, xy, actual } = await freeStudio(page);
+  const el = (id: string) => page.locator(`#${id}`);
+  const sheet = {
+    version: 2,
+    paper: 'square',
+    cursor: 6,
+    ops: [
+      { op: 'carry', height: 0.06 },
+      ...[
+        [1 / 30, 0],
+        [1 / 30, 0.2],
+        [1 / 15, 0.1],
+      ].map((at) => ({ op: 'anchor', at, panel: false })),
+      { op: 'hold', at: [0.2, 0.1], path: [[0, 0, 0]], interactive: true },
+      { op: 'move', path: [[[-0.045, 0, 0.077]], [[-0.13, 0, 0.055]]], touch: 'feather' },
+    ],
+  };
+  await el('file').setInputFiles({
+    name: 'raised.origami.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(sheet)),
+  });
+  await step(6);
+  const before = current();
+  await el('brush').click();
+  await el('squeeze').check();
+  await expect(el('lower')).toBeHidden();
+  await expect(el('keep')).toBeHidden();
+  const sent = commands.length;
+  const target = xy(actual(133, 0).lerp(actual(133, 33), 0.5));
+  await page.mouse.move(...target);
+  await page.mouse.down();
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  expect(commands).toHaveLength(sent);
+  await page.mouse.click(...target);
+  await step(7);
+  expect(current().state.document?.ops.at(-1)).toMatchObject({ op: 'squeeze', radius: 0.022 });
+  expect(current().info.imprints.length).toBeGreaterThan(0);
+  expect(current().info.grips).toEqual(before.info.grips);
+  expect(current().info.anchors).toEqual(before.info.anchors);
+  await expect(el('squeeze')).toBeChecked();
+  await el('undo').click();
+  await expect(el('count')).toHaveText('6 / 7');
+  expect(current().mesh.positions).toEqual(before.mesh.positions);
+  expect(current().info.imprints).toEqual([]);
+});
+
 test('Press stack cancels without releasing and commits one reversible pass with the pin intact', async ({
   page,
 }) => {

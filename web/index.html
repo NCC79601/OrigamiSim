@@ -102,7 +102,11 @@
       </div>
       <button type="button" class="btn btn-primary" id="fullBend" title="Press the full length of this bend" hidden><i data-lucide="fingerprint"></i><span id="fullBendLabel">Press full bend</span></button>
       <label class="form-check" id="keepRow" title="Keep your grip between passes" hidden><input type="checkbox" class="form-check-input" id="keep">Keep holding</label>
-      <label class="form-check" id="stackRow" hidden title="Press all layers under the brush"><input type="checkbox" class="form-check-input" id="pressStack">Press stack</label>
+      <fieldset id="stackRow" class="hstack" aria-label="Pressure while holding" hidden>
+        <label class="form-check" title="Push one patch towards the table"><input type="radio" name="heldPress" class="form-check-input" id="pressPoint" checked>Point</label>
+        <label class="form-check" title="Pinch a raised bend from both sides"><input type="radio" name="heldPress" class="form-check-input" id="squeeze">Squeeze</label>
+        <label class="form-check" title="Press all layers under the brush"><input type="radio" name="heldPress" class="form-check-input" id="pressStack">Press stack</label>
+      </fieldset>
       <fieldset id="localRow" class="btn-group" aria-label="Press area" hidden>
         <button type="button" class="btn btn-light" id="localPress" aria-pressed="true" title="Push this spot toward the table">Point</button>
         <button type="button" class="btn btn-light" id="flapPress" aria-pressed="false" title="Lower a flap or stroke a ridge">Flap</button>

@@ -77,19 +77,22 @@ it('uses the first interior sample to resolve shared edges regardless of panel o
 
 it('requires explicit stack mode with a free Hold gesture', () => {
   const held = { ...free, grips: [[0.02, 0.1] as UV] };
-  expect(pressMode(held, false, true, true)).toBe('stack');
+  expect(pressMode(held, false, true, 'stack')).toBe('stack');
   expect(pressMode(held, false, true)).toBe('held');
-  expect(pressMode(free, false, true, true)).toBe('point');
-  expect(pressMode({ ...held, guided: true }, false, true, true)).not.toBe('stack');
-  expect(pressMode({ ...held, hand: { at: [0, 0], lift: 1, spread: 0 } }, false, true, true)).toBe(
-    'guided',
-  );
+  expect(pressMode(held, false, true, 'squeeze')).toBe('squeeze');
+  expect(pressMode(free, false, true, 'squeeze')).toBe('point');
+  expect(pressMode({ ...held, guided: true }, false, true, 'squeeze')).toBe('held');
+  expect(pressMode(free, false, true, 'stack')).toBe('point');
+  expect(pressMode({ ...held, guided: true }, false, true, 'stack')).not.toBe('stack');
+  expect(
+    pressMode({ ...held, hand: { at: [0, 0], lift: 1, spread: 0 } }, false, true, 'stack'),
+  ).toBe('guided');
   expect(
     pressMode(
       { ...held, held: { op: 'edge', at: [0, 0], target: [0.2, 0], progress: 1 } },
       false,
       true,
-      true,
+      'stack',
     ),
   ).toBe('guided');
 });
