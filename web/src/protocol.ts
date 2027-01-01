@@ -86,13 +86,18 @@ export interface Bench {
   stacks?: UV[][][];
   lips?: { at: UV; root: UV; side: UV; other: UV }[];
   hand?: { at: UV; lift: number; spread: number } | null;
-  bonds?: { a: UV; b: UV }[];
+  /** Site groups markers in this frame only. Saved operations use the material points. */
+  bonds?: { a: UV; b: UV; spot?: boolean; site?: number }[];
   creases?: CreaseRun[];
   fixed: UV[];
   local: boolean;
   moved: boolean;
   contacts: number;
 }
+/** Local registration and release keep exact material coordinates at one pick. */
+export type SpotAction =
+  | { op: 'merge'; points: UV[]; stack: true; spot: true }
+  | { op: 'split'; points: [UV]; spot: true; group?: false };
 /** One atomic user edit. */
 export type Op =
   | Turn
@@ -146,6 +151,7 @@ export type Op =
   | { op: 'iron'; path: UV[]; radius: number; keep?: boolean }
   | { op: 'dab'; balanced?: boolean; isotropic?: boolean; path: UV[]; radius: number }
   | { op: 'letgo'; at?: UV }
+  | SpotAction
   | { op: 'merge'; points: UV[]; stack?: boolean }
   | { op: 'split'; points: UV[]; group?: boolean }
   | {
@@ -218,7 +224,7 @@ export interface FrameState {
   canReopen?: boolean;
 }
 /** Current application protocol. Handshake mismatches require a refresh. */
-export const VERSION = '2.29.0';
+export const VERSION = '2.30.0';
 /** Parse a full little-endian mesh, validating sizes before creating views. */
 export function decodeMesh(buffer: ArrayBuffer): Mesh {
   if (buffer.byteLength < 16) throw new Error('Truncated header');

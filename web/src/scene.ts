@@ -922,6 +922,13 @@ export class PaperScene {
         this.invalidate();
         return;
       }
+    } else if (
+      !pan &&
+      this.tool === 'pick' &&
+      this.layers.pickSite((p) => this.camera.screenDistance(ray, p), true)
+    ) {
+      this.invalidate();
+      return;
     } else if (pin) {
       this.gesture = { ...base, type: 'unpin', at: pin.at, panel: pin.panel };
     } else if (!pan && this.tool === 'refine' && this.refineLine) {
@@ -1484,14 +1491,19 @@ export class PaperScene {
     }
     if (this.tool === 'angle')
       this.angles.hover(ray, 12 / this.scale, this.bench?.panels[this.layers.locked ?? -1]);
-    if (this.layers.editing) this.layers.hover(ray, this.tolerance);
-    const pointer =
+    const site =
       !free &&
-      !this.bench?.held &&
-      !this.bench?.hand &&
-      this.layers.locked === undefined &&
-      ['pin', 'grab', 'pull', 'clamp'].includes(this.tool) &&
-      this.handles.releaseAt(ray) >= 0
+      this.tool === 'pick' &&
+      this.layers.pickSite((p) => this.camera.screenDistance(ray, p));
+    if (!site && this.layers.editing) this.layers.hover(ray, this.tolerance);
+    const pointer =
+      site ||
+      (!free &&
+        !this.bench?.held &&
+        !this.bench?.hand &&
+        this.layers.locked === undefined &&
+        ['pin', 'grab', 'pull', 'clamp'].includes(this.tool) &&
+        this.handles.releaseAt(ray) >= 0)
         ? 'pointer'
         : this.navigation.panning || e.shiftKey
           ? 'move'

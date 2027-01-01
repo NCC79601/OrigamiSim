@@ -227,7 +227,10 @@ function show(state: FrameState, mesh: Mesh, start: number) {
     scene.layers.clear();
     if (!element('selectionMenu').hidden) closeInspector();
   }
-  if (tool === 'fold' && b.guided) choose('fold');
+  // Keep the paper available for the next local join or release, even
+  // while fingers hold it. A full-face merge still returns to Grab.
+  if (tool === 'pick' && operation && 'spot' in operation && operation.spot) choose('pick');
+  else if (tool === 'fold' && b.guided) choose('fold');
   else if (
     (last === 'dab' || last === 'squeeze' || (last === 'iron' && b.grips?.length)) &&
     tool === 'brush'
@@ -476,6 +479,13 @@ element('selectionList').onclick = (event) => {
   scene.layers.remove(Number(index));
   if (!scene.layers.selected.length) closeInspector();
   choose(tool === 'fold' ? 'fold' : 'pick');
+};
+button('spot').onclick = () => {
+  const op = scene.layers.spot;
+  if (!op || button('spot').hidden) return;
+  scene.cancelGesture();
+  hint('');
+  send({ type: 'commit', op });
 };
 button('merge').onclick = () => {
   const points = scene.layers.selected;

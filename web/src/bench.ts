@@ -119,6 +119,7 @@ export function describeTool(tool: Tool, b: Bench, layers: ToolSelection, canLif
   element('lock').hidden = !state.locked;
   element('unlock').hidden = !state.locked;
   if (state.locked) describeSelection(layers);
+  element('layer').hidden = state.spot?.op === 'split';
   const toggle = element<HTMLButtonElement>('toggleFace');
   toggle.hidden = !state.toggle;
   toggle.disabled = !state.canToggle;
@@ -126,6 +127,17 @@ export function describeTool(tool: Tool, b: Bench, layers: ToolSelection, canLif
     tool !== 'fold' || !layers.active || (layers.isSelected && layers.selected.length === 1);
   element('foldOptions').hidden = tool !== 'fold';
   element('foldApply').hidden = tool !== 'fold';
+  const spot = element<HTMLButtonElement>('spot');
+  spot.hidden = !state.spot;
+  if (state.spot) {
+    const join = state.spot.op === 'merge';
+    spot.textContent = join ? `Merge here · ${state.spot.points.length}` : 'Split here';
+    spot.title = join
+      ? 'Join touching layers at the picked point only'
+      : 'Release just this connection, keeping all other joins';
+    spot.classList.toggle('btn-primary', !state.merge);
+    spot.classList.toggle('btn-light', state.merge);
+  }
   const merge = element<HTMLButtonElement>('merge');
   merge.hidden = !state.merge;
   merge.disabled = !state.canMerge;
@@ -185,7 +197,7 @@ export function describeTool(tool: Tool, b: Bench, layers: ToolSelection, canLif
   touch.hidden =
     contact || !state.grips || pinching || (tool !== 'hold' && !(soft && tool === 'brush'));
   element('heightMenuButton').hidden = tool !== 'hold' || held;
-  element('letGo').hidden = !state.grips || staging || stack;
+  element('letGo').hidden = !state.grips || staging || stack || state.spot?.op === 'split';
   element('liftFlap').hidden = !state.lift;
   const spread = element<HTMLButtonElement>('spread');
   spread.hidden = !state.spread;
@@ -215,7 +227,7 @@ export function describeTool(tool: Tool, b: Bench, layers: ToolSelection, canLif
     element('span').hidden ||
     b.anchors.length !== 3 ||
     b.anchors.some((a) => a.panel) ||
-    !!b.bonds?.length;
+    !!b.bonds?.some((bond) => !bond.spot);
   if (element('divide').hidden) {
     element('fraction').hidden = true;
     element('divide').setAttribute('aria-expanded', 'false');

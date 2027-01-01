@@ -263,7 +263,7 @@ end
 
 function advance(b::BenchState, op::SupportFan)
     free_sheet(b)
-    isempty(b.bonds) ||
+    all(t->t.site>0, b.bonds) ||
         throw(ArgumentError("Split merged layers before sampling across them."))
     length(b.anchors)==3 && all(a->!a.panel, b.anchors) &&
     all(p->any(a->a.at==p, b.anchors), op.points) && allunique(op.points) ||
@@ -274,5 +274,6 @@ function advance(b::BenchState, op::SupportFan)
     sheet=_sample_fan(b.mesh, a, pivot, c)
     isnothing(sheet) &&
         throw(ArgumentError("No safe extra samples along both arms. Try moving a pin."))
+    isempty(b.bonds) || _check_bonds(sheet, bond_work(sheet, b.bonds))
     return with_anchors(b, b.anchors, sheet)
 end

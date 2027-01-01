@@ -14,11 +14,12 @@ mutable struct BondWork
     start::Int
     stiffness::Float64
     patches::Vector{NTuple{2, PatchIndex}}
+    spots::BitVector
 end
 
 function BondWork()
     BondWork(
-        BondSample[], PointUV[], FaceBond[], 1, BOND_STIFFNESS, NTuple{2, PatchIndex}[])
+        BondSample[], PointUV[], FaceBond[], 1, BOND_STIFFNESS, NTuple{2, PatchIndex}[], BitVector())
 end
 
 function _bond_weights(m, tri, at)
@@ -33,18 +34,20 @@ end
 """Rebuild the bond stencils in the current material triangulation."""
 function bond_work(m, bonds)::BondWork
     work=BondWork(
-        BondSample[], m.rest_uv, bonds, 1, BOND_STIFFNESS, NTuple{2, PatchIndex}[])
+        BondSample[], m.rest_uv, bonds, 1, BOND_STIFFNESS, NTuple{2, PatchIndex}[], BitVector())
     return _bond_stencils!(m, work)
 end
 
 function _bond_stencils!(m, work)
     empty!(work.samples)
     empty!(work.patches)
+    empty!(work.spots)
     for bond in work.bonds
         push!(work.patches, (PatchIndex(bond.patchA), PatchIndex(bond.patchB)))
     end
     for bond in work.bonds, (a, b) in bond.samples
 
+        push!(work.spots, bond.site>0)
         ta, tb=_hit_face(m, a), _hit_face(m, b)
         wa, wb=_bond_weights(m, ta, a), _bond_weights(m, tb, b)
         push!(work.samples, BondSample((ta..., tb...), (wa..., -wb[1], -wb[2], -wb[3])))
@@ -67,6 +70,10 @@ function bond_terms!(g, H, x, work::BondWork)::Float64
     @inbounds for (e, s) in pairs(work.samples)
         k=e<work.start ? BOND_STIFFNESS : work.stiffness
         r=_bond_delta(x, s)
+        if work.spots[e]
+            cost+=_spot_energy!(g, H, s, r)
+            continue
+        end
         cost+=0.5*k*_normsq(r)
         if g!==nothing
             for i in 1:6
@@ -145,6 +152,7 @@ function _bond_gap(kind, ids, w, gap, work)
         q=-w[3]*uv[k]-w[4]*uv[l]
     end
     for (t, bond) in pairs(work.bonds)
+        bond.site>0 && continue
         index=work.patches[t]
         if _bond_witness(bond, index, p, q) || _bond_witness(bond, index, q, p)
             return min(gap, BOND_GAP)
@@ -347,6 +355,7 @@ function _bond_region(m, pa, pb, a, b, n, reach; retry = false, min_area = 1e-5)
 end
 
 function _bond_matches(old, a, b)
+    old.site==0 || return false
     return (in_panel(old.left, a) && in_panel(old.right, b)) ||
            (in_panel(old.left, b) && in_panel(old.right, a))
 end
@@ -397,4 +406,5 @@ function _check_bonds(m, work)
     return nothing
 end
 
+include("spot_links.jl")
 include("layer_stack.jl")

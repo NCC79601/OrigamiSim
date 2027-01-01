@@ -256,8 +256,8 @@ export class Sheet extends THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial
   }
 }
 
-/** Build a transparent, pixel-sized marker with either a snap dot or a drag affordance. */
-export function markerMaterial(grip: boolean, color = '#255de5'): THREE.SpriteMaterial {
+/** Build a transparent, pixel-sized marker for a snap point, grip or local layer join. */
+export function markerMaterial(grip: boolean | 'site', color = '#255de5'): THREE.SpriteMaterial {
   const icon = document.createElement('canvas');
   icon.width = icon.height = 96;
   const ctx = icon.getContext('2d');
@@ -270,7 +270,16 @@ export function markerMaterial(grip: boolean, color = '#255de5'): THREE.SpriteMa
   ctx.strokeStyle = '#fff';
   ctx.lineWidth = grip ? 6 : 12;
   ctx.stroke();
-  if (grip) {
+  if (grip === 'site') {
+    ctx.lineCap = 'round';
+    ctx.lineWidth = 9;
+    for (const y of [-10, 10]) {
+      ctx.beginPath();
+      ctx.moveTo(-17, y);
+      ctx.lineTo(17, y);
+      ctx.stroke();
+    }
+  } else if (grip) {
     ctx.lineJoin = ctx.lineCap = 'round';
     ctx.lineWidth = 6;
     for (const s of [-1, 1]) {

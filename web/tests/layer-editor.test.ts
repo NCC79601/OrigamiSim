@@ -11,6 +11,7 @@ import {
   Vector3,
 } from 'three';
 import { expect, it, vi } from 'vitest';
+import { stepName } from '../src/history';
 import { LayerEditor } from '../src/layer-editor';
 import type { Mesh, UV } from '../src/protocol';
 
@@ -208,6 +209,146 @@ function ribbon(count: number) {
   editor.configure(null, false);
   return { editor, ray, mesh, positions, panels, world, width };
 }
+
+function touchingRibbon(
+  count: number,
+  heights = Array.from({ length: count + 1 }, (_, i) => i * 0.25),
+) {
+  const r = ribbon(count);
+  r.editor.clear();
+  r.editor.configure('pick', false);
+  r.editor.update({ ...r.mesh, positions: r.positions(heights) });
+  r.editor.down(r.ray, 0.005);
+  return r;
+}
+
+it('joins the exact hit sequence once and restricts it to a contiguous subset in depth order', () => {
+  const { editor, ray, mesh } = touchingRibbon(5);
+  const action = editor.spot;
+  if (action?.op !== 'merge') throw Error('No contact chain');
+  const expected = editor.pick.hits(ray).map((hit) => hit.at);
+  expect(action).toEqual({ op: 'merge', stack: true, spot: true, points: expected });
+  expect(expected).toHaveLength(5);
+  expect(expected[0]?.[1]).toBeCloseTo(0.07, 7);
+  expect(stepName(action)).toBe('Merge here · 5 layers');
+  action.points.reverse();
+  expect(editor.spot?.points).toEqual(expected);
+  editor.next();
+  editor.next();
+  editor.toggle();
+  expect(editor.spot).toBeUndefined();
+  // Re-pick the middle layer last. Neither that click order nor the
+  // per-panel nearest mesh node can replace the original ray witnesses.
+  editor.down(ray, 0.005, true);
+  expect(editor.selected).toEqual([expected[0], expected[2], expected[1]]);
+  expect(editor.spot?.points).toEqual(expected.slice(0, 3));
+  const shifted = ray.clone();
+  shifted.origin.y += 0.02;
+  editor.down(shifted, 0.005, true);
+  expect(editor.selected).toHaveLength(4);
+  expect(editor.spot).toBeUndefined();
+  editor.clear();
+  editor.down(ray, 0.005);
+  expect(editor.spot?.points).toHaveLength(5);
+  editor.update(mesh);
+  expect(editor.spot).toBeUndefined();
+  expect(editor.selected).toHaveLength(1);
+  editor.dispose();
+});
+
+it('stops at air gaps and never silently clips a run longer than eight layers', () => {
+  // Five depths at 3.00, 2.25, 0.75, 0.50 and 0.25 mm.
+  const { editor } = touchingRibbon(5, [0, 0.5, 0.5, 1, 3.5, 2.5]);
+  expect(editor.spot?.points).toHaveLength(2);
+  editor.next();
+  editor.toggle();
+  editor.next();
+  editor.toggle();
+  expect(editor.spot).toBeUndefined();
+  editor.only();
+  expect(editor.spot?.points).toHaveLength(3);
+  editor.dispose();
+  const { editor: deep } = touchingRibbon(9);
+  expect(deep.spot).toBeUndefined();
+  for (let n = 2; n <= 8; n++) {
+    deep.next();
+    deep.toggle();
+    expect(deep.spot?.points).toHaveLength(n);
+  }
+  deep.dispose();
+});
+
+it('rejects a repeated material face, a crease boundary and a click on an exposed edge', () => {
+  const { editor, ray, mesh, positions, panels } = touchingRibbon(4);
+  editor.clear();
+  const edge = ray.clone();
+  edge.origin.y = 0;
+  editor.down(edge, 0.005);
+  expect(editor.selection.count).toBe(4);
+  expect(editor.spot).toBeUndefined();
+  editor.clear();
+  edge.origin.set(0.05, 0.07, 1);
+  editor.down(edge, 0.005);
+  expect(editor.spot).toBeUndefined();
+  editor.clear();
+  const whole: UV[] = [
+    [0, 0],
+    [0.2, 0],
+    [0.2, 0.2],
+    [0, 0.2],
+  ];
+  editor.configurePanels({ panels: [whole] });
+  editor.update({ ...mesh, positions: positions([0, 0.2, 0.4, 0.6, 0.8]) });
+  editor.down(ray, 0.005);
+  expect(editor.selection.count).toBe(4);
+  expect(editor.spot).toBeUndefined();
+  editor.configurePanels({ panels });
+  editor.dispose();
+});
+
+it('groups local links by site across face splits and releases just the chosen material endpoint', () => {
+  const { editor, panels, world, mesh, positions, ray } = touchingRibbon(4);
+  const a: UV = [0.175, 0.0703456789012],
+    b: UV = [0.125, 0.07];
+  const first = { a, b, site: 1, spot: true };
+  const second = { a: [0.175, 0.16] as UV, b: [0.125, 0.16] as UV, site: 2, spot: true };
+  const separated = { a: [0.075, 0.07] as UV, b: [0.025, 0.07] as UV, site: 1, spot: true };
+  const bonds = [first, second, separated];
+  const stacks = [panels.slice(0, 2), panels.slice(2)];
+  editor.configurePanels({ panels, bonds, stacks });
+  expect(editor.merged?.count).toBe(2);
+  editor.clear();
+  const markers = () =>
+    world.children.filter(
+      (o): o is Sprite => o instanceof Sprite && o.visible && o.name === 'Local join',
+    );
+  editor.render(2000, 0.005);
+  expect(markers()).toHaveLength(2);
+  const pixelDistance = (p: Vector3) => ray.distanceToPoint(p) * 2000;
+  expect(editor.pickSite(pixelDistance)).toBe(true);
+  expect(editor.spot).toBeUndefined();
+  expect(editor.pickSite(pixelDistance, true)).toBe(true);
+  expect(editor.selected).toEqual([]);
+  expect(editor.spot).toEqual({ op: 'split', points: [a], spot: true });
+  const release = editor.spot;
+  if (!release) throw Error('Missing local release');
+  expect(stepName(release)).toBe('Split here');
+  editor.configurePanels({ panels, bonds: [second], stacks });
+  editor.render(2000, 0.005);
+  expect(markers()).toHaveLength(1);
+  expect(editor.spot).toBeUndefined();
+  expect(editor.pickSite(pixelDistance, true)).toBe(false);
+  editor.update({ ...mesh, positions: positions([1, 2, 3, 4, 5]) });
+  editor.render(2000, 0.005);
+  expect(markers()[0]?.position.z).toBeCloseTo(0.0045, 7);
+  ray.origin.y = 0.156;
+  expect(editor.pickSite(pixelDistance, true)).toBe(true);
+  expect(editor.spot).toEqual({ op: 'split', points: [second.a], spot: true });
+  editor.clear();
+  expect(editor.spot).toBeUndefined();
+  editor.dispose();
+  expect(world.children).toHaveLength(0);
+});
 
 it('keeps multiple pressure hits when inspecting another depth', () => {
   const { editor, ray } = ribbon(4);

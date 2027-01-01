@@ -434,6 +434,116 @@ async function tuckSides(page: Page) {
   return { ...studio, click, blank };
 }
 
+for (const width of [960, 1280]) {
+  test(`join and release one spot on a four-layer sheet at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: width === 960 ? 619 : 800 });
+    const { current, step, to } = await freeStudio(page);
+    // Load a repeatable four-layer overlap to exercise only the Layer tool.
+    const ops = [
+      { op: 'turn', a: [0, 0.1], b: [0.2, 0.1], points: [[0, 0.2]], angle: Math.PI, scope: 'flap' },
+      {
+        op: 'turn',
+        a: [0, 0],
+        b: [0.2, 0],
+        points: [[0.2, 0]],
+        angle: Math.PI,
+        scope: 'stack',
+        match: true,
+      },
+    ];
+    await page.locator('#file').setInputFiles({
+      name: 'overlap.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify({ version: 2, paper: 'square', ops, cursor: 2 })),
+    });
+    await step(2);
+    const start = current();
+    const spot = page.locator('#spot');
+    const layer = page.locator('#pick');
+    const tap = async (u: number, v: number) => {
+      await expect(layer).toHaveAttribute('aria-pressed', 'true');
+      await page.mouse.click(...to(u, v));
+    };
+    // The packet bows in the middle. Only its inner two layers touch
+    // here. The sides of the same packet support all four.
+    await layer.click();
+    await tap(42, 63);
+    await expect(page.locator('#layer')).toHaveText('Layer 1 / 4');
+    await expect(spot).toBeHidden();
+    await page.locator('#next').click();
+    await expect(spot).toHaveText('Merge here · 2');
+    await page.locator('#unlock').click();
+    await layer.click();
+    await tap(17, 78);
+    await expect(spot).toHaveText('Merge here · 4');
+    await expect(page.locator('#merge')).toBeHidden();
+    await spot.click();
+    await step(3);
+    const first = current().info.bonds;
+    expect(first).toHaveLength(3);
+    expect(first?.every((link) => link.spot && link.site === first[0]?.site)).toBe(true);
+    expect(current().mesh.positions).toEqual(start.mesh.positions);
+    expect(current().state.document?.ops.at(-1)).toEqual({
+      op: 'merge',
+      stack: true,
+      spot: true,
+      points: [first?.[0]?.a, ...(first?.map((bond) => bond.b) ?? [])],
+    });
+    await tap(82, 39);
+    await expect(page.locator('#splitStack')).toBeVisible();
+    await expect(spot).toHaveText('Merge here · 4');
+    await page.locator('#next').click();
+    await page.locator('#toggleFace').click();
+    await expect(spot).toHaveText('Merge here · 2');
+    await expect(page.locator('#merge')).toBeHidden();
+    const toolbar = await page.locator('.context').boundingBox();
+    expect(toolbar?.height).toBeLessThan(64);
+    await spot.click();
+    await step(4);
+    const links = current().info.bonds;
+    expect(links).toHaveLength(4);
+    await tap(18, 79);
+    await expect(spot).toHaveText('Split here');
+    await expect(page.locator('#split')).toBeHidden();
+    await expect(page.locator('#splitStack')).toBeHidden();
+    await spot.click();
+    await step(5);
+    expect(current().state.document?.ops.at(-1)).toMatchObject({
+      op: 'split',
+      spot: true,
+      points: [first?.[0]?.a],
+    });
+    expect(current().info.bonds).toEqual(links?.slice(-1));
+    await expect(layer).toHaveAttribute('aria-pressed', 'true');
+    expect(current().mesh.positions).toEqual(start.mesh.positions);
+    await page.locator('#undo').click();
+    await expect.poll(() => current().info.bonds).toEqual(links);
+    await page.locator('#redo').click();
+    await step(5);
+    expect(current().info.bonds).toEqual(links?.slice(-1));
+    // Joining and releasing material points must not release a finger.
+    await page.locator('#hold').click();
+    await page.mouse.click(...to(25, 30));
+    await step(6);
+    const held = current().info.grips;
+    expect(held).toHaveLength(1);
+    await layer.click();
+    await tap(17, 78);
+    await expect(spot).toHaveText('Merge here · 4');
+    await spot.click();
+    await step(7);
+    expect(current().info.grips).toEqual(held);
+    await tap(18, 79);
+    await expect(spot).toHaveText('Split here');
+    await expect(page.locator('#letGo')).toBeHidden();
+    await spot.click();
+    await step(8);
+    await expect(layer).toHaveAttribute('aria-pressed', 'true');
+    expect(current().info.grips).toEqual(held);
+    expect(current().info.bonds).toEqual(links?.slice(-1));
+  });
+}
+
 test('press a selected flap, merge two layers, reopen and split without moving the paper', async ({
   page,
 }) => {

@@ -1,9 +1,9 @@
 import type { Ray, Scene, Vector3 } from 'three';
 import { HoldDepth } from './hold-depth';
-import { contains, LayerPick } from './layer-pick';
+import { contains, type LayerHit, LayerPick } from './layer-pick';
 import { LayerView } from './layer-view';
 import { alignEdges, nearestEdge, snapPoint, through } from './panel-guides';
-import type { Bench, Mesh, Op, UV } from './protocol';
+import type { Bench, Mesh, Op, SpotAction, UV } from './protocol';
 
 const gap = (a: UV, b: UV) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 /** Material hit and competing UVs in its projected layer stack. */
@@ -28,6 +28,16 @@ const middle = (poly: UV[], i: number): UV => {
 function centroid(poly: UV[]): UV {
   const sum = poly.reduce<UV>(([x, y], [a, b]) => [x + a, y + b], [0, 0]);
   return [sum[0] / poly.length, sum[1] / poly.length];
+}
+
+function onBoundary(poly: UV[], at: UV) {
+  return poly.some(([x, y], i) => {
+    const q = poly[(i + 1) % poly.length];
+    if (!q) return false;
+    const dx = q[0] - x,
+      dy = q[1] - y;
+    return Math.abs((at[0] - x) * dy - (at[1] - y) * dx) <= 5e-8 * Math.hypot(dx, dy);
+  });
 }
 
 // One original bond can cover several child panels after a new fold.
@@ -74,6 +84,11 @@ export class LayerEditor {
   private panels: UV[][] = [];
   private signature = '';
   private stack: Sample[] = [];
+  private contacts: (Sample & LayerHit)[] = [];
+  private sites = new Map<number, UV>();
+  private markers: { at: UV; point: Vector3 }[] | undefined;
+  private site: UV | undefined;
+  private hoveredSite: UV | undefined;
   private index = 0;
   /** Temporary Hold target at the pointer, separate from collected panels. */
   readonly depth: HoldDepth<Sample>;
@@ -109,11 +124,22 @@ export class LayerEditor {
   configurePanels(b: Pick<Bench, 'panels' | 'bonds' | 'stacks'> | null) {
     const sig = JSON.stringify(b?.panels ?? []);
     const bonds = b?.bonds ?? [];
-    const key = JSON.stringify(b?.stacks ?? bonds);
+    const key = JSON.stringify([b?.stacks, bonds]);
     if (sig !== this.signature || key !== this.bondSignature) {
       this.groups = b?.stacks
         ? materialGroups(b.panels, b.stacks)
-        : legacyGroups(b?.panels ?? [], bonds);
+        : legacyGroups(
+            b?.panels ?? [],
+            bonds.filter((bond) => !bond.spot),
+          );
+      // A face split may break the chain into disconnected pairs. They
+      // still share one local release, unlike other joins on the same faces.
+      this.sites.clear();
+      for (const { a, site, spot } of bonds) {
+        if (spot && site !== undefined && !this.sites.has(site)) this.sites.set(site, a);
+      }
+      this.markers = this.site = this.hoveredSite = undefined;
+      this.contacts = [];
       this.bondSignature = key;
     }
     if (sig !== this.signature) {
@@ -139,12 +165,17 @@ export class LayerEditor {
   configure(mode: LayerMode, mountain: boolean) {
     this.depth.clear();
     if (mode !== this.mode || mountain !== this.mountain) this.reset();
+    if (mode !== 'pick') this.site = this.hoveredSite = undefined;
     this.mode = mode;
     this.mountain = mountain;
   }
   /** A new wire frame invalidates all world coordinates but preserves UV selection. */
   update(mesh: Mesh) {
     if (!this.cache?.refit(mesh)) this.cache = null;
+    if (mesh !== this.mesh) {
+      this.contacts = [];
+      this.markers = this.site = this.hoveredSite = undefined;
+    }
     this.mesh = mesh;
     this.reset();
   }
@@ -190,6 +221,77 @@ export class LayerEditor {
     return this.members.map(({ at }) => [...at]);
   }
 
+  /** A second full-face merge cannot add a link inside one connected stack. */
+  get joined() {
+    return (
+      this.members.length > 1 &&
+      this.groups.some((g) => this.members.every((member) => g.has(member.panel)))
+    );
+  }
+
+  /** Join only consecutive intersections of the same click. The stored face
+   * selection can span unrelated picks or survive later mesh edits. */
+  get spot(): SpotAction | undefined {
+    if (this.site) return { op: 'split', points: [[...this.site]], spot: true };
+    const hits = this.contacts;
+    if (hits !== this.stack || hits.length < 2) return undefined;
+    const touching = (i: number) => {
+      const a = hits[i],
+        b = hits[i + 1];
+      if (!a || !b) return false;
+      const d = a.point.distanceTo(b.point);
+      return d > 1e-10 && d < 0.001;
+    };
+    let first = this.index,
+      last = this.index;
+    if (this.members.length > 1) {
+      const ids = this.members.map((member) => hits.findIndex((h) => gap(member.at, h.at) <= 5e-8));
+      first = Math.min(...ids);
+      last = Math.max(...ids);
+      if (first < 0 || last - first + 1 !== ids.length || new Set(ids).size !== ids.length)
+        return undefined;
+      for (let i = first; i < last; i++) if (!touching(i)) return undefined;
+    } else {
+      while (touching(first - 1)) first--;
+      while (touching(last)) last++;
+    }
+    if (last <= first || last - first >= 8) return undefined;
+    const run = hits.slice(first, last + 1);
+    if (new Set(run.map((h) => h.panel)).size !== run.length) return undefined;
+    if (run.some((h) => onBoundary(this.panels[h.panel] ?? [], h.at))) return undefined;
+    return { op: 'merge', points: run.map(({ at }) => [...at]), stack: true, spot: true };
+  }
+
+  private get siteMarkers() {
+    this.markers ??= [...this.sites.values()].flatMap((at) => {
+      const point = this.position(at);
+      return point ? [{ at, point }] : [];
+    });
+    return this.markers;
+  }
+
+  /** Highlight or choose the nearest join in CSS pixels, including hidden sites. */
+  pickSite(distance: (p: Vector3) => number, select = false) {
+    let best = 10;
+    let hit: UV | undefined;
+    for (const { at, point } of this.siteMarkers) {
+      const d = distance(point);
+      if (d < best) {
+        hit = at;
+        best = d;
+      }
+    }
+    this.hoveredSite = hit;
+    if (!hit) return false;
+    this.cursor = null;
+    if (select) {
+      this.clear();
+      this.site = hit;
+      this.changed();
+    }
+    return true;
+  }
+
   /** Preserve exact history coordinates when a seam handle was drawn inside a face. */
   get turnSeeds(): UV[] {
     return this.members.map((sample) => [...(sample.saved?.at ?? sample.at)]);
@@ -214,15 +316,7 @@ export class LayerEditor {
         const poly = this.panels[panel];
         if (!poly) continue;
         const middle = centroid(poly);
-        const boundary = poly.some(([x, y], i) => {
-          const q = poly[(i + 1) % poly.length];
-          if (!q) return false;
-          const dx = q[0] - x,
-            dy = q[1] - y;
-          return (
-            Math.abs((original[0] - x) * dy - (original[1] - y) * dx) <= 5e-8 * Math.hypot(dx, dy)
-          );
-        });
+        const boundary = onBoundary(poly, original);
         // Inset only the handle. Stay on the original moving side even for
         // a thin tip, where the panel centroid may be across the fold axis.
         let at: UV = [...original];
@@ -364,9 +458,9 @@ export class LayerEditor {
   private hits(ray: Ray) {
     // Adjacent polygons both own a shared material edge. It is only one
     // sheet there, even if its two triangles have different normals.
-    const stack: Sample[] = [];
-    for (const { panel, at } of this.pick.hits(ray)) {
-      if (!stack.some((sample) => gap(sample.at, at) <= 5e-8)) stack.push({ panel, at });
+    const stack: (Sample & LayerHit)[] = [];
+    for (const hit of this.pick.hits(ray)) {
+      if (!stack.some((sample) => gap(sample.at, hit.at) <= 5e-8)) stack.push(hit);
     }
     for (const sample of stack) {
       const others = stack.filter((s) => s !== sample && s.panel === sample.panel);
@@ -385,12 +479,15 @@ export class LayerEditor {
     if (this.start) this.hint('');
     this.depth.clear();
     this.cursor = this.start = null;
+    this.hoveredSite = undefined;
     this.second = false;
     return had;
   }
   /** Resume normal depth picking. */
   clear() {
     this.stack = [];
+    this.contacts = [];
+    this.site = undefined;
     this.index = 0;
     this.members = [];
     this.reset();
@@ -449,7 +546,8 @@ export class LayerEditor {
       const hits = this.hits(ray);
       if (!hits.length) return false;
       this.index = this.candidate(hits, tol, add);
-      this.stack = hits;
+      this.site = undefined;
+      this.stack = this.contacts = hits;
       this.toggle();
       this.changed();
       if (this.members.length === 8 && !this.isSelected)
@@ -465,6 +563,7 @@ export class LayerEditor {
   }
   /** Update the prospective guide, even over another layer. */
   hover(ray: Ray, tol: number) {
+    this.hoveredSite = undefined;
     if (this.mode === 'pick' && this.mesh && this.panels.length) {
       const hits = this.hits(ray);
       this.cursor = hits[this.candidate(hits, tol, false)] ?? null;
@@ -555,6 +654,10 @@ export class LayerEditor {
       for (const [index, group] of this.groups.entries()) {
         v.tint(this.pick, group, index);
       }
+    }
+    for (const { at, point } of this.siteMarkers) {
+      const active = at === this.site || at === this.hoveredSite;
+      v.dot(point, (active ? 21 : 15) / scale, 'site');
     }
     if (pin) v.dot(this.position(pin), 12 / scale, 'active');
     if (!this.mode || this.mode === 'pick') {

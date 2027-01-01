@@ -50,13 +50,27 @@ Use Undo to return to the last guided state.
 3. Open the selection count to review the faces. Each row gives the coordinates of the
    material pick in millimetres. Click a row to remove that face. **Esc** closes a menu
    first and clears the selection on the next press.
-4. Choose **Merge** for two to eight overlapping faces. An existing stack can join a
+4. Choose **Merge faces** for two to eight overlapping faces. An existing stack can join a
    neighbour through any of its members. Include any loose layers in between.
    A rejected merge keeps your selection available for correction.
 5. Each merged stack has its own tint. Select one of its faces with **Layer**.
    **Split face** removes every connection to that face. **Split stack** separates
    the entire group and appears for stacks of three or more. If you used **Next**
    to find a hidden face, choose **Add** to select it before splitting.
+
+Use **Merge here** to hold just one location while the rest of the layers can
+bend apart. Click inside a stack in **Layer**. The count shows how many adjacent
+layers are already touching at the pointer (less than 1 mm apart). To restrict
+the join, use **Next** and **Add** to select consecutive layers at the same pick.
+A local join does not pull a distant layer into place. Press the layers together
+first if there is a gap.
+
+Click the teal marker in **Layer** and choose **Split here** to release that
+location. Other locations on the same faces stay joined. You can do this while
+holding the paper with your fingers. The links follow the material through
+refinement. A later crease divides the face, and only the child containing the
+point inherits that link. **Split face** and **Split stack** also remove local
+links in their respective selections.
 
 The focus and the selection serve different tasks. **Pin**, **Pull** and a single
 **Press down** act at the focused depth. **Press down** on a multiple selection
@@ -114,7 +128,7 @@ When several layers are already touching, select **Grip stack** in
 helps carry the nearby layers as the paper turns. The grip extends
 up to 20 mm from each contact and weakens near its edge. It lets
 layers slip under load and releases after the stroke. Leave it off
-to separate a pocket. Use **Merge** to keep layers together across moves.
+to separate a pocket. Use **Merge faces** to keep layers together across moves.
 
 For an **Arc**, drag to one intermediate point, choose **Set waypoint**
 and drag the green target to its destination. To aim several fingers at
