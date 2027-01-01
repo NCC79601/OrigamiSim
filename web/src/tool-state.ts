@@ -10,7 +10,7 @@ const tips: Record<Tool, string> = {
   refine: 'Drag to refine the mesh · Press M to finish',
   pull: 'Drag to lift · Scroll while dragging to adjust depth',
   brush: 'Click a flap to press it down · Drag to crease',
-  pin: 'Click to pin a point · Click a lock to release',
+  pin: 'Click to pin or release · Alt + scroll to pick a layer',
   clamp: 'Click inside a panel to hold it',
   angle: 'Choose a crease · Scroll to turn · Shift for finer steps',
   pick: 'Select faces · Use Next to reach a hidden layer',

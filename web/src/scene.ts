@@ -8,6 +8,7 @@ import { FoldControl } from './fold-control';
 import { meshLine } from './geometry';
 import { HandPlan, MAX_FINGERS, PinchPlan } from './hand-plan';
 import { FingerMarks, handAt, handLabels, PaperHandles } from './handles';
+import { nearestPin } from './hold-depth';
 import { LayerEditor } from './layer-editor';
 import { contains } from './layer-pick';
 import { ViewNavigation } from './navigation';
@@ -822,7 +823,12 @@ export class PaperScene {
     const hand = this.bench.hand;
     const lip = e.altKey ? undefined : this.lipAt(ray);
     const grips = this.bench.grips ?? [];
+    // A deliberate material pick takes precedence over both the lock
+    // centre and its protective halo, even after releasing the modifier.
+    const pinDepth = this.tool === 'pin' ? this.layers.depth.at(e) : null;
+    const throughPin = this.tool === 'pin' && (e.altKey || !!pinDepth);
     const pin =
+      !throughPin &&
       !pan &&
       !hand &&
       !grips.length &&
@@ -1005,8 +1011,10 @@ export class PaperScene {
     } else if (!pan && !this.bench.held) {
       const corner = e.altKey ? null : this.cornerAt(ray);
       const edge = corner || e.altKey ? null : this.gripAt(ray);
-      const index = this.layers.locked === undefined ? this.handles.pinAt(ray) : -1;
-      const anchor = this.bench.anchors[index];
+      const index = !throughPin && this.layers.locked === undefined ? this.handles.pinAt(ray) : -1;
+      const anchor = pinDepth
+        ? nearestPin(this.bench.anchors, pinDepth, Math.min(0.002, 7 / this.scale))
+        : this.bench.anchors[index];
       const handle =
         this.layers.locked === undefined && this.tool !== 'pin' && this.tool !== 'clamp'
           ? this.handles.gripAt(ray)
@@ -1014,19 +1022,23 @@ export class PaperScene {
       const rim = this.tool === 'pin' || this.tool === 'pull' || (this.tool === 'grab' && e.altKey);
       const at =
         handle ??
+        pinDepth ??
         this.snap(ray, e.altKey) ??
         this.pick(ray) ??
         (rim && this.layers.locked === undefined
           ? this.rim.hit(ray, this.tolerance, false, this.visible)
           : null);
       if (this.tool === 'pin' || this.tool === 'clamp') {
+        if (pinDepth) this.layers.depth.clear();
         if (anchor || at) {
           if (anchor) {
             // A lock halo may be visible over a nearby potential pin. Require
             // a deliberate click in its centre before removing a constraint.
             const point = this.layers.position(anchor.at);
-            if (point && ray.distanceToPoint(point) * this.camera.scaleAt(point) > 7) {
-              this.callbacks.hint('Click the centre of the lock to release it.');
+            if (!pinDepth && point && ray.distanceToPoint(point) * this.camera.scaleAt(point) > 7) {
+              this.callbacks.hint(
+                'Click the centre of the lock to release it. Alt-click to pin nearby.',
+              );
               return;
             }
           } else if (
@@ -1276,7 +1288,7 @@ export class PaperScene {
     }
     this.hover = ray.clone();
     if (this.tool === 'pin' || this.tool === 'clamp') {
-      const at = this.snapped ?? this.pick(ray);
+      const at = this.layers.depth.at(e) ?? this.snapped ?? this.pick(ray);
       this.hoveredPin = this.tool === 'pin' ? at : null;
       this.hoveredPanel =
         this.tool === 'clamp' && at
@@ -1372,7 +1384,7 @@ export class PaperScene {
     }
     if (this.gesture) return;
     if (
-      this.tool === 'hold' &&
+      (this.tool === 'hold' || this.tool === 'pin') &&
       e.altKey &&
       !e.ctrlKey &&
       !e.metaKey &&
@@ -1382,7 +1394,7 @@ export class PaperScene {
     ) {
       this.finishMotion?.();
       this.snapped = null;
-      this.layers.depth.scroll(this.ray(e), e, delta, e.timeStamp);
+      this.layers.depth.scroll(this.ray(e), e, delta, e.timeStamp, this.tool);
       this.invalidate();
       return;
     }

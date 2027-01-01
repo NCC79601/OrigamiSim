@@ -164,7 +164,11 @@ flat sheet and 1.5 mm in space. The lock shows the actual pin site.
 If no such site exists, choose a nearby vertex.
 
 Stay in **Pin** and click several times to hold up to 32 points or panels.
-Click a lock to remove it. **Clamp panel** becomes available when a
+Click a lock to remove it. Alt-click (Option-click on Mac) places a
+point near an existing marker without clicking the lock. Use Alt and
+the wheel in **Pin** to inspect a hidden layer, then click to pin it.
+Repeat on that layer to remove its pin. Escape cancels the pick.
+An explicit **Layer** selection takes priority. **Clamp panel** becomes available when a
 continuous crease divides the sheet. The amber footprint survives a later
 split and covers any new nodes inside it. A point pin stays on its original
 node. An edit that would fix every node is rejected. Hollow markers
