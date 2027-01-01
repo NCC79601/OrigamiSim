@@ -52,19 +52,14 @@ end
     end
     fixed=copy(m.rest_angles)
     w=O.ShellWork(m)
-    O._rework_open!(m, 0.0016, w, 0.0)
+    prior=deepcopy(m)
+    O._rework_open!(m, prior, 0.0016, w, 0.0)
     @test m.rest_angles==fixed
-    load=zeros(Int, length(m.positions))
-    for i in m.hinge_edges[1]
-        load[i]=1
-    end
-    for i in m.hinge_edges[2]
-        load[i]=2
-    end
+    load=fill(3, length(m.positions))
     for i in m.hinge_edges[5]
         load[i]=0
     end
-    O._open_memory!(m, load)
+    O._open_memory!(m, prior, load)
     @test m.rest_angles[1:5]==[0.32, -0.32, 0.30, 2.9, 2.9]
     @test m.crease_kinds[1]==O.PRESSED && m.crease_kinds[4]==O.VALLEY
     @test all(iszero, m.rest_angles[6:end])
@@ -72,8 +67,30 @@ end
     i, j, k, l=m.hinge_edges[1]
     m.positions[k]+=O.Offset3(0, 0, 0.1)
     m.rest_angles[1]=2.8
-    O._open_memory!(m, ones(Int, length(load)))
+    O._open_memory!(m, prior, fill(3, length(load)))
     @test m.rest_angles[1]==2.8
+end
+
+@testitem "Distant backing and newly rolled bends cannot create false shallow creases" tags=[:unit] begin
+    const O=OrigamiSim
+    m=O.create_rect_mesh(O.paper_spec(:square); nx = 6, ny = 6)
+    m.crease_kinds[1]=O.PRESSED
+    m.rest_angles[1]=-2.9
+    prior=deepcopy(m)
+    m.crease_kinds[end]=O.PRESSED
+    m.rest_angles[end]=2.95
+    load=zeros(Int, length(m.positions))
+    i, j, k, l=m.hinge_edges[1]
+    load[i]=1
+    load[end]=2
+    O._open_memory!(m, prior, load)
+    @test m.rest_angles[1]==-2.9
+    @test m.crease_kinds[end]==O.FLAT && iszero(m.rest_angles[end])
+    @test prior.rest_angles[1]==-2.9 && iszero(prior.rest_angles[end])
+    load[k]=2
+    O._open_memory!(m, prior, load)
+    @test m.rest_angles[1]==-0.32
+    @test prior.rest_angles[1]==-2.9
 end
 
 @testitem "A stalled platen can only squeeze bends already present before its descent" tags=[:unit] begin

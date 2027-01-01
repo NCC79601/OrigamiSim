@@ -150,9 +150,9 @@ When folding across a narrow panel, the supported hand can sample a
 finer strip at the bend. Release any elevated pins and choose **Press down**.
 If the stack stalls, the tool retries once by squeezing new bends already
 past 90° before lowering the platen. To work only a short section, use
-**Squeeze** while holding the pocket open. An old
-pressed crease that opens flat under load retains a shallow signed bias.
-An unloaded crease keeps its previous memory.
+**Squeeze** while holding the pocket open. A previously pressed crease
+that opens flat between opposing local loads retains a shallow signed bias.
+A reaction elsewhere on the sheet cannot soften the crease.
 
 To squeeze a fold in the air, choose **Together → Pinch**. Select numbered
 contacts in pairs by clicking them or pressing 1 through 8. Click either

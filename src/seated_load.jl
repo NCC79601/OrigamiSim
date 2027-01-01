@@ -42,26 +42,7 @@ function _seat_reactions(m, top, residual, w)
     return direct, transmit
 end
 
-# Opening a pocket under pressure can flatten an old ridge while
-# closing a new one. Preserve its sign and the same bias as unfolding.
-function _open_memory!(m, direct)
-    for (e, ids) in pairs(m.hinge_edges)
-        m.crease_kinds[e]==PRESSED && abs(m.rest_angles[e])>pi/2 || continue
-        any(i->direct[i]!=0, ids) || continue
-        abs(_bend_angle(m, e))<=0.32 || continue
-        m.rest_angles[e]=copysign(0.32, m.rest_angles[e])
-    end
-end
-
-function _rework_open!(m, top, w, residual)
-    direct, loaded=_seat_reactions(m, top, residual, w)
-    loaded && _open_memory!(m, direct)
-    return nothing
-end
-
-# Tiny elements can span the full bend without touching both plates.
-function _seat_zone(m, top, residual, w = nothing)
-    direct, transmit=_seat_reactions(m, top, residual, w)
+function _seat_neighbours(m, direct)
     near=copy(direct)
     for (i, j, k) in m.triangles
         load=direct[i]|direct[j]|direct[k]
@@ -69,6 +50,40 @@ function _seat_zone(m, top, residual, w = nothing)
         near[j]|=load
         near[k]|=load
     end
+    return near
+end
+
+# Opening a pocket under pressure can flatten an old ridge while
+# closing a new one. Preserve its sign and the same bias as unfolding.
+function _open_memory!(m, prior, direct)
+    near=_seat_neighbours(m, direct)
+    for (e, ids) in pairs(m.hinge_edges)
+        m.crease_kinds[e]==PRESSED && abs(m.rest_angles[e])>pi/2 || continue
+        abs(_bend_angle(m, e))<=0.32 || continue
+        # A retry pad may have closed an unmarked bend temporarily.
+        # If the platen opened it again, restore the original material.
+        if prior.crease_kinds[e]==FLAT && iszero(prior.rest_angles[e])
+            m.crease_kinds[e]=FLAT
+            m.rest_angles[e]=0.0
+            continue
+        end
+        prior.crease_kinds[e]==PRESSED && abs(prior.rest_angles[e])>pi/2 || continue
+        any(i->direct[i]!=0, ids) || continue
+        mapreduce(i->near[i], |, ids)==3 || continue
+        m.rest_angles[e]=copysign(0.32, prior.rest_angles[e])
+    end
+end
+
+function _rework_open!(m, prior, top, w, residual)
+    direct, loaded=_seat_reactions(m, top, residual, w)
+    loaded && _open_memory!(m, prior, direct)
+    return nothing
+end
+
+# Tiny elements can span the full bend without touching both plates.
+function _seat_zone(m, top, residual, w = nothing)
+    direct, transmit=_seat_reactions(m, top, residual, w)
+    near=_seat_neighbours(m, direct)
     indices=Int[]
     for (e, ids) in pairs(m.hinge_edges)
         # A short segment between supported faces may lack a direct
@@ -212,7 +227,7 @@ function _seat_load!(m, b, op, motion)
     w=_close_seated!(m, b, w, top, indices, motion)
     if op.rework
         loaded=isempty(indices) ? residual : sqrt(maximum(_normsq, w.gradient))
-        _rework_open!(m, top, w, loaded)
+        _rework_open!(m, b.mesh, top, w, loaded)
     end
 
     # Rebuild all hinge data from the accepted memory. The unloaded solve
