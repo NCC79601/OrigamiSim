@@ -60,6 +60,23 @@ function advance(b::BenchState, op::MoveHands, motion = nothing)
     return _gripped(bench_result(b, m, ShellWork(m, b; gap = w.gap)), b.grips)
 end
 
+# A narrow brush can fall entirely between coarse vertices. Give it a
+# conforming load site without moving a finger or inventing a crease.
+function _held_patch(b, op, motion)
+    m=b.mesh
+    level=SamplingLevel(Vector{PointUV}[], op.path, op.radius, true, true, true)
+    covered(i) = !m.pinned[i] && under_brush(m.rest_uv[i], op.path, op.radius)
+    count(covered, eachindex(m.rest_uv))>=3 && return deepcopy(m)
+    fine=_sample_surface(m, level; budget = 12)
+    if !any(i->!fine.pinned[i] && under_brush(fine.rest_uv[i], op.path, op.radius),
+        eachindex(fine.rest_uv))
+        fine, _=_pin_site(b, first(op.path), true)
+    end
+    patch=_private_patch(b, fine)
+    _restart_pressure!(motion, patch)
+    return patch
+end
+
 # A stroke addresses a material neighbourhood. A lower layer under
 # the same pixel can react through contact but cannot acquire a mark.
 function advance(b::BenchState, op::Dab, motion = nothing)
@@ -69,7 +86,7 @@ function advance(b::BenchState, op::Dab, motion = nothing)
     any(p->any(i->p[i]<0 || p[i]>maximum(v->v[i], m.rest_uv)+5e-8, 1:2), op.path) &&
         throw(ArgumentError("Press within the sheet."))
     op.balanced && isempty(b.grips) && return _point_press(b, op, motion)
-    m=deepcopy(m)
+    m=op.isotropic ? _held_patch(b, op, motion) : deepcopy(m)
     inside=map(p->under_brush(p, op.path, op.radius), m.rest_uv)
     for at in b.grips
         v=bench_node(m, at)

@@ -74,6 +74,6 @@ export class PointStroke {
 
   /** Submit exactly the traversed footprint, including a single-point tap. */
   operation(): Extract<Op, { op: 'dab' }> {
-    return { op: 'dab', balanced: true, radius: this.radius, path: this.path };
+    return { op: 'dab', balanced: true, isotropic: true, radius: this.radius, path: this.path };
   }
 }

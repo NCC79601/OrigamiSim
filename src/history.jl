@@ -96,11 +96,19 @@ function push_state(h, op, state)
     return History(push!(h.ops[1:h.cursor], op), push!(h.states[1:h.cursor], state), h.cursor+1, h.initial)
 end
 
-function read_history(raw)
+# Compare parsed parameters, including nested paths. The default equality
+# of an operation containing vectors would only compare their identities.
+function same_operation(a::T, b::T) where {T <: Operation}
+    return all(i->isequal(getfield(a, i), getfield(b, i)), 1:fieldcount(T))
+end
+same_operation(::Operation, ::Operation) = false
+
+function read_history(raw, previous::Union{Nothing, History} = nothing)
     version=integer(field(raw, "version"), 1, 2)
     paper=paper_name(field(raw, "paper"))
     version==1 && paper!=:a4 && throw(ArgumentError("Invalid legacy paper"))
-    initial=advance(nothing, Bench(paper))
+    matching=!isnothing(previous) && stock(previous.initial.mesh)==paper
+    initial=matching ? previous.initial : advance(nothing, Bench(paper))
     ops=field(raw, "ops")
     ops isa AbstractVector && length(ops)<=MAX_OPS ||
         throw(ArgumentError("Invalid history length"))
@@ -109,9 +117,17 @@ function read_history(raw)
     states=BenchState[]
     state=initial
     # Validate the redo suffix before replacing the current document.
-    for item in ops
+    for (i, item) in enumerate(ops)
         op=read_op(item)
-        state=op isa Resume ? resume(parsed, states, length(parsed)) : advance(state, op)
+        # A single divergence invalidates every later state, even when
+        # subsequent edits happen to have identical parameters again.
+        matching=matching && i<=length(previous.ops) && same_operation(previous.ops[i], op)
+        if matching
+            state=previous.states[i]
+        else
+            state=op isa Resume ? resume(parsed, states, length(parsed)) :
+                  advance(state, op)
+        end
         push!(parsed, op)
         push!(states, state)
     end
@@ -141,7 +157,10 @@ function transition(h::History, cmd, motion = nothing)
             throw(ArgumentError("That would lock the entire sheet. Pin a point instead."))
         end
     elseif kind=="load"
-        next=read_history(field(cmd, "document"))
+        next=read_history(field(cmd, "document"), h)
+    elseif kind=="seek"
+        cursor=integer(field(cmd, "cursor"), 0, length(h.ops))
+        next=History(h.ops, h.states, cursor, h.initial)
     elseif kind=="undo" || kind=="redo"
         cursor=clamp(h.cursor+(kind=="undo" ? -1 : 1), 0, length(h.ops))
         next=History(h.ops, h.states, cursor, h.initial)

@@ -33,6 +33,7 @@ it('treats a click with jitter as one footprint, then samples a deliberate short
   expect(stroke.operation()).toEqual({
     op: 'dab',
     balanced: true,
+    isotropic: true,
     path: [[0.04, 0.1]],
     radius: 0.022,
   });

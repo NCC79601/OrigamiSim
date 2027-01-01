@@ -1133,8 +1133,11 @@ test('stage several fingers, press one down and keep the other hand', async ({ p
   await page.locator('#brush').click();
   await page.mouse.click(...xy(point(second)));
   await step(5);
-  expect(current().state.document?.ops.at(-1)?.op).toBe('dab');
-  expect(current().state.document?.ops.at(-1)).not.toHaveProperty('balanced');
+  expect(current().state.document?.ops.at(-1)).toMatchObject({
+    op: 'dab',
+    balanced: true,
+    isotropic: true,
+  });
   expect(current().info.grips).toEqual(hands);
   expect(point(first)).toEqual(anchor);
   await page.locator('#lower').click();
@@ -1317,4 +1320,130 @@ test('press a point of free paper, cancel a brush pass and replay the local acti
   await page.locator('#redo').click();
   await step(2);
   expect(current().mesh.positions).toEqual(pressed);
+});
+
+test('Hold reaches a second layer directly under the first finger', async ({ page }) => {
+  const { step, current, commands, drag, to } = await freeStudio(page);
+  await drag(to(100, 199), to(100, 1));
+  await step(1);
+  await page.locator('#fullBend').click();
+  await step(2);
+  await page.keyboard.press('h');
+  await page.mouse.click(...to(71, 45));
+  await step(3);
+  const first = current().info.grips?.[0];
+  if (!first) throw Error('Missing first grip');
+  const badge = page.locator('[data-hand="1"]');
+  await expect(badge).toBeVisible();
+  const box = await badge.boundingBox();
+  if (!box) throw Error('Missing front badge');
+  const x = box.x + box.width / 2,
+    y = box.y + box.height / 2;
+  const depth = page.locator('#holdDepth');
+  const inspect = async () => {
+    await page.mouse.move(x, y);
+    await page.keyboard.down('Alt');
+    await page.mouse.wheel(0, 100);
+    await expect(depth).toContainText('Layer 2 / 2');
+    await page.keyboard.up('Alt');
+  };
+  const before = commands.length;
+  await inspect();
+  await page.keyboard.press('Escape');
+  await expect(depth).toBeHidden();
+  await expect(page.locator('#hold')).toHaveAttribute('aria-pressed', 'true');
+  await inspect();
+  expect(commands).toHaveLength(before);
+  await page.mouse.click(x + 1, y);
+  await step(4);
+  await expect(depth).toBeHidden();
+  const hands = current().info.grips;
+  expect(hands).toHaveLength(2);
+  expect(hands?.[0]).toEqual(first);
+  if (!hands?.[1]) throw Error('Missing rear grip');
+  expect(Math.abs(hands[1][1] - first[1])).toBeGreaterThan(0.08);
+  // The displaced rear badge is reachable at its contact only after
+  // explicitly selecting its depth. The front hand remains untouched.
+  await inspect();
+  await page.mouse.click(x, y);
+  await step(5);
+  expect(current().info.grips).toEqual([first]);
+  await page.mouse.down();
+  await page.keyboard.down('Alt');
+  await page.mouse.wheel(0, -240);
+  await page.keyboard.up('Alt');
+  await page.mouse.move(x + 8, y);
+  await page.mouse.up();
+  await step(6);
+  expect(current().state.document?.ops.at(-1)).toMatchObject({ op: 'hold', interactive: true });
+  expect(current().info.grips).toEqual([first]);
+  await expect(depth).toBeHidden();
+});
+
+test('a press inside a coarse triangle and a refinement stroke both preserve the fingers', async ({
+  page,
+}) => {
+  const { step, current, to, drag, actual, xy } = await freeStudio(page);
+  await page.keyboard.press('h');
+  await page.mouse.click(...to(1, 1));
+  await step(1);
+  await page.mouse.click(...to(199, 1));
+  await step(2);
+  const pair = current().info.grips;
+  expect(pair).toHaveLength(2);
+  const old = current().mesh.positions.length;
+  await page.locator('#brush').click();
+  await page.locator('#brushRadius').press('Home');
+  await page.mouse.click(...to(116.67, 116.67));
+  await step(3);
+  expect(current().info.grips).toEqual(pair);
+  expect(current().mesh.positions.length).toBeGreaterThan(old);
+  expect(current().state.document?.ops.at(-1)).toMatchObject({
+    op: 'dab',
+    isotropic: true,
+    radius: 0.008,
+  });
+  await page.keyboard.press('m');
+  await expect(page.locator('#refineLine')).toBeHidden();
+  await drag(to(54, 68), to(84, 94));
+  await step(4);
+  expect(current().info.grips).toEqual(pair);
+  expect(current().state.document?.ops.at(-1)).toMatchObject({ op: 'refine', isotropic: true });
+  await page.keyboard.press('m');
+  await expect(page.locator('#hold')).toHaveAttribute('aria-pressed', 'true');
+  const first = actual(0, 0);
+  const p = xy(actual(200, 0));
+  await drag(p, [p[0] - 18, p[1] - 10]);
+  await step(5);
+  expect(current().info.grips).toEqual(pair);
+  expect(actual(0, 0)).toEqual(first);
+});
+
+test('one absolute jump revisits a long history without replaying intermediate frames', async ({
+  page,
+}) => {
+  const { step, count, current, commands } = await freeStudio(page);
+  const ops = Array.from({ length: 36 }, () => ({ op: 'flip' }));
+  await page.locator('#file').setInputFiles({
+    name: 'reversible.origami.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ version: 2, paper: 'square', ops, cursor: ops.length })),
+  });
+  await step(36);
+  const end = current().mesh.positions;
+  await page.locator('#recent').click();
+  const range = page.locator('#historyPosition');
+  await expect(range).toBeVisible();
+  const n = commands.length;
+  await range.press('Home');
+  await expect(count).toHaveText('0 / 36');
+  await expect.poll(() => current().state.document?.cursor).toBe(0);
+  await page.locator('#nextStep').click();
+  await expect.poll(() => current().state.document?.cursor).toBe(1);
+  await page.locator('#history [data-step="4"]').click();
+  await expect.poll(() => current().state.document?.cursor).toBe(4);
+  await range.press('End');
+  await step(36);
+  expect(commands.slice(n)).toEqual(['seek', 'redo', 'seek', 'seek']);
+  expect(current().mesh.positions).toEqual(end);
 });

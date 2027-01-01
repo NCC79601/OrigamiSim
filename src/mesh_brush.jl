@@ -254,19 +254,30 @@ end
 # The coarse sheet has already been checked for registration and zero
 # velocity. Set each new position analytically, including the back face,
 # so that another refinement still sees an exactly registered chart.
-function _relax_chart(m, n, level, extent, back)
-    for _ in 1:2
-        _relax_samples!(m, n, level, extent) || break
-        m=_local_retile(m, level, n)
-    end
+function _register_chart!(m, n, width, back)
     for i in (n + 1):length(m.rest_uv)
         u, v=m.rest_uv[i]
-        m.positions[i]=Offset3(back ? extent[1]-u : u, v, 0)
+        m.positions[i]=Offset3(back ? width-u : u, v, 0)
     end
     return m
 end
 
+function _relax_chart(m, base, level, extent, back)
+    n=length(base.rest_uv)
+    for _ in 1:2
+        _relax_samples!(m, n, level, extent) || break
+        m=_local_retile(m, level, n)
+    end
+    # Test edge strain against the relaxed chart, not the pre-relaxation
+    # positions. Re-register after sliding to remove interpolation roundoff.
+    _register_chart!(m, n, extent[1], back)
+    level.isotropic || return m
+    balanced=_balance_samples(base, m, level, 32.0)
+    return _register_chart!(balanced, n, extent[1], back)
+end
+
 function _quality_level(m, level; retile = false, relax = false)
+    base=m
     pool=_mesh_candidates(m, level)
     n=length(m.rest_uv)
     limit=min(n+(level.automatic ? 32 : 96), DENSE_LIMIT)
@@ -282,7 +293,7 @@ function _quality_level(m, level; retile = false, relax = false)
         # Determine the chart side at a left-boundary material vertex.
         left=argmin(i->first(m.rest_uv[i]), 1:n)
         back=first(m.positions[left])>first(extent)/2
-        return _relax_chart(m, n, level, extent, back)
+        return _relax_chart(m, base, level, extent, back)
     end
     return m
 end

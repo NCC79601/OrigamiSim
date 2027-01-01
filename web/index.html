@@ -34,7 +34,7 @@
     <button type="button" class="nav-link" id="grab" data-tool="grab" title="Match corners or edges · G"><i data-lucide="hand"></i>Grab</button>
     <button type="button" class="nav-link" id="fold" data-tool="fold" title="Guided fold · T" disabled><i data-lucide="fold-horizontal"></i>Fold</button>
     <button type="button" class="nav-link" id="pick" data-tool="pick" title="Select one or more faces · L"><i data-lucide="layers"></i>Layer</button>
-    <button type="button" class="nav-link" id="hold" data-tool="hold" title="Hold up to eight points · H"><i data-lucide="grab"></i>Hold</button>
+    <button type="button" class="nav-link" id="hold" data-tool="hold" title="Hold up to eight points · Alt + scroll to choose a layer · H"><i data-lucide="grab"></i>Hold</button>
     <button type="button" class="nav-link" id="pull" data-tool="pull" title="Move a single point freely · D"><i data-lucide="move"></i>Pull</button>
     <button type="button" class="nav-link" id="pin" data-tool="pin" title="Add or remove fixed points · P"><i data-lucide="pin"></i>Pin</button>
     <button type="button" class="nav-link" id="brush" data-tool="brush" title="Push a point down or press a bend · B"><i data-lucide="fingerprint"></i>Press</button>
@@ -150,6 +150,7 @@
     </aside>
     <div id="guidance" aria-live="polite" class="text-body-secondary">
       <span id="hint"></span>
+      <span id="holdDepth" hidden></span>
       <span id="pressStatus" class="hstack gap-2" hidden><span class="spinner-border spinner-border-sm" aria-hidden="true"></span>Pressing paper…</span>
     </div>
     <div id="toast" role="status" class="alert alert-dark" hidden></div>
@@ -192,6 +193,7 @@
     </section>
     <section class="popup card shadow" id="timeline" hidden>
       <div class="d-flex justify-content-between align-items-center"><h2>History</h2><span class="badge text-bg-light" id="count"></span></div>
+      <input class="form-range" type="range" min="0" max="0" step="1" id="historyPosition" aria-label="Go to step" hidden>
       <fieldset class="btn-group" aria-label="Step through history">
         <button type="button" id="previousStep" class="btn btn-light" title="Show the preceding step">Previous</button>
         <button type="button" id="nextStep" class="btn btn-light" title="Show the following step">Next step</button>
@@ -212,7 +214,7 @@
       <p>In History, go back one step and choose Preview next fold. Next step preserves the remaining steps. Applying an edit replaces them. Escape closes the preview.</p>
       <h2>Fold by hand</h2>
       <p><kbd>G</kbd> Grab a corner or edge. Brush along the bend in one or more passes or press the full bend. Let go to stop early.</p>
-      <p><kbd>H</kbd> Hold up to eight points. Drag to adjust, scroll for depth or click a finger to release it. Auto-lift raises new grips. Set Height before picking up the sheet, with pins and fingers released.</p>
+      <p><kbd>H</kbd> Hold up to eight points. Before grabbing, use <kbd>Alt</kbd> (Option) + scroll to see the layers under the pointer. Click or drag there to hold that layer. A Layer selection takes priority. Scroll while dragging to change depth. Click a finger to release it. Auto-lift raises new grips. Set Height before picking up the sheet, with pins and fingers released.</p>
       <p>Use Together to place targets. Add step keeps them for the next adjustment. Drag the green dots to continue. Enter moves all fingers along the path. Escape discards the draft. Choose Firm for a strong grip or Feather for the lightest touch. Press locally to keep holding. Press down uses the selected strength and releases the fingers.</p>
       <p>In Together, choose Pinch and click two fingers per pair or use keys 1–8. Click a pair member to remove the pair. The gap is vertical. Pinch releases all fingers and keeps pins.</p>
       <p><kbd>D</kbd> Pull a point, or hold Alt while dragging. Scroll to adjust depth. <kbd>P</kbd> Pin a point or clamp a panel. Click a solid or hollow lock to release it.</p>

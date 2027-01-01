@@ -141,17 +141,9 @@ it('holds one hand while selecting the second layer and presses with both hands'
     lower: false,
     split: undefined,
   });
-  for (const tool of ['hold', 'pick', 'brush'] as const) expect(toolAllowed(tool, one)).toBe(true);
-  for (const tool of [
-    'grab',
-    'pull',
-    'refine',
-    'angle',
-    'pin',
-    'through',
-    'align',
-    'clamp',
-  ] as const)
+  for (const tool of ['hold', 'pick', 'brush', 'refine'] as const)
+    expect(toolAllowed(tool, one)).toBe(true);
+  for (const tool of ['grab', 'pull', 'angle', 'pin', 'through', 'align', 'clamp'] as const)
     expect(toolAllowed(tool, one)).toBe(false);
   expect(toolState('hold', { ...one, grips: [at, [0.15, 0.1]] }, clear)).toMatchObject({
     grips: 2,
@@ -181,4 +173,11 @@ it('keeps guide picks separate from restraints and pressure commands', () => {
     flatten: false,
     context: true,
   });
+});
+
+it('offers hover depth picking in Hold unless there is an explicit layer target', () => {
+  for (const b of [folded, { ...folded, grips: [at] }]) {
+    expect(toolState('hold', b, clear).hint).toContain('Alt + scroll');
+    expect(toolState('hold', b, selection(1)).hint).toContain('selected layer');
+  }
 });

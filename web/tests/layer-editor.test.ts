@@ -480,3 +480,50 @@ it('distinguishes two hands even on the same unscored material panel', () => {
   expect(editor.acceptsGrip([0.025, 0.04])).toBe(true);
   editor.dispose();
 });
+
+it('reaches a different depth of one unscored panel without selecting or releasing the front', () => {
+  const { editor, world, ray, commit, selected, mesh } = fold(0.2, 0.2);
+  const cursor = { clientX: 50, clientY: 40 };
+  const look = () => editor.depth.scroll(ray(0.125, 0.2), cursor, 100, 0);
+  look();
+  expect(editor.depth.at(cursor)?.[0]).toBeCloseTo(0.025, 7);
+  expect(editor.acceptsGrip([0.175, 0.04])).toBe(false);
+  expect(editor.acceptsGrip([0.025, 0.04])).toBe(true);
+  editor.render(1500, 0.005);
+  expect(
+    world.children.some(
+      (o) => o instanceof Surface && o.visible && o.material.depthFunc === GreaterDepth,
+    ),
+  ).toBe(true);
+  expect(editor.locked).toBeUndefined();
+  expect(editor.selected).toEqual([]);
+  expect(editor.points()).toEqual([]);
+  expect(editor.reset()).toBe(true);
+  expect(editor.reset()).toBe(false);
+  expect(editor.acceptsGrip([0.175, 0.04])).toBe(true);
+  look();
+  editor.update(mesh);
+  expect(editor.depth.active).toBeUndefined();
+  look();
+  editor.configure(null, false);
+  expect(editor.depth.active).toBeUndefined();
+  expect(commit).not.toHaveBeenCalled();
+  expect(selected).not.toHaveBeenCalled();
+  editor.dispose();
+});
+
+it('never overrides a layer lock with a one-shot Hold pick', () => {
+  const { editor, ray } = ribbon(4);
+  editor.next();
+  const locked = editor.active;
+  const before = editor.selected;
+  editor.depth.scroll(ray, { clientX: 6, clientY: 12 }, -100, 0);
+  expect(editor.active).toEqual(locked);
+  expect(editor.depth.active).toBeUndefined();
+  expect(editor.selected).toEqual(before);
+  editor.clear();
+  editor.depth.scroll(ray, { clientX: 6, clientY: 12 }, -100, 100);
+  expect(editor.depth.active?.panel).toBe(0);
+  expect(editor.selected).toEqual([]);
+  editor.dispose();
+});

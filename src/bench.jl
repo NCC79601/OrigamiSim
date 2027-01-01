@@ -28,6 +28,14 @@ function other_hits(raw, at)
     return others
 end
 
+function sampling_flags(raw)
+    balanced=flag(raw, "balanced")
+    isotropic=flag(raw, "isotropic")
+    isotropic && !balanced &&
+        throw(ArgumentError("Isotropic sampling requires balanced refinement."))
+    return balanced, isotropic
+end
+
 function read_hand(raw, kind)
     kind in ("subdivide", "carry", "seat", "pinch") && return read_contact_tool(raw, kind)
     if kind=="span"
@@ -41,7 +49,7 @@ function read_hand(raw, kind)
         path=field(raw, "path")
         path isa AbstractVector && 1<=length(path)<=MAX_SAMPLES && 0.004<=radius<=0.08 ||
             throw(ArgumentError("Invalid pressure footprint."))
-        return Dab(PointUV[material_point(x) for x in path], radius, flag(raw, "balanced"))
+        return Dab(PointUV[material_point(x) for x in path], radius, sampling_flags(raw)...)
     end
     kind=="turn" && return read_turn(raw)
     kind=="bench" && return Bench(paper_name(get(raw, "paper", "a4")))
@@ -99,7 +107,7 @@ function read_hand(raw, kind)
                layer_hits(raw, "points", 8)
         quality=flag(raw, "quality")
         relax=flag(raw, "relax")
-        balanced=flag(raw, "balanced")
+        balanced, isotropic=sampling_flags(raw)
         balanced && !quality &&
             throw(ArgumentError("Balanced sampling requires quality refinement."))
         relax && !quality &&
@@ -111,9 +119,10 @@ function read_hand(raw, kind)
             1<=length(path)<=MAX_SAMPLES ||
                 throw(ArgumentError("Invalid mesh brush."))
             return RefineMesh(
-                points, true, PointUV[material_point(v) for v in path], radius, relax, balanced)
+                points, true, PointUV[material_point(v) for v in path],
+                radius, relax, balanced, isotropic)
         end
-        return RefineMesh(points, quality, PointUV[], 0.0, relax, balanced)
+        return RefineMesh(points, quality, PointUV[], 0.0, relax, balanced, isotropic)
     elseif kind in ("lift", "spread")
         progress=number(field(raw, "progress"))
         0<progress<=1 || throw(ArgumentError("Invalid grip travel."))
@@ -201,6 +210,7 @@ function record(op::MoveHands)
 end
 function record(op::Dab)
     item=(; op = "dab", path = map(Tuple, op.path), radius = op.radius)
+    op.isotropic && return merge(item, (; balanced = true, isotropic = true))
     return op.balanced ? merge(item, (; balanced = true)) : item
 end
 record(a::LetGo) = isnothing(a.at) ? (; op = "letgo") : (; op = "letgo", at = Tuple(a.at))
@@ -210,6 +220,7 @@ function record(a::RefineMesh)
     op=merge(op, (; quality = true))
     a.relax && (op=merge(op, (; relax = true)))
     a.balanced && (op=merge(op, (; balanced = true)))
+    a.isotropic && (op=merge(op, (; isotropic = true)))
     return isempty(a.path) ? op : merge(op, (; path = map(Tuple, a.path), a.radius))
 end
 function record(p::Press)
@@ -293,9 +304,12 @@ function advance(b::BenchState, op::SplitFaces)
         ShellWork(b.mesh, b; bonds); back = b.back, bonds)
 end
 function advance(b::BenchState, op::RefineMesh)
+    if !op.isotropic || isempty(b.grips) || !isnothing(b.hand) || !isnothing(b.held)
+        free_sheet(b)
+    end
     return refine_sheet(
-        free_sheet(b), op.points; quality = op.quality, path = op.path,
-        radius = op.radius, relax = op.relax, balanced = op.balanced)
+        b, op.points; quality = op.quality, path = op.path,
+        radius = op.radius, relax = op.relax, balanced = op.balanced, isotropic = op.isotropic)
 end
 advance(b::BenchState, op::LipGrip, motion = nothing) = move_lips(b, op, motion)
 function advance(b::BenchState, a::Lower, motion = nothing)

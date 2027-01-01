@@ -73,9 +73,12 @@ the pocket is merged shut.
    upper flap. Drag towards the centre and scroll up during the drag to
    raise the material. Release the mouse. The numbered hand remains.
 2. Move the exposed second rim away from the first hand. If it is hidden,
-   choose **Layer**, inspect with **Next**, then return to **Hold**.
+   hold Alt (Option on Mac) and scroll over the stack until the intended
+   layer lights up. Click or drag there. An explicit **Layer** choice takes priority.
    Drag either number to change the opening. Click one to release it.
-3. Select **Press** and click the paper or use **Press down**. The platen
+3. Use **Press** to push a small area while keeping the grips. Press **M**
+   to paint a finer mesh there, then **M** again to resume holding.
+4. Use **Press down** to seat the whole stack and release the grips. The platen
    pushes towards the table while springs resist sideways slip at the
    two achieved positions. If the paper stays upright, the hands and
    previous memory survive. Spread the grips farther and try again.
@@ -535,11 +538,30 @@ that sheet. Existing vertices stay in place. A redistributed flat mesh
 becomes the new basis for subsequent grips.
 Press **M** to paint a smaller area. The brush uses distances along
 the material chart of the starting panel. Manual samples persist.
-In a run of subdivisions on a loaded sheet the parent has the same linear
-surface. Lift and spread use that parent to avoid locking the grip with
-extra in-plane constraints. Each accepted motion frame is interpolated
-to the requested resolution. Pressing and unloading solve on the full
-mesh. Above 180 free vertices the solver factors the free block with
+On a folded or finger-held sheet, the brush subdivides within each
+original triangle. A new sample on an old edge can slide along it.
+An interior sample can move in two directions. The algorithm checks
+the child angles, altitude and edge strain at each candidate.
+
+To measure directionality, impose a small cylindrical bend along a
+unit vector in the material chart. The jump of the two face slopes
+is quadratic in the vector components. Squaring the jump gives
+the mean and the second and fourth angular harmonics of the bending
+energy. The sampler reduces the relative variation of this energy
+and penalizes concentrations of edge directions. It accepts a pass
+only if the relative variation decreases and the average energy stays
+within 10% of the initial subdivision. A second check rejects an increased
+peak-to-minimum ratio over 90 sampled directions. Registered flat stock
+gets the same check after retessellation and is projected back to the
+exact paper coordinates. These tests concern a small-curvature
+probe of an uncreased patch. Sharp creases, boundary triangles and
+contacts can still make the actual response highly directional.
+
+A grip acts directly on these new nodes. If the subdivided mesh blocks
+a full press, the solver can retry on the unchanged parent surface,
+repeat the recorded sampling passes and unload the fine mesh. Earlier
+subdivision modes can still use a parent solve during pickup followed
+by interpolation of each accepted motion frame. Above 180 free vertices the solver factors the free block with
 sparse Cholesky. Mesh quality or the 640-node limit can stop refinement
 early. Smoothing uses corner-angle weighted normals within each crease
 sector and preserves geometric depth.

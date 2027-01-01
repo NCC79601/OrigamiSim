@@ -102,7 +102,7 @@ export function describeTool(tool: Tool, b: Bench, layers: ToolSelection, canLif
   const local = mode === 'held' || mode === 'point';
   element('localRow').hidden = mode !== 'point' && mode !== 'flap';
   const line = state.painting && element('refineLine').getAttribute('aria-pressed') === 'true';
-  element('refineMode').hidden = !state.painting;
+  element('refineMode').hidden = !state.painting || state.grips > 0;
   element('radiusRow').hidden = (!state.painting || line) && !local;
   if (line) element('hint').textContent = 'Drag or pick two endpoints to refine without a crease';
   if (mode === 'point')
@@ -138,7 +138,7 @@ export function describeTool(tool: Tool, b: Bench, layers: ToolSelection, canLif
   spread.classList.toggle('btn-primary', state.canSpread);
   spread.classList.toggle('btn-light', !state.canSpread);
   const refine = element<HTMLButtonElement>('refine');
-  refine.disabled = held;
+  refine.disabled = held && !state.grips;
   refine.title =
     layers.active || layers.selected.length ? 'Refine selected faces' : 'Refine the whole sheet';
   const lower = element<HTMLButtonElement>('lower');
@@ -234,9 +234,19 @@ export function supports(b: Bench, highlight: (at?: UV) => void, remove: (i: num
   }
 }
 /** Seek the cached prefix by clicking a timeline entry. */
-export function timeline(doc: FoldDocument, jump: (cursor: number) => void) {
+export function timeline(doc: FoldDocument, jump: (cursor: number | 'undo' | 'redo') => void) {
   const { ops, cursor } = doc;
-  element('count').textContent = `${cursor} / ${ops.length}`;
+  const range = element<HTMLInputElement>('historyPosition');
+  const show = (i: number) => {
+    element('count').textContent = `${i} / ${ops.length}`;
+    range.setAttribute('aria-valuetext', `Step ${i} of ${ops.length}`);
+  };
+  range.hidden = ops.length <= 30;
+  range.max = String(ops.length);
+  range.valueAsNumber = cursor;
+  show(cursor);
+  range.oninput = () => show(range.valueAsNumber);
+  range.onchange = () => jump(range.valueAsNumber);
   element<HTMLButtonElement>('undo').disabled = cursor === 0;
   element<HTMLButtonElement>('redo').disabled = cursor === ops.length;
   const previous = element<HTMLButtonElement>('previousStep');
@@ -251,9 +261,9 @@ export function timeline(doc: FoldDocument, jump: (cursor: number) => void) {
       ? 'Adjust next pinch'
       : 'Preview next fold';
   previous.disabled = cursor === 0;
-  previous.onclick = () => jump(cursor - 1);
+  previous.onclick = () => jump('undo');
   next.disabled = cursor === ops.length;
-  next.onclick = () => jump(cursor + 1);
+  next.onclick = () => jump('redo');
 
   // Keep the current step and a few upcoming actions in view. Long histories
   // are paged locally without seeking or assembling thousands of DOM nodes.

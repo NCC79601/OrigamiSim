@@ -29,6 +29,10 @@ Use **Fold** (`T`) on blank paper or after another guided turn.
    about the directed line. **Grab** hides crease ink on the standing model.
    Show the mesh or use **Angle** to see it again. Reset the view with **R**.
 
+For histories over 30 steps, drag the slider in **History** to a step number.
+Release it to go there in a single jump. The remaining steps are available
+until you edit the paper.
+
 To review a saved sequence, open **History**, move back and choose
 **Preview next fold**. The studio shows the material picks and the line.
 **Next step** reuses the saved result. **Apply edit** replaces that step
@@ -76,7 +80,10 @@ a whole panel in one click or trace a bend.
 ## Hold and press a pocket
 
 Choose **Hold** (`H`). Click a point to keep it still or drag it to a new
-position. Use **Layer** and **Next** to reach a hidden sheet. Hold up to eight
+position. Before pressing the mouse button, hold Alt (Option on Mac) and scroll
+to highlight the next layer under the pointer, even beneath an existing finger.
+Click or drag there. Move away to cancel. A layer chosen with **Layer** and
+**Next** takes priority. Hold up to eight
 points. Dragging one leaves the others fixed. Scroll while dragging for depth.
 Hold Shift for fine steps. Disable **Lift** to avoid adding height to a new drag.
 
@@ -123,6 +130,12 @@ scoring it. Drag a line or click each end separately. You can switch to
 point. The solver splits crossed edges where triangle quality allows.
 With the mesh visible, **Pin**, **Hold** and **Line** snap to nearby vertices
 on the picked sheet. Hold Alt for a free material point.
+
+Press **M** with fingers down to refine a material patch without dropping
+anything. Use **M** again to return to **Hold**. The line tool is available
+after releasing the fingers. **Press** can also add local samples when a
+small brush falls between vertices. Stop a stroke at the edge of a panel
+and begin another on the next layer.
 
 **Press** with active fingers applies a brush to the selected layer. A stroke
 can lower a finger within its footprint. Remote fingers stay fixed. Without

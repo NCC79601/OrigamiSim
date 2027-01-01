@@ -118,13 +118,14 @@ export type Op =
   | { op: 'move'; path: Delta[][]; touch?: Touch }
   | { op: 'pinch'; pairs: [UV, UV][]; gap: number }
   | { op: 'seat'; touch: Touch; gap: number }
-  | { op: 'dab'; balanced?: boolean; path: UV[]; radius: number }
+  | { op: 'dab'; balanced?: boolean; isotropic?: boolean; path: UV[]; radius: number }
   | { op: 'letgo'; at?: UV }
   | { op: 'merge'; points: UV[]; stack?: boolean }
   | { op: 'split'; points: UV[]; group?: boolean }
   | {
       op: 'refine';
       balanced?: boolean;
+      isotropic?: boolean;
       relax?: boolean;
       points: UV[];
       quality?: boolean;
@@ -174,6 +175,7 @@ export type Command =
       op: EdgeGrip | PointGrip | Sweep | Extract<Op, { op: 'angle' | 'lift' | 'spread' }>;
     }
   | { type: 'commit'; op: Op }
+  | { type: 'seek'; cursor: number }
   | { type: 'undo' | 'redo' | 'cancel' }
   | { type: 'load'; document: FoldDocument };
 /** Metadata paired with one binary frame of the same request id. */
@@ -189,7 +191,7 @@ export interface FrameState {
   canResume?: boolean;
 }
 /** Current application protocol. Handshake mismatches require a refresh. */
-export const VERSION = '2.13.0';
+export const VERSION = '2.14.0';
 /** Parse a full little-endian mesh, validating sizes before creating views. */
 export function decodeMesh(buffer: ArrayBuffer): Mesh {
   if (buffer.byteLength < 16) throw new Error('Truncated header');
