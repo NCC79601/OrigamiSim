@@ -4,6 +4,8 @@ import type { Bench, Command, Delta, Op, Touch, UV } from './protocol';
 /** Maximum number of simultaneous material grips in a bench snapshot. */
 export const MAX_FINGERS = 8;
 
+const validCount = (count: number) => Number.isInteger(count) && count >= 1 && count <= MAX_FINGERS;
+
 // The simultaneous travel of a step is its longest fingertip movement.
 function travel(frame: Delta[], previous?: Delta[]) {
   let longest = 0;
@@ -100,8 +102,7 @@ export class HandPlan {
   }
 
   private path(count: number) {
-    if (count < 2 || count > MAX_FINGERS || this.frames.some((frame) => frame.length !== count))
-      return null;
+    if (!validCount(count) || this.frames.some((frame) => frame.length !== count)) return null;
     for (const index of this.offsets.keys()) if (index < 0 || index >= count) return null;
     const offsets = Array.from(
       { length: count },
@@ -122,9 +123,11 @@ export class HandPlan {
 
   /** Explain why the current draft would violate the shared motion budget. */
   problem(count: number, adding = false) {
-    if (this.arc && adding && this.steps) return 'Drag the targets to their final positions.';
+    if (this.arc && adding && this.steps) return 'Drag to the end of the arc.';
     if (this.arc && !adding && this.steps !== 1)
-      return 'Set one waypoint for the arc or choose Targets.';
+      return count === 1
+        ? 'Set one waypoint for the arc or choose Steps.'
+        : 'Set one waypoint for the arc or choose Targets.';
     if (adding && this.steps >= 23) return 'The last step is reserved for Move.';
     const path = this.path(count);
     if (this.arc && !adding && path?.length === 1) return 'Drag a target to finish the arc.';
@@ -150,7 +153,12 @@ export class HandPlan {
 
   /** Copy an acknowledged move into an independent draft. Keep the final targets editable. */
   resume(path: Delta[][], count: number) {
-    if (!path.length || path.length > 24 || path.some((frame) => frame.length !== count))
+    if (
+      !validCount(count) ||
+      !path.length ||
+      path.length > 24 ||
+      path.some((frame) => frame.length !== count)
+    )
       return false;
     this.clear();
     this.arc = false;
@@ -163,7 +171,11 @@ export class HandPlan {
   submit(count: number, send: (command: Command) => boolean, touch?: Touch) {
     if (this.problem(count)) return false;
     const path = this.path(count);
-    if (!path || !send({ type: 'commit', op: { op: 'move', path, ...(touch ? { touch } : {}) } }))
+    const support = count === 1 && touch === 'feather' ? { steady: true } : {};
+    if (
+      !path ||
+      !send({ type: 'commit', op: { op: 'move', path, ...support, ...(touch ? { touch } : {}) } })
+    )
       return false;
     this.clear();
     return true;

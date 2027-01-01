@@ -102,18 +102,18 @@
       </div>
       <button type="button" class="btn btn-primary" id="fullBend" title="Press the full length of this bend" hidden><i data-lucide="fingerprint"></i><span id="fullBendLabel">Press full bend</span></button>
       <label class="form-check" id="keepRow" title="Keep the grip after pressing the whole bend" hidden><input type="checkbox" class="form-check-input" id="keep">Keep holding</label>
+      <label class="form-check" id="stackRow" hidden title="Press all layers under the brush and release the fingers"><input type="checkbox" class="form-check-input" id="pressStack">Press stack</label>
       <fieldset id="localRow" class="btn-group" aria-label="Press area" hidden>
         <button type="button" class="btn btn-light" id="localPress" aria-pressed="true" title="Push this spot toward the table">Point</button>
         <button type="button" class="btn btn-light" id="flapPress" aria-pressed="false" title="Lower a flap or stroke a ridge">Flap</button>
       </fieldset>
       <button type="button" class="btn btn-light dropdown-toggle" id="heightMenuButton" aria-controls="heightMenu" title="Set the height of the free sheet" hidden>Height · Table</button>
-      <label class="form-check" id="togetherRow" hidden><input type="checkbox" class="form-check-input" id="together">Together</label>
+      <label class="form-check" id="togetherRow" hidden><input type="checkbox" class="form-check-input" id="together"><span id="planLabel">Together</span></label>
       <select class="form-select form-select-sm w-auto" id="handAction" aria-label="Together action" hidden>
-        <option value="targets">Targets</option>
+        <option id="planSteps" value="targets">Targets</option>
         <option value="arc">Arc</option>
-        <option value="pinch">Pinch</option>
       </select>
-      <select class="form-select form-select-sm w-auto" id="touch" aria-label="Finger strength" title="Finger strength for Together and Press down" hidden>
+      <select class="form-select form-select-sm w-auto" id="touch" aria-label="Finger strength" title="Finger strength for planned moves and Press down" hidden>
         <option value="firm">Firm</option>
         <option value="soft">Soft</option>
         <option value="light">Light</option>
@@ -125,15 +125,15 @@
         <span class="input-group-text">mm</span>
       </div>
       <button type="button" class="btn btn-primary" id="pinch" title="Pinch selected pairs and release all fingers · Enter" hidden disabled>Pinch</button>
-      <button type="button" class="btn btn-light" id="addStep" hidden title="Keep this step and adjust the next targets">Add step</button>
-      <button type="button" class="btn btn-primary" id="moveTogether" title="Move all targets · Enter" hidden>Move</button>
+      <button type="button" class="btn btn-light" id="addStep" hidden title="Keep this step and continue dragging">Add step</button>
+      <button type="button" class="btn btn-primary" id="moveTogether" title="Apply the planned move · Enter" hidden>Move</button>
       <label class="form-check" id="liftRow" hidden><input type="checkbox" class="form-check-input" id="lift" checked><span class="d-none d-sm-inline">Auto-</span>Lift</label>
       <button type="button" class="btn btn-light" id="letGo" title="Release all held points" hidden>Let go</button>
       <fieldset class="btn-group" id="refineMode" aria-label="Mesh refinement" hidden>
         <button type="button" id="refineBrush" class="btn btn-light" aria-pressed="true">Brush</button>
         <button type="button" id="refineLine" class="btn btn-light" aria-pressed="false" title="Add mesh samples along a line without a crease">Line</button>
       </fieldset>
-      <label class="hstack gap-2 px-2" id="radiusRow" hidden>Radius<input type="range" class="form-range" id="brushRadius" aria-label="Brush radius in millimetres" min="8" max="65" value="22"><output for="brushRadius" id="radiusLabel">22 mm</output></label>
+      <label class="hstack gap-2 px-2" id="radiusRow" hidden>Radius<input type="range" class="form-range" id="brushRadius" aria-label="Brush radius in millimetres" min="4" max="80" value="22"><output for="brushRadius" id="radiusLabel">22 mm</output></label>
       <button type="button" class="btn btn-light" id="release" hidden><i data-lucide="hand"></i><span>Let go</span></button>
       <fieldset class="btn-group" id="handling" aria-label="Sheet actions">
         <button type="button" class="btn btn-light" id="resume" title="Return to the last held bend" hidden><i data-lucide="fingerprint"></i>Continue pressing</button>
@@ -216,7 +216,9 @@
       <h2>Fold by hand</h2>
       <p><kbd>G</kbd> Grab a corner or edge. Brush along the bend in one or more passes or press the full bend. Let go to stop early.</p>
       <p><kbd>H</kbd> Hold up to eight points. Before grabbing, use <kbd>Alt</kbd> (Option) + scroll to see the layers under the pointer. Click or drag there to hold that layer. A Layer selection takes priority. Scroll while dragging to change depth. Click a finger to release it. Auto-lift raises new grips. Set Height before picking up the sheet, with pins and fingers released.</p>
-      <p>Use Together to place targets. Add step keeps them for the next adjustment. Drag the green dots to continue. Enter moves all fingers along the path. Escape discards the draft. Choose Firm for a strong grip or Feather for the lightest touch. Press locally to keep holding. Press down uses the selected strength and releases the fingers.</p>
+      <p>With one finger, turn on Path. With two or more, use Together. Drag a numbered finger, scrolling to set depth. Use Add step to keep a point and drag the green target to continue. For an Arc, set one waypoint and drag to the end.</p>
+      <p>Enter applies the move. Escape discards the draft. With one finger, either returns you to direct dragging. Choose Firm for a strong grip or Feather for the lightest touch. Press locally to keep holding. Press down uses the selected strength and releases the fingers.</p>
+      <p>While holding a point, choose Press and check Press stack. Tap or drag over the layers. Release the mouse to apply, or press Escape to cancel. A successful pass releases the fingers and keeps pins.</p>
       <p>In Together, choose Pinch and click two fingers per pair or use keys 1–8. Click a pair member to remove the pair. The gap is vertical. Pinch releases all fingers and keeps pins.</p>
       <p><kbd>D</kbd> Pull a point, or hold Alt while dragging. Scroll to adjust depth. <kbd>P</kbd> Pin a point or clamp a panel. Click a solid or hollow lock to release it.</p>
       <p><kbd>B</kbd> Press a point down or brush a short path on the same layer. Choose Flap to lower a whole face or stroke a ridge. Flatten presses the whole sheet.</p>

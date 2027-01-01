@@ -77,7 +77,9 @@ Hold(at, path) = Hold(at, path, false)
 struct MoveHands
     path::Vector{Vector{Offset3}}
     touch::Symbol
+    steady::Bool
 end
+MoveHands(path, touch) = MoveHands(path, touch, false)
 MoveHands(path) = MoveHands(path, :firm)
 struct MeshLine
     a::PointUV
@@ -97,6 +99,10 @@ end
 struct SupportSpan
     a::PointUV
     b::PointUV
+end
+struct Iron
+    path::Vector{PointUV}
+    radius::Float64
 end
 struct Dab
     path::Vector{PointUV}
@@ -278,7 +284,7 @@ function BenchState(s, a, m, moved, count, r, held, back, spread)
     BenchState(s, a, m, moved, count, r, held, back, spread, FaceBond[], CONTACT_GAP)
 end
 const HandAction = Union{
-    Turn, Score, Mark, Anchor, Hold, MoveHands, MeshLine,
+    Turn, Score, Mark, Anchor, Hold, MoveHands, Iron, MeshLine,
     CarrySheet, SeatSheet, Pinch, SupportSpan, Dab, LetGo,
     MergeFaces, SplitFaces, RefineMesh, LipGrip,
     FacePair, SetAngle, Unpin, Pull, Lower, Press, Settle,

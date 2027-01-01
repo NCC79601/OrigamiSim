@@ -77,12 +77,15 @@ it('suspends edits throughout a slow open and drops its view on rejection', () =
   expect(restoreView).not.toHaveBeenCalled();
   client.dispose();
 });
-it('waits for the pressed mesh before accepting another pressure stroke', () => {
+it.each(['dab', 'iron'] as const)('waits for the pressed mesh after %s', (kind) => {
   const { client, initial, hooks } = setup();
   const tap = () =>
     client.send({
       type: 'commit',
-      op: { op: 'dab', balanced: true, path: [[0.1, 0.1]], radius: 0.022 },
+      op:
+        kind === 'iron'
+          ? { op: kind, path: [[0.1, 0.1]], radius: 0.022 }
+          : { op: kind, balanced: true, path: [[0.1, 0.1]], radius: 0.022 },
     });
   expect(tap()).toBe(true);
   expect(hooks.pressure).toHaveBeenLastCalledWith(true);

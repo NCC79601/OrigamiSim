@@ -72,6 +72,39 @@ export function showPairs(plan: PinchPlan) {
     : 'Click two fingers per pair · Pinch releases all fingers';
 }
 
+// Keep the same keyboard and pointer controls for one or many fingers.
+// Remove Pinch from the native menu until there is an actual pair.
+function describePlan(tool: Tool, grips: number) {
+  const available = tool === 'hold' && grips > 0;
+  const single = grips === 1;
+  const action = element<HTMLSelectElement>('handAction');
+  const pinch = action.querySelector('option[value="pinch"]');
+  if (grips < 2) pinch?.remove();
+  else if (!pinch) action.add(new Option('Pinch', 'pinch'));
+  element('planLabel').textContent = single ? 'Path' : 'Together';
+  element('planSteps').textContent = single ? 'Steps' : 'Targets';
+  action.setAttribute('aria-label', single ? 'Path type' : 'Together action');
+  const staging = available && element<HTMLInputElement>('together').checked;
+  const pinching = staging && action.value === 'pinch';
+  element('togetherRow').hidden = !available;
+  action.hidden = !staging;
+  element('pinchOptions').hidden = !pinching;
+  element('pinch').hidden = !pinching;
+  element('addStep').hidden = !staging || pinching;
+  element('moveTogether').hidden = !staging || pinching;
+  if (staging) {
+    const hint = element('hint');
+    if (pinching) hint.textContent = 'Click two fingers per pair · Pinch releases all fingers';
+    else if (action.value === 'arc')
+      hint.textContent = 'Drag to a waypoint · Scroll for depth · Set waypoint · Drag to finish';
+    else
+      hint.textContent = single
+        ? 'Drag the finger · Scroll for depth · Enter to move'
+        : 'Drag each target · Scroll for depth · Enter to move';
+  }
+  return { staging, pinching };
+}
+
 /** Render only actions that apply to the current material focus or selection. */
 export function describeTool(tool: Tool, b: Bench, layers: ToolSelection, canLift = false) {
   const state = toolState(tool, b, layers, canLift);
@@ -97,9 +130,16 @@ export function describeTool(tool: Tool, b: Bench, layers: ToolSelection, canLif
   element('splitStack').title = `Split all ${state.split?.count ?? 0} faces in the stack`;
   const mode =
     tool === 'brush'
-      ? pressMode(b, !!layers.active, element('localPress').getAttribute('aria-pressed') === 'true')
+      ? pressMode(
+          b,
+          !!layers.active,
+          element('localPress').getAttribute('aria-pressed') === 'true',
+          element<HTMLInputElement>('pressStack').checked,
+        )
       : null;
-  const local = mode === 'held' || mode === 'point';
+  const stack = mode === 'stack';
+  element('stackRow').hidden = !stack && (mode !== 'held' || !!b.guided);
+  const local = mode === 'held' || mode === 'point' || stack;
   element('localRow').hidden = mode !== 'point' && mode !== 'flap';
   const line = state.painting && element('refineLine').getAttribute('aria-pressed') === 'true';
   element('refineMode').hidden = !state.painting || state.grips > 0;
@@ -111,29 +151,17 @@ export function describeTool(tool: Tool, b: Bench, layers: ToolSelection, canLif
     element('hint').textContent = 'Click to lower the flap · Drag along a ridge to crease';
   if (mode === 'held')
     element('hint').textContent = 'Tap or brush a flap down · Other holds stay in place';
-  const together = tool === 'hold' && state.grips >= 2;
-  const staging = together && element<HTMLInputElement>('together').checked;
-  const pinching = staging && element<HTMLSelectElement>('handAction').value === 'pinch';
+  if (stack) element('hint').textContent = 'Press through layers · Releases fingers and keeps pins';
+  const { staging, pinching } = describePlan(tool, state.grips);
   const touch = element<HTMLSelectElement>('touch');
   const soft = !!touchSetting(touch.value);
   const blocked = !!state.grips && soft && !!b.anchors.length;
-  touch.hidden = !state.grips || pinching || (tool !== 'hold' && !(soft && tool === 'brush'));
+  touch.hidden =
+    stack || !state.grips || pinching || (tool !== 'hold' && !(soft && tool === 'brush'));
   element('heightMenuButton').hidden = tool !== 'hold' || held;
-  element('togetherRow').hidden = !together;
-  element('handAction').hidden = !staging;
-  element('pinchOptions').hidden = !pinching;
-  element('pinch').hidden = !pinching;
-  element('addStep').hidden = !staging || pinching;
-  element('moveTogether').hidden = !staging || pinching;
-  if (staging) element('hint').textContent = 'Drag each target · Scroll for depth · Enter to move';
-  if (staging && element<HTMLSelectElement>('handAction').value === 'arc')
-    element('hint').textContent =
-      'Drag to a waypoint · Scroll for depth · Set waypoint · Drag to finish';
-  if (pinching)
-    element('hint').textContent = 'Click two fingers per pair · Pinch releases all fingers';
-  else if (blocked && !staging && state.lower)
+  if (blocked && !staging && !stack && state.lower)
     element('hint').textContent = 'Release pins or choose Firm before pressing down';
-  element('letGo').hidden = !state.grips || staging;
+  element('letGo').hidden = !state.grips || staging || stack;
   element('liftFlap').hidden = !state.lift;
   const spread = element<HTMLButtonElement>('spread');
   spread.hidden = !state.spread;
@@ -151,7 +179,7 @@ export function describeTool(tool: Tool, b: Bench, layers: ToolSelection, canLif
     : state.grips
       ? 'Press to the table and release the fingers'
       : 'Press the selection toward the table';
-  lower.hidden = !state.lower || staging;
+  lower.hidden = !state.lower || staging || stack;
   const pressOpen = state.grips >= 1 || (!!b.hand && !state.spread);
   lower.classList.toggle('btn-primary', pressOpen);
   lower.classList.toggle('btn-light', !pressOpen);
@@ -256,7 +284,7 @@ export function timeline(doc: FoldDocument, jump: (cursor: number | 'undo' | 're
   const next = element<HTMLButtonElement>('nextStep');
   const preview = element('previewFold');
   const op = ops[cursor];
-  const move = op?.op === 'move' && (op.path[0]?.length ?? 0) > 1;
+  const move = op?.op === 'move' && !!op.path[0]?.length;
   preview.hidden = op?.op !== 'turn' && op?.op !== 'pinch' && !move;
   preview.textContent = move
     ? 'Adjust next move'

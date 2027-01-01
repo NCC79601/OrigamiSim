@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
-import { PointStroke, pressMode } from '../src/pressure';
-import type { UV } from '../src/protocol';
+import { stepName } from '../src/history';
+import { PointStroke, pressMode, StackStroke } from '../src/pressure';
+import type { Mesh, UV } from '../src/protocol';
 
 const free = { held: null, spread: false };
 const panel: UV[] = [
@@ -72,4 +73,96 @@ it('uses the first interior sample to resolve shared edges regardless of panel o
       [0.103, 0.08],
     ]);
   }
+});
+
+it('requires explicit stack mode with a free Hold gesture', () => {
+  const held = { ...free, grips: [[0.02, 0.1] as UV] };
+  expect(pressMode(held, false, true, true)).toBe('stack');
+  expect(pressMode(held, false, true)).toBe('held');
+  expect(pressMode(free, false, true, true)).toBe('point');
+  expect(pressMode({ ...held, guided: true }, false, true, true)).not.toBe('stack');
+  expect(pressMode({ ...held, hand: { at: [0, 0], lift: 1, spread: 0 } }, false, true, true)).toBe(
+    'guided',
+  );
+  expect(
+    pressMode(
+      { ...held, held: { op: 'edge', at: [0, 0], target: [0.2, 0], progress: 1 } },
+      false,
+      true,
+      true,
+    ),
+  ).toBe('guided');
+});
+
+// Two projected strips. The right one faces away from the camera. In
+// material space the near ends are separated by most of the original sheet.
+function strips(start: number, radius = 0.01) {
+  const mesh: Mesh = {
+    id: 1,
+    positions: new Float32Array([
+      0,
+      0,
+      1,
+      5,
+      0,
+      1,
+      5,
+      2,
+      1,
+      0,
+      2,
+      1,
+      start,
+      0,
+      0,
+      12,
+      0,
+      0,
+      12,
+      2,
+      0,
+      start,
+      2,
+      0,
+    ]),
+    uvs: new Float32Array(16),
+    indices: new Uint32Array([4, 6, 5, 4, 7, 6, 0, 1, 2, 0, 2, 3]),
+  };
+  return new StackStroke([0.001, 0.1], radius, mesh, (p) => p);
+}
+const pick = (x: number): UV => [x <= 5 ? x / 1000 : 0.2 - x / 1000, 0.1];
+
+it.each([4, 5])('accepts touching or overlapping sheets starting at pixel %i', (x) => {
+  const stroke = strips(x);
+  stroke.trace(1, 1, 10, 0, 1000, pick);
+  expect(stroke.active).toBe(true);
+  const op = stroke.operation();
+  expect(op.op).toBe('iron');
+  expect(stepName(op)).toBe('Press stack');
+  expect(op.path.at(-1)?.[0]).toBeCloseTo(0.189, 9);
+  expect(op.path.every(([u]) => u < 0.01 || u > 0.18)).toBe(true);
+});
+
+it('stops at a subpixel air gap even when no regular sample falls inside', () => {
+  const stroke = strips(5.01);
+  stroke.trace(1, 1, 10, 0, 1000, pick);
+  expect(stroke.active).toBe(false);
+  stroke.trace(11, 1, -8, 0, 1000, pick);
+  expect(stroke.operation().path.at(-1)?.[0]).toBeCloseTo(0.005, 9);
+  expect(stroke.operation().path.every(([u]) => u <= 0.005)).toBe(true);
+});
+
+it('keeps taps, stops on missing ray hits and caps long stack strokes', () => {
+  const tap = strips(4, 0.08);
+  tap.trace(1, 1, 0, 0, 1000, pick);
+  expect(tap.operation()).toEqual({ op: 'iron', radius: 0.08, path: [[0.001, 0.1]] });
+  tap.trace(1, 1, 10, 0, 1000, () => null);
+  expect(tap.active).toBe(false);
+  const stroke = strips(4, 0.004);
+  for (let i = 0; i < 200; i++) {
+    stroke.trace(1, 1, 10, 0, 1000, pick);
+    stroke.trace(11, 1, -10, 0, 1000, pick);
+  }
+  expect(stroke.active).toBe(false);
+  expect(stroke.operation().path).toHaveLength(600);
 });
