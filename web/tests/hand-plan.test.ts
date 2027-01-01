@@ -415,13 +415,14 @@ it('records a single-finger arc with its exact waypoint and reopens the ten targ
     forceOnly: true,
     steady: true,
     narrow: true,
+    alignSamples: true,
     adaptive: true,
     path,
     touch: 'light',
   } as const;
   expect(stepName(op)).toBe('Move finger');
   expect(send).toHaveBeenCalledWith({ type: 'commit', op });
-  expect(plan.resume(path, 1)).toBe(true);
+  expect(plan.resume(path, 1, op.alignSamples)).toBe(true);
   expect(plan.steps).toBe(9);
   expect(plan.arc).toBe(false);
   expect(plan.submit(1, send, 'light')).toBe(true);
@@ -514,6 +515,39 @@ it('aims independent upper and lower arcs while leaving other contacts alone', (
       }),
     }),
   );
+});
+
+it('staggers arcs without losing exact controls on retry, replay or reset', () => {
+  const plan = new HandPlan();
+  const start = new Vector3();
+  const target = new Vector3(0.12, 0, 0);
+  expect(plan.retime(0, 1)).toBeUndefined();
+  plan.aimFinger(0, 3, start, target, false);
+  plan.aimFinger(1, 3, start, target, true);
+  expect(plan.retime(2, -1)).toBeUndefined();
+  expect(plan.retime(0, 1)).toBeCloseTo(7 / 12);
+  plan.moveWaypoint(2, 0, [0, 0, 0.012]);
+  for (let i = 0; i < 3; i++) plan.retime(2, -1);
+  const t = plan.trail(0, start);
+  expect(t).toHaveLength(13);
+  expect(t[7]?.toArray()).toEqual([0.06, 0, 0.06]);
+  expect(t.at(-1)?.toArray()).toEqual([0.12, 0, 0.002]);
+  expect(plan.trail(1, start)[6]?.z).toBe(-0.06);
+  const press = plan.trail(2, start);
+  expect(press[3]?.z).toBe(0.012);
+  expect(press.at(-1)?.length()).toBe(0);
+  const send = vi.fn(() => true);
+  expect(plan.submit(3, send)).toBe(true);
+  expect(plan.restoreRejected(3)).toBe(true);
+  expect(plan.trail(0, start)).toEqual(t);
+  expect(plan.submit(3, send)).toBe(true);
+  expect(send.mock.calls[1]).toEqual(send.mock.calls[0]);
+  plan.clear();
+  plan.aimFinger(0, 3, start, target, false);
+  expect(plan.trail(0, start)).toHaveLength(11);
+  expect(plan.retime(0, -1)).toBeCloseTo(5 / 12);
+  expect(plan.retime(0, 1)).toBe(0.5);
+  expect(plan.trail(0, start)).toHaveLength(11);
 });
 
 it('requests the same temporary support for each single-finger path', () => {

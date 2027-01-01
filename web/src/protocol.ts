@@ -128,6 +128,7 @@ export type Op =
       forceOnly?: boolean;
       narrow?: boolean;
       packet?: boolean;
+      alignSamples?: boolean;
     }
   | { op: 'pinch'; pairs: [UV, UV][]; gap: number }
   | { op: 'seat'; touch: Touch; gap: number; verified?: false }
@@ -216,7 +217,7 @@ export interface FrameState {
   canReopen?: boolean;
 }
 /** Current application protocol. Handshake mismatches require a refresh. */
-export const VERSION = '2.27.0';
+export const VERSION = '2.28.0';
 /** Parse a full little-endian mesh, validating sizes before creating views. */
 export function decodeMesh(buffer: ArrayBuffer): Mesh {
   if (buffer.byteLength < 16) throw new Error('Truncated header');

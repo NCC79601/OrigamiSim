@@ -1221,6 +1221,13 @@ test('drag numbered hands to separate pins above and below the sheet', async ({ 
     await expect(page.locator('#addStep')).toBeDisabled();
   }
   await expect(page.locator('#toast')).toContainText('below the table');
+  const first = await page.locator('[data-hand="1"]').boundingBox();
+  if (!first) throw new Error('Missing first finger');
+  await page.mouse.move(first.x + first.width / 2, first.y + first.height / 2);
+  await page.keyboard.down('Alt');
+  await page.mouse.wheel(0, 100);
+  await page.keyboard.up('Alt');
+  await expect(page.locator('#toast')).toContainText('Finger 1 reaches its waypoint at 58%');
   expect(commands.filter((c) => c === 'commit')).toHaveLength(4);
   await page.keyboard.press('Escape');
   await expect(page.locator('#count')).toHaveText('4 / 4');

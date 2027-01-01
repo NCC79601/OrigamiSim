@@ -1,10 +1,10 @@
 # A path in the desk plane is a request for sampling, not a crease.
 # Only intersect the two finite segments. A turn through the interior
 # of a face can require two cuts on one edge or three on one face.
-# Those cases need a more general triangulator, so decline atomically.
+# Try each arm separately when one pass would be ambiguous.
 _fan_xy(x) = PointUV(x[1], x[2])
 
-function _fan_cuts(m, origin, arms, edges)
+function _fan_cuts(m, origin, arms, edges; tips = true)
     cuts=Dict{NTuple{2, Int}, Float64}()
     xy=map(x->_fan_xy(x)-origin, m.positions)
     for (i, j) in edges
@@ -14,7 +14,8 @@ function _fan_cuts(m, origin, arms, edges)
             u, v=_cross2(d, a)/len, _cross2(d, b)/len
             u*v<0 && min(abs(u), abs(v))>PIN_LOCAL_ALTITUDE || continue
             t=u/(u-v)
-            0<=sum((a+t*(b-a)) .* d)<=sum(abs2, d) || continue
+            margin=tips ? 0.0 : min(2PIN_SPATIAL_RADIUS, 0.075len)
+            0<=sum((a+t*(b-a)) .* d)<=sum(abs2, d)-margin*len || continue
             haskey(cuts, (i, j)) && return nothing
             cuts[(i, j)]=t
         end
@@ -91,17 +92,22 @@ function _fan_support(m, tri, origin, arms, h)
         l=c in tri ? d : c
         u, v=minmax(k, l)
         line=uv[v]-uv[u]
-        t=sum(((uv[i]+uv[j])/2-uv[u]) .* line)/sum(abs2, line)
-        0<t<1 || continue
-        x=m.positions[u]+t*(m.positions[v]-m.positions[u])
-        _fan_near(x, origin, arms) || continue
-        piece=_adapt_edges(m, ContactData(m).edges, Dict((u, v)=>t);
-            limit = DENSE_LIMIT, min_altitude = h)
-        isnothing(piece) && continue
-        f=findfirst(t->t[1:2]==edge, piece.hinge_edges)
-        isnothing(f) && continue
-        repaired=_fan_flip(piece, f, h)
-        isnothing(repaired) || return repaired
+        goal=sum(((uv[i]+uv[j])/2-uv[u]) .* line)/sum(abs2, line)
+        # Try the projection before moving a little along the same edge.
+        # Every candidate stays within the requested sampling corridor.
+        for shift in (0.0, 0.02, -0.02, 0.05, -0.05, 0.10, -0.10, 0.16, -0.16)
+            t=goal+shift
+            0<t<1 || continue
+            x=m.positions[u]+t*(m.positions[v]-m.positions[u])
+            _fan_near(x, origin, arms) || continue
+            piece=_adapt_edges(m, ContactData(m).edges, Dict((u, v)=>t);
+                limit = DENSE_LIMIT, min_altitude = h)
+            isnothing(piece) && continue
+            f=findfirst(t->t[1:2]==edge, piece.hinge_edges)
+            isnothing(f) && continue
+            repaired=_fan_flip(piece, f, h)
+            isnothing(repaired) || return repaired
+        end
     end
     return nothing
 end
@@ -150,6 +156,85 @@ function _fan_turn_supported(m, origin)
     end
 end
 
+# Orthographic picking of the turn on each material ply. Interpolate
+# in that face only, including velocities. Coincident material hits
+# arise on a shared edge and are consumed once.
+function _fan_hits(m, origin)
+    hits=PointUV[]
+    xy=map(x->_fan_xy(x)-origin, m.positions)
+    for (i, j, k) in m.triangles
+        a, b, c=xy[i], xy[j], xy[k]
+        min(norm(a), norm(b), norm(c))<=PIN_LOCAL_ALTITUDE && continue
+        det=_cross2(b-a, c-a)
+        abs(det)>1e-15 || continue
+        u, v=_cross2(c, a)/det, _cross2(a, b)/det
+        min(1-u-v, u, v)>=-1e-9 || continue
+        uv=m.rest_uv
+        at=uv[i]+u*(uv[j]-uv[i])+v*(uv[k]-uv[i])
+        any(q->norm(q-at)<PIN_EPSILON, hits)||push!(hits, at)
+    end
+    return hits
+end
+
+function _fan_pivot(m, origin, h)
+    targets=_fan_hits(m, origin)
+    length(targets)<=16 && length(m.positions)+length(targets)<=DENSE_LIMIT ||
+        return nothing
+    for at in targets
+        face=_hit_face(m, at)
+        any(i->norm(_fan_xy(m.positions[i])-origin)<=PIN_LOCAL_ALTITUDE, face) && continue
+        piece=_insert_face_pin(m, face, at; min_altitude = h)
+        if isnothing(piece)
+            for (d, (i, j), t) in sort(collect(_pin_candidates(m.rest_uv, face, at)))
+                0<t<1 && d<=PIN_LOCAL_ALTITUDE^2 || continue
+                x=m.positions[i]+t*(m.positions[j]-m.positions[i])
+                norm(_fan_xy(x)-origin)<=PIN_LOCAL_ALTITUDE || continue
+                piece=_adapt_edges(m, ContactData(m).edges, Dict((i, j)=>t);
+                    limit = DENSE_LIMIT, min_altitude = h)
+                isnothing(piece) || break
+            end
+        end
+        isnothing(piece) && return nothing
+        piece.pinned[end]=false
+        m=piece
+    end
+    return m
+end
+
+# At an acute tip, two crossings can be closer than the safe altitude.
+# Keep every feasible cut. If an intersection would form a sliver, an
+# endpoint pin can support the end of its span without that extra cut.
+# The central part of each span still needs uninterrupted sampling.
+function _fan_span(m, origin, arms, h; tips = true)
+    edges=ContactData(m).edges
+    cuts=_fan_cuts(m, origin, arms, edges)
+    isnothing(cuts) && return nothing
+    isempty(cuts) && return m
+    n=length(m.positions)
+    length(cuts)+n<=DENSE_LIMIT || return nothing
+    split=_fan_split(m, edges, cuts, h)
+    isnothing(split) && return nothing
+    sheet, pending=split
+    if !tips && !isempty(pending)
+        interior=_fan_cuts(m, origin, arms, edges; tips = false)
+        isnothing(interior) && return nothing
+        filter!(key->haskey(interior, key), pending)
+    end
+    out=_fan_retile(sheet, pending, origin, arms, h)
+    isnothing(out) && return nothing
+    # Two point pins on a split edge are not a clamp.
+    out.pinned[(n + 1):end].=false
+    return out
+end
+
+function _fan_certified(out, origin, arms; tips = true)
+    _fan_turn_supported(out, origin) || return false
+    final=ContactData(out).edges
+    residual=_fan_cuts(out, origin, arms, final; tips)
+    !isnothing(residual) && isempty(residual) || return false
+    return _swept_strain_ok(out.positions, out.positions, out.rest_uv, final)
+end
+
 function _sample_fan(m, a::Int, p::Int, b::Int)
     n=length(m.positions)
     n<DENSE_LIMIT && !isempty(m.triangles) || return nothing
@@ -159,23 +244,21 @@ function _sample_fan(m, a::Int, p::Int, b::Int)
     h=PIN_LOCAL_ALTITUDE/2
     _min_altitude(m)>=h || return nothing
     origin=_fan_xy(m.positions[p])
-    arms=(_fan_xy(m.positions[a])-origin, _fan_xy(m.positions[b])-origin)
-    abs(_cross2(arms...))>PIN_LOCAL_ALTITUDE*maximum(norm, arms) || return nothing
-    edges=ContactData(m).edges
-    cuts=_fan_cuts(m, origin, arms, edges)
-    (isnothing(cuts) || isempty(cuts) || length(cuts)+n>DENSE_LIMIT) && return nothing
-    split=_fan_split(m, edges, cuts, h)
-    isnothing(split) && return nothing
-    out=_fan_retile(split..., origin, arms, h)
-    isnothing(out) && return nothing
-    _fan_turn_supported(out, origin) || return nothing
-    final=ContactData(out).edges
-    residual=_fan_cuts(out, origin, arms, final)
-    !isnothing(residual) && isempty(residual) || return nothing
-    _swept_strain_ok(out.positions, out.positions, out.rest_uv, final) || return nothing
-    # Two point pins on a split edge are not a clamp.
-    out.pinned[(n + 1):end].=false
-    return out
+    u, v=_fan_xy(m.positions[a])-origin, _fan_xy(m.positions[b])-origin
+    abs(_cross2(u, v))>PIN_LOCAL_ALTITUDE*max(norm(u), norm(v)) || return nothing
+    arms=isless(Tuple(v), Tuple(u)) ? (u, v) : (v, u)
+    direct=_fan_span(m, origin, arms, h)
+    direct===m && return nothing
+    !isnothing(direct) && _fan_certified(direct, origin, arms) && return direct
+    sheet=_fan_pivot(m, origin, h)
+    isnothing(sheet) && return nothing
+    for arm in arms
+        sheet=_fan_span(sheet, origin, (arm,), h; tips = false)
+        isnothing(sheet) && return nothing
+    end
+    length(sheet.positions)>n && _fan_certified(sheet, origin, arms; tips = false) ||
+        return nothing
+    return sheet
 end
 
 function advance(b::BenchState, op::SupportFan)

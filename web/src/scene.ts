@@ -215,9 +215,9 @@ export class PaperScene {
     return problem ? 0 : count;
   }
   /** Revisit a saved motion without applying a force or consuming redo. */
-  resumeMove(path: Delta[][]) {
+  resumeMove(path: Delta[][], aligned = false) {
     if (!this.together || this.pairing || this.tool !== 'hold') return;
-    if (this.plan.resume(path, this.bench?.grips?.length ?? 0)) {
+    if (this.plan.resume(path, this.bench?.grips?.length ?? 0, aligned)) {
       this.callbacks.staged?.(this.plan.steps);
       this.invalidate();
     }
@@ -1242,7 +1242,7 @@ export class PaperScene {
             this.callbacks.hint(
               low && low.z < 0
                 ? 'The arc reaches below the table · Raise the waypoint or lift the sheet first'
-                : 'Drag another finger to a pin · Shift for under · Enter to move',
+                : 'Drag another finger · Alt + scroll on a number to adjust timing',
             );
             this.invalidate();
             return;
@@ -1562,6 +1562,36 @@ export class PaperScene {
       return;
     }
     if (this.gesture) return;
+    const grips = this.bench?.grips;
+    if (
+      this.tool === 'hold' &&
+      this.together &&
+      this.plan.arc &&
+      e.altKey &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      grips &&
+      grips.length > 1 &&
+      this.mesh
+    ) {
+      const box = this.canvas.getBoundingClientRect();
+      const index = handAt(
+        this.labels(this.mesh, grips),
+        e.clientX - box.left,
+        e.clientY - box.top,
+        () => true,
+      );
+      if (index >= 0) {
+        const phase = this.plan.retime(index, delta);
+        this.callbacks.hint(
+          phase
+            ? `Finger ${index + 1} reaches its waypoint at ${Math.round(100 * phase)}% · Scroll up for earlier`
+            : 'Set a waypoint for this finger first',
+        );
+        this.invalidate();
+        return;
+      }
+    }
     if (
       (this.tool === 'hold' || this.tool === 'pin' || this.pressure === 'squeeze') &&
       e.altKey &&

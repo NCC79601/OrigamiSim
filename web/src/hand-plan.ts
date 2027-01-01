@@ -20,7 +20,7 @@ function travel(frame: Delta[], previous?: Delta[]) {
 // destination. Keep all three user-specified points at the same times
 // across fingers. Avoid a circular detour for stops and near U-turns.
 const arcSteps = 10;
-function through(mid: Delta, end: Delta): Delta[] {
+function through(mid: Delta, end: Delta, steps: number, pivot: number): Delta[] {
   const a = new Vector3(...mid);
   const b = new Vector3(...end);
   const half = b.length() / 2;
@@ -35,10 +35,25 @@ function through(mid: Delta, end: Delta): Delta[] {
   const via = Math.atan2(along, height - c);
   const radius = Math.hypot(c, half);
   const straight = half < 1e-7 || height < 1e-7 || angle + Math.abs(via) > Math.PI;
-  return Array.from({ length: arcSteps }, (_, i): Delta => {
-    const t = (i + 1) / arcSteps;
-    if (t === 0.5) return mid;
-    if (t === 1) return end;
+  const phase = pivot / steps;
+  return Array.from({ length: steps }, (_, i): Delta => {
+    const progress = (i + 1) / steps;
+    if (i + 1 === pivot) return mid;
+    if (i + 1 === steps) return end;
+    // An out-and-back finger brakes at its turning point. Other arcs
+    // remap time monotonically without changing the three controls.
+    if (phase !== 0.5 && half < 1e-7 && b.lengthSq() === 0) {
+      const s = progress < phase ? progress / phase : (1 - progress) / (1 - phase);
+      return a
+        .clone()
+        .multiplyScalar(Math.sin((s * Math.PI) / 2))
+        .toArray();
+    }
+    const t =
+      phase === 0.5
+        ? progress
+        : (2 / Math.PI) *
+          Math.atan(Math.tan((progress * Math.PI) / 2) / Math.tan((phase * Math.PI) / 2));
     if (straight)
       return (t < 0.5 ? a.clone().multiplyScalar(2 * t) : a.clone().lerp(b, 2 * t - 1)).toArray();
     const theta = t < 0.5 ? -angle + (angle + via) * 2 * t : via + (angle - via) * (2 * t - 1);
@@ -55,10 +70,19 @@ function through(mid: Delta, end: Delta): Delta[] {
 export class HandPlan {
   /** Interpolate through one explicit waypoint before sending ordinary move frames. */
   arc = false;
+  private alignedDraft = false;
+  private timing = new Map<number, number>();
   private frames: Delta[][] = [];
   private offsets = new Map<number, Delta>();
   private pending:
-    | { count: number; arc: boolean; frames: Delta[][]; offsets: Map<number, Delta> }
+    | {
+        count: number;
+        arc: boolean;
+        alignedDraft: boolean;
+        timing: Map<number, number>;
+        frames: Delta[][];
+        offsets: Map<number, Delta>;
+      }
     | undefined;
 
   /** Draft a single editable lift to a point pin. Only the finger has a
@@ -139,6 +163,24 @@ export class HandPlan {
     return this.frames.length;
   }
 
+  /** Move a finger's waypoint earlier or later in the shared motion.
+   * The saved path needs no timing metadata or wall clock. */
+  retime(index: number, direction: number) {
+    const mid = this.frames[0]?.[index];
+    if (!this.arc || this.steps !== 1 || !mid || !direction || !Number.isFinite(direction)) return;
+    const end = this.offsets.get(index) ?? [0, 0, 0];
+    if (Math.hypot(...mid) < 1e-7 || mid.every((v, i) => v === end[i])) return;
+    const slot = Math.max(2, Math.min(10, (this.timing.get(index) ?? 6) + Math.sign(direction)));
+    if (slot === 6) this.timing.delete(index);
+    else this.timing.set(index, slot);
+    return slot / 12;
+  }
+
+  private track(index: number, mid: Delta, end: Delta) {
+    const steps = this.timing.size ? 12 : arcSteps;
+    return through(mid, end, steps, this.timing.get(index) ?? steps / 2);
+  }
+
   /** World path of this target, omitting stationary repeat coordinates. */
   trail(index: number, contact: Vector3) {
     const points = [contact];
@@ -149,7 +191,7 @@ export class HandPlan {
     const mid = this.frames[0]?.[index];
     const end = this.offsets.get(index);
     if (this.arc && mid && this.steps === 1) {
-      for (const offset of through(mid, end ?? [0, 0, 0])) append(offset);
+      for (const offset of this.track(index, mid, end ?? [0, 0, 0])) append(offset);
     } else {
       for (const frame of this.frames) append(frame[index]);
       append(end);
@@ -161,7 +203,9 @@ export class HandPlan {
   clear() {
     const had = this.offsets.size > 0 || this.frames.length > 0 || !!this.pending;
     this.pending = undefined;
+    this.alignedDraft = false;
     this.offsets.clear();
+    this.timing.clear();
     this.frames.length = 0;
     return had;
   }
@@ -178,8 +222,8 @@ export class HandPlan {
     if (travel(offsets, this.frames.at(-1)) < 1e-9) return [...this.frames];
     const mid = this.frames[0];
     if (this.arc && mid && this.steps === 1) {
-      const tracks = mid.map((p, i) => through(p, offsets[i] ?? [0, 0, 0]));
-      return Array.from({ length: arcSteps }, (_, i) =>
+      const tracks = mid.map((p, i) => this.track(i, p, offsets[i] ?? [0, 0, 0]));
+      return Array.from({ length: tracks[0]?.length ?? 0 }, (_, i) =>
         tracks.map((track) => track[i] ?? ([0, 0, 0] as Delta)),
       );
     }
@@ -217,7 +261,7 @@ export class HandPlan {
   }
 
   /** Copy an acknowledged move into an independent draft. Keep the final targets editable. */
-  resume(path: Delta[][], count: number) {
+  resume(path: Delta[][], count: number, aligned = false) {
     if (
       !validCount(count) ||
       !path.length ||
@@ -227,6 +271,7 @@ export class HandPlan {
       return false;
     this.clear();
     this.arc = false;
+    this.alignedDraft = aligned;
     for (const frame of path.slice(0, -1)) this.frames.push(frame.map(([x, y, z]) => [x, y, z]));
     for (const [index, [x, y, z]] of path.at(-1)?.entries() ?? []) this.set(index, [x, y, z]);
     return true;
@@ -248,6 +293,7 @@ export class HandPlan {
           glide: true,
           forceOnly: true,
           ...support,
+          ...((this.arc || this.alignedDraft) && count === 1 ? { alignSamples: true } : {}),
           ...(packet && count === 1 ? { packet: true } : {}),
           ...(touch ? { touch } : {}),
         },
@@ -256,9 +302,18 @@ export class HandPlan {
       return false;
     // Keep the editable waypoint and live offsets separate from the sampled
     // wire path until the next mesh, cancellation, or a new target replaces it.
-    this.pending = { count, arc: this.arc, frames: this.frames, offsets: this.offsets };
+    this.pending = {
+      count,
+      arc: this.arc,
+      alignedDraft: this.alignedDraft,
+      timing: this.timing,
+      frames: this.frames,
+      offsets: this.offsets,
+    };
+    this.alignedDraft = false;
     this.frames = [];
     this.offsets = new Map();
+    this.timing = new Map();
     return true;
   }
 
@@ -267,6 +322,8 @@ export class HandPlan {
     const draft = this.pending;
     this.pending = undefined;
     if (!draft || draft.count !== count || draft.arc !== this.arc) return false;
+    this.alignedDraft = draft.alignedDraft;
+    this.timing = draft.timing;
     this.frames = draft.frames;
     this.offsets = draft.offsets;
     return true;

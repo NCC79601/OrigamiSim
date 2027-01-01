@@ -113,6 +113,31 @@ end
     @test findall(fine.pinned)==[1, 25, 608]
 end
 
+@testitem "An off-grid turn adds a free point on the other ply" tags=[:unit] begin
+    const O=OrigamiSim
+    m=create_rect_mesh(paper_spec(:square); nx = 4, ny = 2)
+    for (i, (u, v)) in pairs(m.rest_uv)
+        m.positions[i]=O.Offset3(min(u, 0.2-u), v, 0.005u)
+    end
+    at=O.PointUV(0.033, 0.032)
+    sheet=O._insert_face_pin(m, O._hit_face(m, at), at)
+    p=length(sheet.positions)
+    sheet.pinned[[1, 12, p]].=true
+    origin=O._fan_xy(sheet.positions[p])
+    @test !O._fan_turn_supported(sheet, origin)
+    out=O._sample_fan(sheet, 1, p, 12)
+    @test !isnothing(out)
+    @test O._fan_turn_supported(out, origin)
+    @test findall(out.pinned)==[1, 12, p]
+    @test out.positions[1:p]==sheet.positions
+    @test out.rest_uv[p + 1]≈O.PointUV(0.167, 0.032)
+    @test O._fan_xy(out.positions[p + 1])≈origin
+    @test out.positions[p + 1][3]>out.positions[p][3]
+    @test all(iszero, out.rest_angles)
+    @test out.triangles==O._sample_fan(sheet, 12, p, 1).triangles
+    @test isnothing(O._sample_fan(out, 1, p, 12))
+end
+
 @testitem "A through-stack sampling request preserves its material supports" tags=[:unit] begin
     using JSON
     const O=OrigamiSim
