@@ -103,7 +103,7 @@ end
 # A unilateral table and an optional upper platen. Only the contact set
 # depends on height. During brush preload the ceiling can lie below
 # the table and both unilateral penalties can be active at the same node.
-function table!(g, H, x, ceiling)
+function table!(g, H, x, ceiling, stiffness = TABLE_K)
     E=0.0
     @inbounds for i in eachindex(x)
         z=x[i][3]
@@ -111,9 +111,9 @@ function table!(g, H, x, ceiling)
         low=min(0.0, z)
         high=max(z-hi, 0.0)
         if low<0 || high>0
-            E+=0.5*TABLE_K*(low^2+high^2)
-            g===nothing || (g[i]+=Offset3(0, 0, TABLE_K*(low+high)))
-            H===nothing || (H[3i, 3i]+=TABLE_K*((low<0)+(high>0)))
+            E+=0.5*stiffness*(low^2+high^2)
+            g===nothing || (g[i]+=Offset3(0, 0, stiffness*(low+high)))
+            H===nothing || (H[3i, 3i]+=stiffness*((low<0)+(high>0)))
         end
     end
     return E

@@ -24,7 +24,15 @@ function read_contact_tool(raw, kind)
     gap=number(field(raw, "gap"))
     if kind=="seat"
         0.0005<=gap<=0.005 || throw(ArgumentError("Invalid platen height."))
-        return SeatSheet(read_touch(raw), gap)
+        verified=flag(raw, "verified")
+        touch=verified && field(raw, "touch")=="firm" ? :firm : read_touch(raw)
+        transmit=flag(raw, "transmit")
+        transmit && !verified &&
+            throw(ArgumentError("Transmitted pressure requires a verified seat."))
+        rework=flag(raw, "rework")
+        rework && !transmit &&
+            throw(ArgumentError("Reworking a crease requires transmitted pressure."))
+        return SeatSheet(touch, gap, verified, transmit, rework)
     end
     pairs=field(raw, "pairs")
     0.0002<=gap<=0.02 && pairs isa AbstractVector && 1<=length(pairs)<=MAX_FINGERS÷2 ||
@@ -43,7 +51,12 @@ function record(op::MeshLine)
     return op.sites ? merge(data, (; sites = true)) : data
 end
 record(op::CarrySheet) = (; op = "carry", height = op.height)
-record(op::SeatSheet) = (; op = "seat", touch = string(op.touch), op.gap)
+function record(op::SeatSheet)
+    data=(; op = "seat", touch = string(op.touch), op.gap)
+    op.verified && (data=(; data..., verified = true))
+    op.transmit && (data=(; data..., transmit = true))
+    return op.rework ? (; data..., rework = true) : data
+end
 function record(op::Pinch)
     (; op = "pinch",
         pairs = [map(Tuple, p) for p in Iterators.partition(op.contacts, 2)], op.gap)
@@ -158,6 +171,7 @@ end
 # Release the desk support, keeping the world positions of the fingers.
 # A light grip allows tangential sliding as the platen comes down.
 function advance(b::BenchState, op::SeatSheet, motion = nothing)
+    op.verified && return verified_seat(b, op, motion)
     isempty(b.grips) && throw(ArgumentError("Hold the paper first."))
     isempty(b.anchors) ||
         throw(ArgumentError("Release the pins before lowering the paper."))

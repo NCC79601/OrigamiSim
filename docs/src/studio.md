@@ -87,16 +87,24 @@ Click or drag there. Move away to cancel. A layer chosen with **Layer** and
 points. Dragging one leaves the others fixed. Scroll while dragging for depth.
 Hold Shift for fine steps. Disable **Lift** to avoid adding height to a new drag.
 
+For a quick point-to-point lift, place a **Pin**, then use **Hold** to
+pick up one point. Click the visible pin in the viewer to aim just above
+it. The green arc is a draft of the fingertip path. Drag the waypoint or
+scroll while dragging to change the lift. Press Enter to move or Escape
+to cancel. The paper bends under the hand. No crease is added by aiming.
+Use **Press down** to work the seated bends or **Squeeze** to press only a
+short stretch. Keep the pin until the crease has taken shape.
+
 To plan a move with one finger, enable **Path**. For two or more points,
 use **Together**. Drag the numbered markers to set their targets. Click a
 marker to clear its target. Choose **Steps** (one finger) or **Targets**
 (several fingers) and use **Add step** between drags for up to 24 steps.
-With one grip and a pin down, **Feather** steadies the rest of the sheet during a path.
+With one grip and a pin down, all strengths steady the sheet during a path.
 On a longer path the solver can add mesh samples where the moving fingertip
 starts to pull on stationary material. These samples carry no crease memory
 of their own. A pressure stroke can then set the resulting bend.
 The support fades where the paper needs to move to reach your target. It ends
-when the drag finishes. Choose another strength to let the whole sheet move.
+when the drag finishes. Remove the pin to let the whole sheet move.
 
 For an **Arc**, drag to one intermediate point, choose **Set waypoint**
 and drag the green target to its destination.
@@ -125,11 +133,26 @@ pins or fingers. This translates the free sheet vertically. **Set on table**
 brings the lowest point back to the table.
 
 **Firm** is the default for coordinated moves. Choose **Soft** or **Light**
-to allow more slip, **Fine** for short steps near a tight bend, or **Feather**
-for the lightest grip. These choices temporarily adjust spring, membrane,
-hinge and contact settings during manipulation. With a lighter grip, remove
-pins before **Press down**. The first pass lowers the sheet against the
-fingers and the second compresses it without them.
+to allow more slip, **Fine** for a gentle pull or **Feather** for the lightest
+grip. These choices set the fingertip spring strength. New moves share the
+same elastic response, contact clearance policy and step length. Replaying
+an older document preserves the settings recorded by that version.
+
+Keep low pins in place when pressing. For a stack, contact between layers
+can transfer pressure to an inner bend. A bend must close under load
+before it can acquire a new imprint from this contact. **Press down** checks that the platen
+has seated on the paper and that the paper settles after release. A raised
+pin or a blocked stack can prevent the press. The fingers stay in place
+so you can move the obstructing layer and retry. A seated bend may spring
+back after the pressure is removed.
+
+When folding across a narrow panel, the supported hand can sample a
+finer strip at the bend. Release any elevated pins and choose **Press down**.
+If the stack stalls, the tool retries once by squeezing new bends already
+past 90° before lowering the platen. To work only a short section, use
+**Squeeze** while holding the pocket open. A previously pressed crease
+that opens flat between opposing local loads retains a shallow signed bias.
+A reaction elsewhere on the sheet cannot soften the crease.
 
 To squeeze a fold in the air, choose **Together → Pinch**. Select numbered
 contacts in pairs by clicking them or pressing 1 through 8. Click either

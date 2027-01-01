@@ -40,6 +40,7 @@ export interface SceneCallbacks {
   selected: () => void;
   paired?: (plan: PinchPlan) => void;
   staged?: (count: number) => void;
+  pinTarget?: () => void;
   rendered: (id: number) => void;
 }
 type Gesture = { id: number; x: number; y: number } & (
@@ -931,6 +932,35 @@ export class PaperScene {
         // still directs new grips, but cannot isolate one of these goals.
         return !!p && (this.together || this.layers.acceptsGrip(p));
       });
+      // A deliberate depth pick or an active layer lock must always win.
+      // In direct Hold a visible pin cannot itself take a second grip.
+      if (
+        index < 0 &&
+        !this.together &&
+        !depth &&
+        !e.altKey &&
+        this.layers.locked === undefined &&
+        grips.length === 1 &&
+        grips[0]
+      ) {
+        const pin = this.bench.anchors[this.handles.pinAt(ray)];
+        if (pin && !pin.panel) {
+          const origin = this.handles.point(m, grips[0]);
+          const target = this.handles.point(m, pin.at);
+          const plan = this.plan;
+          this.callbacks.pinTarget?.();
+          if (plan.aimAtPin(origin, target)) {
+            this.callbacks.staged?.(plan.steps);
+            this.callbacks.hint(
+              'Drag the waypoint to shape the lift · Enter to move · Esc to cancel',
+            );
+            this.invalidate();
+          } else {
+            this.callbacks.hint('Choose a pin farther from the grip or draw a shorter path.');
+          }
+          return;
+        }
+      }
       // Filter the badges against the inspected material before consuming
       // the one-shot target. A finger in front must stay in place.
       this.layers.depth.clear();

@@ -17,14 +17,19 @@ function read_move(raw)
     end
     touch=haskey(raw, "touch") ? read_touch(raw) : :firm
     steady=flag(raw, "steady")
-    steady && (touch!=:feather || length(first(path))!=1) &&
-        throw(ArgumentError("Steady a single Feather grip."))
+    force_only=flag(raw, "forceOnly")
+    steady && ((!force_only && touch!=:feather) || length(first(path))!=1) &&
+        throw(ArgumentError("Steady a single supported grip."))
     adaptive=flag(raw, "adaptive")
     adaptive && !steady && throw(ArgumentError("Sampling needs a steady grip."))
     swept=flag(raw, "swept")
     glide=flag(raw, "glide")
     glide && !swept && throw(ArgumentError("Gliding requires a swept move."))
-    return MoveHands(path, touch, steady, adaptive, swept, glide)
+    force_only && !glide && throw(ArgumentError("Force-only moves require swept gliding."))
+    narrow=flag(raw, "narrow")
+    narrow && !(adaptive && force_only) &&
+        throw(ArgumentError("Narrow sampling requires an adaptive force-only move."))
+    return MoveHands(path, touch, steady, adaptive, swept, glide, force_only, narrow)
 end
 
 # Lower the *incremental* resistance of worked creases during manipulation.
@@ -60,17 +65,32 @@ function _steady_palm!(springs, m, w, v, path, stride)
     end
 end
 
+# Keep the same manipulation shell and timestep across grip strengths.
+# Historical gestures keep their original compliance and sampling.
+function _move_work(m, b, op)
+    if op.force_only
+        w, _, stride=soft_work(m, b, :light)
+        drive=op.touch==:firm ? 160.0 : first(touch_profile(op.touch))
+        return w, drive, stride
+    end
+    return op.touch==:firm ? (finger_work(m, b), 160.0, 0.005) : soft_work(m, b, op.touch)
+end
+
 function advance(b::BenchState, op::MoveHands, motion = nothing)
     ids=[bench_node(b.mesh, at) for at in b.grips]
     !isempty(ids) && all(f->length(f)==length(ids), op.path) ||
         throw(ArgumentError("Set one target for each held point."))
     glide=op.glide && b.gap<=COMPACT_GAP
-    steady=op.steady && op.touch==:feather && length(ids)==1 && !isempty(b.anchors)
-    surface=steady && op.adaptive ? _taut_band(b.mesh, only(ids), op.path) : b.mesh
+    steady=op.steady && (op.force_only || op.touch==:feather) && length(ids)==1 &&
+           !isempty(b.anchors)
+    surface=b.mesh
+    if steady && op.adaptive
+        sample=op.narrow ? _narrow_strip : op.force_only ? _reach_strip : _taut_band
+        surface=sample(b.mesh, only(ids), op.path)
+    end
     m=_private_patch(b, surface)
     surface===b.mesh || _restart_pressure!(motion, m)
-    w, drive, stride=op.touch==:firm ? (finger_work(m, b), 160.0, 0.005) :
-                     soft_work(m, b, op.touch)
+    w, drive, stride=_move_work(m, b, op)
     saved=similar(m.positions)
     origins=m.positions[ids]
     prev=origins
