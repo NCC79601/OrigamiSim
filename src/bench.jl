@@ -290,15 +290,25 @@ function advance(_, op::Bench)
     return BenchState(
         Score[], Anchor[], scored_mesh(Score[], op.paper), false, 0, 0.0, nothing, false, true)
 end
-function free_sheet(b)
-    isempty(b.grips) || throw(ArgumentError("Release the hands before changing the sheet."))
+function free_sheet(b; allow_fingers = false)
+    allow_fingers || isempty(b.grips) ||
+        throw(ArgumentError("Release the hands before changing the sheet."))
     isnothing(b.hand) || throw(ArgumentError("Release the lifted fold first."))
     isnothing(b.held) || throw(ArgumentError("Release the grip first."))
     return b
 end
 advance(b::BenchState, a::Score) = add_score(free_sheet(b), a)
 advance(b::BenchState, a::Mark) = mark_panel(free_sheet(b), a)
-advance(b::BenchState, a::Anchor) = toggle_anchor(free_sheet(b), a)
+function advance(b::BenchState, a::Anchor)
+    state=toggle_anchor(free_sheet(b; allow_fingers = true), a)
+    isempty(b.grips) && return state
+    m=state.mesh
+    any(p->m.pinned[bench_node(m, p)], b.grips) &&
+        throw(ArgumentError("That would pin a held point. Release the finger or choose another spot."))
+    length(m.positions)>length(b.mesh.positions) &&
+        _check_edge_strain(m, (; contact = ContactData(m)))
+    return _gripped(state, b.grips)
+end
 advance(b::BenchState, a::Pull) = replay_pull(free_sheet(b), a)
 advance(b::BenchState, a::PointGrip) = hold_point(free_sheet(b), a)
 function advance(b::BenchState, a::Unfold, motion = nothing)
@@ -318,9 +328,7 @@ function advance(b::BenchState, op::SplitFaces)
         ShellWork(b.mesh, b; bonds); back = b.back, bonds)
 end
 function advance(b::BenchState, op::RefineMesh)
-    if !op.isotropic || isempty(b.grips) || !isnothing(b.hand) || !isnothing(b.held)
-        free_sheet(b)
-    end
+    free_sheet(b; allow_fingers = op.isotropic)
     return refine_sheet(
         b, op.points; quality = op.quality, path = op.path,
         radius = op.radius, relax = op.relax, balanced = op.balanced, isotropic = op.isotropic)

@@ -1495,6 +1495,39 @@ test('Hold reaches a second layer directly under the first finger', async ({ pag
   await expect(depth).toBeHidden();
 });
 
+test('move one support without losing the other pin or the fingertip', async ({ page }) => {
+  const { step, current, to } = await freeStudio(page);
+  await page.locator('#pin').click();
+  await page.mouse.click(...to(36, 85));
+  await step(1);
+  await page.mouse.click(...to(164, 90));
+  await step(2);
+  const other = current().info.anchors[1];
+  await page.locator('#hold').click();
+  await page.mouse.click(...to(199, 199));
+  await step(3);
+  const grips = current().info.grips;
+  expect(grips).toHaveLength(1);
+  const before = current().mesh.positions.slice();
+  await page.locator('#pin').click();
+  await expect(page.locator('#span')).toBeHidden();
+  await page.mouse.click(...to(36, 85));
+  await step(4);
+  expect(current().info.grips).toEqual(grips);
+  expect(current().info.anchors).toEqual([other]);
+  expect(current().mesh.positions).toEqual(before);
+  await expect(page.locator('#pin')).toHaveAttribute('aria-pressed', 'true');
+  await page.mouse.click(...to(55, 46));
+  await step(5);
+  expect(current().info.grips).toEqual(grips);
+  expect(current().info.anchors).toHaveLength(2);
+  expect(current().mesh.positions.slice(0, before.length)).toEqual(before);
+  await page.locator('#undo').click();
+  await expect(page.locator('#count')).toHaveText('4 / 5');
+  expect(current().info.anchors).toEqual([other]);
+  expect(current().info.grips).toEqual(grips);
+});
+
 test('a press inside a coarse triangle and a refinement stroke both preserve the fingers', async ({
   page,
 }) => {
@@ -1523,17 +1556,26 @@ test('a press inside a coarse triangle and a refinement stroke both preserve the
     radius: 0.004,
   });
   await page.keyboard.press('m');
-  await expect(page.locator('#refineLine')).toBeHidden();
+  await expect(page.locator('#refineLine')).toBeVisible();
   await drag(to(54, 68), to(84, 94));
   await step(4);
   expect(current().info.grips).toEqual(pair);
   expect(current().state.document?.ops.at(-1)).toMatchObject({ op: 'refine', isotropic: true });
+  const previous = current().mesh.positions.slice();
+  await page.locator('#refineLine').click();
+  await drag(to(15, 53), to(146, 96));
+  await step(5);
+  expect(current().state.document?.ops.at(-1)).toMatchObject({ op: 'subdivide', sites: true });
+  expect(current().info.grips).toEqual(pair);
+  expect(current().mesh.positions.length).toBeGreaterThan(previous.length);
+  expect(current().mesh.positions.slice(0, previous.length)).toEqual(previous);
+  await expect(page.locator('#refineLine')).toHaveAttribute('aria-pressed', 'true');
   await page.keyboard.press('m');
   await expect(page.locator('#hold')).toHaveAttribute('aria-pressed', 'true');
   const first = actual(0, 0);
   const p = xy(actual(200, 0));
   await drag(p, [p[0] - 18, p[1] - 10]);
-  await step(5);
+  await step(6);
   expect(current().info.grips).toEqual(pair);
   expect(actual(0, 0)).toEqual(first);
 });

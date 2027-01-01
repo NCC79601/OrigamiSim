@@ -141,10 +141,11 @@ it('holds one hand while selecting the second layer and presses with both hands'
     lower: false,
     split: undefined,
   });
-  for (const tool of ['hold', 'pick', 'brush', 'refine'] as const)
+  for (const tool of ['hold', 'pick', 'brush', 'refine', 'pin', 'clamp'] as const)
     expect(toolAllowed(tool, one)).toBe(true);
-  for (const tool of ['grab', 'pull', 'angle', 'pin', 'through', 'align', 'clamp'] as const)
+  for (const tool of ['grab', 'pull', 'angle', 'through', 'align'] as const)
     expect(toolAllowed(tool, one)).toBe(false);
+  expect(toolState('pin', one, clear).hint).toContain('Click a lock');
   expect(toolState('hold', { ...one, grips: [at, [0.15, 0.1]] }, clear)).toMatchObject({
     grips: 2,
     held: true,

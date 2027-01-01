@@ -142,7 +142,7 @@ export function describeTool(tool: Tool, b: Bench, layers: ToolSelection, canLif
   const local = mode === 'held' || mode === 'point' || stack;
   element('localRow').hidden = mode !== 'point' && mode !== 'flap';
   const line = state.painting && element('refineLine').getAttribute('aria-pressed') === 'true';
-  element('refineMode').hidden = !state.painting || state.grips > 0;
+  element('refineMode').hidden = !state.painting;
   element('radiusRow').hidden = (!state.painting || line) && !local;
   if (line) element('hint').textContent = 'Drag or pick two endpoints to refine without a crease';
   if (mode === 'point')
@@ -190,7 +190,8 @@ export function describeTool(tool: Tool, b: Bench, layers: ToolSelection, canLif
   const press = element('press').querySelector('span');
   if (press) press.textContent = state.locked ? 'Flatten all' : 'Flatten';
   element('pins').hidden = !pinning;
-  element('span').hidden = tool !== 'pin' || b.anchors.filter((a) => !a.panel).length < 2;
+  element('span').hidden =
+    tool !== 'pin' || !!state.grips || b.anchors.filter((a) => !a.panel).length < 2;
   element('guides').hidden = !guiding;
   element('keepRow').hidden = tool !== 'brush' || (!b.held && !stack);
   element('liftRow').hidden =
@@ -213,7 +214,7 @@ export function describeTool(tool: Tool, b: Bench, layers: ToolSelection, canLif
     : 'Guided fold · T';
   const clamp = element<HTMLButtonElement>('clamp');
   element<HTMLButtonElement>('angle').disabled = held || !b.creases?.length;
-  clamp.disabled = held || b.panels.length < 2;
+  clamp.disabled = (held && !state.grips) || b.panels.length < 2;
   clamp.title =
     b.panels.length < 2
       ? 'Complete a crease across the sheet before clamping a panel'
@@ -256,7 +257,7 @@ export function supports(b: Bench, highlight: (at?: UV) => void, remove: (i: num
     const x = document.createElement('span');
     x.textContent = '×';
     button.append(x);
-    button.disabled = busy || !!b.grips?.length;
+    button.disabled = busy;
     button.title = `Release ${button.textContent}`;
     button.onmouseenter = button.onfocus = () => highlight(a.at);
     button.onmouseleave = button.onblur = () => highlight();

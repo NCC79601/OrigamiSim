@@ -854,7 +854,6 @@ export class PaperScene {
       !throughPin &&
       !pan &&
       !hand &&
-      !grips.length &&
       !this.bench.held &&
       !e.altKey &&
       this.layers.locked === undefined &&

@@ -582,7 +582,9 @@ becomes the new basis for subsequent grips.
 Press **M** to paint a smaller area. The brush uses distances along
 the material chart of the starting panel. Manual samples persist.
 Use **Line** to add samples along a straight material segment without
-setting any crease. If a stroke grazes a vertex, the sampler can skip
+setting any crease. The sampler first tries to add both endpoints, even
+when both are inside one triangle. It keeps existing grips and pins.
+If a stroke grazes a vertex, the sampler can skip
 nearby cuts and retry the remaining edges, retaining the same minimum
 altitude. A stroke along an existing mesh edge may have no cuts to add.
 On a folded or finger-held sheet, the brush subdivides within each

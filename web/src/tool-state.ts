@@ -27,11 +27,17 @@ export type ToolSelection = Pick<
 /** Material grips that restrict tool changes while a hand is active. */
 export type Hands = Pick<Bench, 'held' | 'hand' | 'grips'>;
 
+function pinTool(tool: Tool) {
+  return tool === 'pin' || tool === 'clamp';
+}
+
 /** Keep shortcuts and buttons in sync while points are being held. */
 export function toolAllowed(tool: Tool, b: Hands) {
   if (b.held) return tool === 'brush';
   if (b.grips?.length)
-    return tool === 'hold' || tool === 'pick' || tool === 'brush' || tool === 'refine';
+    return (
+      tool === 'hold' || tool === 'pick' || tool === 'brush' || tool === 'refine' || pinTool(tool)
+    );
   if (b.hand) return tool === 'hold' || tool === 'grab' || tool === 'brush';
   return true;
 }
@@ -51,7 +57,7 @@ export function toolState(
   const count = layers.selected.length;
   const picking = tool === 'pick';
   const folding = tool === 'fold';
-  const pinning = tool === 'pin' || tool === 'clamp';
+  const pinning = pinTool(tool);
   const guiding = tool === 'align' || tool === 'through';
   const turning = tool === 'angle';
   const locked = !turning && !painting && !b.held && !hand && (hasFocus || count > 0);
@@ -61,6 +67,7 @@ export function toolState(
   const context = tool === 'hold' || folding || painting || turning || guiding || pinning || locked;
   let hint = tips[tool];
   if (grips && painting) hint = 'Paint to refine while holding · Press M to return to Hold';
+  else if (grips && pinning) hint = 'Click a lock to release it · H to return to Hold';
   else if (grips) {
     hint = picking
       ? 'Select the layer you want to hold'
