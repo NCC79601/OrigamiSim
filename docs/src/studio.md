@@ -265,11 +265,14 @@ Older saved moves replay with their original checks.
 
 To sharpen a bend in midair, hold the paper with **Hold**. Choose
 **Press → Squeeze**. Tap the bend or drag along it on the visible layer.
-A stroke follows connected bends turning in the same direction. A fold
+A tap stops where three or more bends meet. Nearby segments need their
+midpoints inside the brush. Drag across the junction to continue along a
+bend. A stroke follows connected bends turning in the same direction. A fold
 that closes past 90° can keep a crease. Your fingers stay attached.
 To reach a hidden bend, hold Alt (Option on Mac) and scroll
 to highlight its layer. Release the key, then tap or drag from that spot. If the
-bend resists pressure, move a nearby grip or release a pin.
+first press stalls, the studio retries once with wider support at the held
+points. If the bend still resists pressure, move a nearby grip or release a pin.
 
 To press through overlapping layers, hold a point with **Hold** and
 choose **Press → Press stack**. This clears the layer selection.

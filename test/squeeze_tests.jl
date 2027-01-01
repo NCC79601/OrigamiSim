@@ -70,6 +70,14 @@ end
         held.pinned.=true
         @test_throws ArgumentError O._squeezed_edges(held, op, b.bonds)
         tap=O.Squeeze([V(2/15, 0.006)], 0.005)
+        close=O.Squeeze([V(2/15, 0.032)], 0.005)
+        limited=O.Squeeze(close.path, close.radius, true)
+        @test !O.read_op(wire(O.record(close))).bounded
+        @test O.record(O.read_op(wire(O.record(limited))))==O.record(limited)
+        @test_throws ArgumentError O.read_op(wire(merge(stroke, (; bounded = 2))))
+        @test length(O._squeezed_edges(m, close, b.bonds))==2
+        @test length(O._squeezed_edges(m, limited, b.bonds))==1
+        @test length(O._squeezed_edges(m, O.Squeeze(op.path, op.radius, true), b.bonds))==6
         one=O.advance(b, tap)
         @test count(!iszero, one.mesh.rest_angles)==1
         @test any(e->side*one.mesh.rest_angles[e]>pi/2, es)
@@ -90,4 +98,25 @@ end
         @test released.residual<1e-5
         @test all(e->side*O._bend_angle(released.mesh, e)>deg2rad(170), es)
     end
+end
+
+@testitem "A point press stops at a junction even when both segments fit the pad" tags=[:unit] begin
+    const O=OrigamiSim
+    const V=O.PointUV
+    const X=O.Offset3
+    b=O.active(O.History(:square))
+    m=deepcopy(b.mesh)
+    # Two intersecting ridges, with no crease metadata to guide selection.
+    for (i, (u, v)) in pairs(m.rest_uv)
+        m.positions[i]=X(u, v, abs(u-0.1)+abs(v-0.1))
+    end
+    p=V(0.1, 0.096)
+    old=O.Squeeze([p], 0.025)
+    new=O.Squeeze([p], 0.025, true)
+    line=O.Squeeze([V(0.1, 0.08), V(0.1, 0.12)], 0.025, true)
+    picked(op) = O._squeezed_edges(m, op, b.bonds)
+    @test length(picked(old))==2
+    @test length(picked(new))==1
+    @test picked(new)==[first(picked(old))]
+    @test sort(picked(line))==sort(picked(old))
 end

@@ -1,6 +1,10 @@
-# OrigamiSim protocol 2.30.0
+# OrigamiSim protocol 2.31.0
 
 A localhost WebSocket at `/ws` carries UTF-8 JSON and little-endian binary mesh snapshots. Each connection owns a separate history. The flat page starts at the origin, front normal +Z. Geometry uses SI units. A positive angle in radians is a valley, a negative angle a mountain. The table is at z = 0.
+
+## Pressure at a crease junction
+
+A `squeeze` may include `bounded:true`. A tap can still start on any part of the nearest eligible segment, including the end of a long edge. Every additional segment must have its material midpoint inside the brush footprint. A tap stops at a vertex shared by three or more active bends. Dragging explicitly across a junction follows the usual directional test. Missing or false retains the earlier stroke for replay.
 
 ## Local connections through touching layers
 

@@ -1347,7 +1347,7 @@ export class PaperScene {
         const op: Op =
           g.type === 'dab'
             ? this.pressure === 'squeeze'
-              ? { op: 'squeeze', path: dab.path, radius: dab.radius }
+              ? { op: 'squeeze', path: dab.path, radius: dab.radius, bounded: true }
               : dab
             : {
                 ...dab,

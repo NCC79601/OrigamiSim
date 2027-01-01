@@ -147,7 +147,7 @@ export type Op =
       continueSolve?: boolean;
       rework?: boolean;
     }
-  | { op: 'squeeze'; path: UV[]; radius: number }
+  | { op: 'squeeze'; path: UV[]; radius: number; bounded?: boolean }
   | { op: 'iron'; path: UV[]; radius: number; keep?: boolean }
   | { op: 'dab'; balanced?: boolean; isotropic?: boolean; path: UV[]; radius: number }
   | { op: 'letgo'; at?: UV }
@@ -224,7 +224,7 @@ export interface FrameState {
   canReopen?: boolean;
 }
 /** Current application protocol. Handshake mismatches require a refresh. */
-export const VERSION = '2.30.0';
+export const VERSION = '2.31.0';
 /** Parse a full little-endian mesh, validating sizes before creating views. */
 export function decodeMesh(buffer: ArrayBuffer): Mesh {
   if (buffer.byteLength < 16) throw new Error('Truncated header');
