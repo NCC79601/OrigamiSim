@@ -259,7 +259,7 @@ export function touchSetting(value: string): Touch | undefined {
 /** Resolve a held press without silently increasing force under fixed pins. */
 export function heldPress(bench: Pick<Bench, 'grips' | 'anchors'>, touch?: Touch): Op | null {
   if (!bench.grips?.length) return null;
-  return { op: 'seat', touch: touch ?? 'firm', gap: 0.0016, verified: true };
+  return { op: 'seat', touch: touch ?? 'firm', gap: 0.0016, verified: true, transmit: true };
 }
 
 /** Measured vertical clearance of the sheet in millimetres. */

@@ -106,7 +106,9 @@ struct SeatSheet
     touch::Symbol
     gap::Float64
     verified::Bool
+    transmit::Bool
 end
+SeatSheet(touch, gap, verified) = SeatSheet(touch, gap, verified, false)
 SeatSheet(touch, gap) = SeatSheet(touch, gap, false)
 struct Pinch
     contacts::Vector{PointUV}

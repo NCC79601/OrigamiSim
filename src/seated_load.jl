@@ -19,13 +19,27 @@ function _seated_memory!(m, top, residual)
     end
 end
 
+# The low bit denotes pressure from above, the next bit from below.
+_opposed_support(a, b) = (a&1!=0 && b&2!=0) || (a&2!=0 && b&1!=0)
+
 # Tiny elements can span the full bend without touching both plates.
-# Require a direct reaction on this hinge and the opposing reaction
-# within one incident face. Never propagate through a contact chain.
-function _seat_zone(m, top, residual)
+function _seat_zone(m, top, residual, w = nothing)
     threshold=max(1e-5, 10residual)/TABLE_K
     direct=[m.pinned[i] ? 0 : last(p)>top+threshold ? 1 : last(p)<-threshold ? 2 : 0
             for (i, p) in pairs(m.positions)]
+    # Contact can back an interior layer only while both plates carry
+    # load. Use the same signed Z gradient as the equilibrium solve.
+    transmit=!isnothing(w) && 1 in direct && 2 in direct
+    if transmit
+        reaction=fill(zero(Offset3), length(m.positions))
+        contact!(reaction, nothing, m.positions, w.contact, w.gap, CONTACT_K, w.cache,
+            isempty(w.bonds.samples) ? nothing : w.bonds, w.gap<=COMPACT_GAP)
+        for (i, f) in pairs(reaction)
+            m.pinned[i] && continue
+            abs(last(f))>threshold*TABLE_K || continue
+            direct[i]|=last(f)>0 ? 1 : 2
+        end
+    end
     near=copy(direct)
     for (i, j, k) in m.triangles
         load=direct[i]|direct[j]|direct[k]
@@ -35,7 +49,12 @@ function _seat_zone(m, top, residual)
     end
     indices=Int[]
     for (e, ids) in pairs(m.hinge_edges)
-        any(i->direct[i]!=0, ids) || continue
+        # A short segment between supported faces may lack a direct
+        # reaction at all four vertices. Require opposing signs on
+        # opposite sides. Never flood across the entire folded panel.
+        _, _, k, l=ids
+        across=transmit && _opposed_support(near[k], near[l])
+        any(i->direct[i]!=0, ids) || across || continue
         mapreduce(i->near[i], |, ids)==3 || continue
         theta=_bend_angle(m, e)
         abs(theta)>pi/2 && _brush_yields(m.crease_kinds[e], theta) && push!(indices, e)
@@ -167,7 +186,7 @@ function _seat_load!(m, b, op, motion)
     _check_edge_strain(m, w)
     _check_bonds(m, w.bonds)
     _seated_memory!(m, top, residual)
-    indices=_seat_zone(m, top, residual)
+    indices=_seat_zone(m, top, residual, op.transmit ? w : nothing)
     w=_close_seated!(m, b, w, top, indices, motion)
 
     # Rebuild all hinge data from the accepted memory. The unloaded solve

@@ -195,12 +195,14 @@ it('uses the current grip strength for the staged move and subsequent seat', () 
       gap: 0.0016,
       touch,
       verified: true,
+      transmit: true,
     });
     expect(heldPress({ grips, anchors: [pin] }, touch)).toEqual({
       op: 'seat',
       gap: 0.0016,
       touch,
       verified: true,
+      transmit: true,
     });
     expect(heldPress({ grips: [], anchors: [] }, touch)).toBeNull();
   }
@@ -209,6 +211,7 @@ it('uses the current grip strength for the staged move and subsequent seat', () 
     gap: 0.0016,
     touch: 'firm',
     verified: true,
+    transmit: true,
   });
 });
 

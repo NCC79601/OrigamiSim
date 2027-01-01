@@ -138,7 +138,9 @@ grip. These choices set the fingertip spring strength. New moves share the
 same elastic response, contact clearance policy and step length. Replaying
 an older document preserves the settings recorded by that version.
 
-Keep low pins in place when pressing. **Press down** checks that the platen
+Keep low pins in place when pressing. For a stack, contact between layers
+can transfer pressure to an inner bend. A bend must close under load
+before it can acquire a new imprint from this contact. **Press down** checks that the platen
 has seated on the paper and that the paper settles after release. A raised
 pin or a blocked stack can prevent the press. The fingers stay in place
 so you can move the obstructing layer and retry. A seated bend may spring

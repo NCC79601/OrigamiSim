@@ -26,7 +26,10 @@ function read_contact_tool(raw, kind)
         0.0005<=gap<=0.005 || throw(ArgumentError("Invalid platen height."))
         verified=flag(raw, "verified")
         touch=verified && field(raw, "touch")=="firm" ? :firm : read_touch(raw)
-        return SeatSheet(touch, gap, verified)
+        transmit=flag(raw, "transmit")
+        transmit && !verified &&
+            throw(ArgumentError("Transmitted pressure requires a verified seat."))
+        return SeatSheet(touch, gap, verified, transmit)
     end
     pairs=field(raw, "pairs")
     0.0002<=gap<=0.02 && pairs isa AbstractVector && 1<=length(pairs)<=MAX_FINGERS÷2 ||
@@ -47,7 +50,8 @@ end
 record(op::CarrySheet) = (; op = "carry", height = op.height)
 function record(op::SeatSheet)
     data=(; op = "seat", touch = string(op.touch), op.gap)
-    return op.verified ? (; data..., verified = true) : data
+    op.verified && (data=(; data..., verified = true))
+    return op.transmit ? (; data..., transmit = true) : data
 end
 function record(op::Pinch)
     (; op = "pinch",

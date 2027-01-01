@@ -1217,6 +1217,7 @@ test('stage several fingers, press one down and keep the other hand', async ({ p
     op: 'seat',
     touch: 'firm',
     verified: true,
+    transmit: true,
   });
   expect(current().state.document?.ops.at(-1)).not.toHaveProperty('balanced');
   await page.locator('#flip').click();
@@ -1354,6 +1355,7 @@ test('steer soft fingers through two steps and pinch a pair on the sheet', async
     op: 'seat',
     touch: 'soft',
     verified: true,
+    transmit: true,
   });
   expect(current().info.grips).toEqual([]);
 });
@@ -1724,6 +1726,7 @@ test('single-finger Arc survives save, reload, history adjustment and press down
     op: 'seat',
     touch: 'soft',
     verified: true,
+    transmit: true,
   });
   expect(current().info.grips).toEqual([]);
 });
