@@ -772,6 +772,14 @@ test('pin multiple points without silently releasing a nearby lock', async ({ pa
   await page.mouse.click(x + 10, y);
   await expect(page.locator('#toast')).toContainText('centre of the lock');
   await expect(count).toHaveText('1 / 1');
+  await page.keyboard.down('Alt');
+  await page.mouse.click(x + 10, y + 1);
+  await page.keyboard.up('Alt');
+  await step(2);
+  expect(current().info.anchors).toHaveLength(2);
+  expect(current().info.anchors[0]).toEqual(first);
+  await page.locator('#undo').click();
+  await expect(count).toHaveText('1 / 2');
   // Both picks used to toggle the same coarse node. The new material
   // sample should survive going back to the first lock to release it.
   await page.mouse.click(...to(110, 103));
@@ -1386,6 +1394,47 @@ test('press a point of free paper, cancel a brush pass and replay the local acti
   await page.locator('#redo').click();
   await step(2);
   expect(current().mesh.positions).toEqual(pressed);
+});
+
+test('Pin can reach and release the rear layer under a front lock', async ({ page }) => {
+  const { step, current, commands, drag, to } = await freeStudio(page);
+  await drag(to(100, 199), to(100, 1));
+  await step(1);
+  await page.locator('#fullBend').click();
+  await step(2);
+  await page.locator('#pin').click();
+  const [x, y] = to(71, 45);
+  await page.mouse.click(x, y);
+  await step(3);
+  const first = current().info.anchors[0];
+  if (!first) throw Error('Missing first pin');
+  const inspect = async () => {
+    await page.mouse.move(x, y);
+    await page.keyboard.down('Alt');
+    await page.mouse.wheel(0, 100);
+    await expect(page.locator('#holdDepth')).toContainText('Layer 2 / 2 · Click to pin or release');
+    await page.keyboard.up('Alt');
+  };
+  const count = commands.length;
+  await inspect();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#holdDepth')).toBeHidden();
+  await inspect();
+  expect(commands).toHaveLength(count);
+  await page.mouse.click(x, y);
+  await step(4);
+  const anchors = current().info.anchors;
+  expect(anchors).toHaveLength(2);
+  expect(anchors[0]).toEqual(first);
+  if (!anchors[1]) throw Error('Missing rear point');
+  expect(Math.abs(anchors[1].at[1] - first.at[1])).toBeGreaterThan(0.08);
+  await inspect();
+  await page.mouse.click(x, y);
+  await step(5);
+  expect(current().info.anchors).toEqual([first]);
+  await page.mouse.click(x, y);
+  await step(6);
+  expect(current().info.anchors).toHaveLength(0);
 });
 
 test('Hold reaches a second layer directly under the first finger', async ({ page }) => {

@@ -1,11 +1,25 @@
 import type { Ray } from 'three';
-import type { UV } from './protocol';
+import type { Anchor, UV } from './protocol';
+
+/** Resolve the nearest point lock in material space after an explicit depth pick.
+ * A nearer screen marker can belong to the other side of the sheet. */
+export function nearestPin<T extends Anchor>(points: readonly T[], at: UV, radius: number) {
+  let best: T | undefined;
+  for (const point of points) {
+    if (point.panel) continue;
+    const distance = Math.hypot(point.at[0] - at[0], point.at[1] - at[1]);
+    if (distance >= radius) continue;
+    best = point;
+    radius = distance;
+  }
+  return best;
+}
 
 /** Screen-space location measured in CSS pixels. */
 export type ScreenPoint = Pick<PointerEvent, 'clientX' | 'clientY'>;
 type Probe<T> = ScreenPoint & { stack: T[]; index: number; delta: number; time: number };
 
-/** A one-shot Hold pick, independent of explicit Layer selection and history. */
+/** A one-shot Hold or Pin pick, independent of explicit Layer selection and history. */
 export class HoldDepth<T extends { at: UV }> {
   private probe: Probe<T> | undefined;
 
@@ -20,7 +34,7 @@ export class HoldDepth<T extends { at: UV }> {
     return this.probe?.stack[this.probe.index];
   }
 
-  /** Drop the next Hold target when the view, tool or paper changes. */
+  /** Drop the next material target when the view, tool or paper changes. */
   clear() {
     if (!this.probe) return;
     this.probe = undefined;
@@ -38,7 +52,13 @@ export class HoldDepth<T extends { at: UV }> {
 
   /** Cycle once per wheel detent or touchpad swipe. Timing is strictly
    * view-local. The following gesture records only the resulting UV. */
-  scroll(ray: Ray, cursor: ScreenPoint, delta: number, time: number) {
+  scroll(
+    ray: Ray,
+    cursor: ScreenPoint,
+    delta: number,
+    time: number,
+    tool: 'pin' | 'hold' = 'hold',
+  ) {
     if (!delta) return;
     this.at(cursor);
     let probe = this.probe;
@@ -63,7 +83,7 @@ export class HoldDepth<T extends { at: UV }> {
     this.hint?.(
       n === 1
         ? 'Only one layer here'
-        : `Layer ${probe.index + 1} / ${n} · Drag to move · Click to hold or release`,
+        : `Layer ${probe.index + 1} / ${n} · ${tool === 'pin' ? 'Click to pin or release' : 'Drag to move · Click to hold or release'}`,
     );
   }
 }

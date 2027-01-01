@@ -1,10 +1,31 @@
 import { Ray } from 'three';
 import { expect, it, vi } from 'vitest';
-import { HoldDepth } from '../src/hold-depth';
+import { HoldDepth, nearestPin } from '../src/hold-depth';
 import type { UV } from '../src/protocol';
 
 const cursor = { clientX: 50, clientY: 40 };
 const ray = new Ray();
+
+it('releases the nearest material lock even when its neighbour was pinned first', () => {
+  const points = [
+    { at: [0, 0.04] as UV, panel: false },
+    { at: [0.0015, 0.04] as UV, panel: false },
+    { at: [0.0016, 0.04] as UV, panel: true },
+  ];
+  expect(nearestPin(points, [0.0016, 0.04], 0.002)).toBe(points[1]);
+  expect(nearestPin(points, [0.0016, 0.16], 0.002)).toBeUndefined();
+  expect(nearestPin(points, [0.0016, 0.04], 0.00005)).toBeUndefined();
+});
+
+it('keeps a pin pick on the inspected material after key-up', () => {
+  const hint = vi.fn();
+  const pick = new HoldDepth(() => [{ at: [0, 0] as UV }, { at: [0.14, 0.17] as UV }], hint);
+  pick.scroll(ray, cursor, 100, 0, 'pin');
+  expect(hint).toHaveBeenLastCalledWith('Layer 2 / 2 · Click to pin or release');
+  expect(pick.at({ ...cursor, clientX: 52 })).toEqual([0.14, 0.17]);
+  pick.clear();
+  expect(pick.at(cursor)).toBeNull();
+});
 
 it('counts trackpad swipes once and wraps deliberate detents in either direction', () => {
   const hits = vi.fn(() => [0, 1, 2].map((x) => ({ at: [x, 0] as UV })));
