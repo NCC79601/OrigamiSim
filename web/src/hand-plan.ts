@@ -278,7 +278,13 @@ export class HandPlan {
   }
 
   /** Submit all simultaneous steps in one edit. A failed enqueue keeps the draft. */
-  submit(count: number, send: (command: Command) => boolean, touch?: Touch, packet = false) {
+  submit(
+    count: number,
+    send: (command: Command) => boolean,
+    touch?: Touch,
+    packet = false,
+    stackGrip = false,
+  ) {
     if (this.problem(count)) return false;
     const path = this.path(count);
     const support = count === 1 ? { steady: true, adaptive: true, narrow: true } : {};
@@ -295,6 +301,7 @@ export class HandPlan {
           ...support,
           ...((this.arc || this.alignedDraft) && count === 1 ? { alignSamples: true } : {}),
           ...(packet && count === 1 ? { packet: true } : {}),
+          ...(stackGrip && count >= 2 ? { stackGrip: true } : {}),
           ...(touch ? { touch } : {}),
         },
       })

@@ -132,6 +132,7 @@
         <option value="fine">Fine</option>
         <option value="feather">Feather</option>
       </select>
+      <label class="form-check mx-1" id="stackGripRow" hidden title="Hold touching layers within 20 mm of each finger and pin for this move only"><input type="checkbox" class="form-check-input" id="stackGrip" aria-describedby="stackGripHelp">Grip stack</label>
       <div id="pinchOptions" class="input-group input-group-sm" hidden>
         <input class="form-control text-end" id="pinchGap" type="number" step="0.1" min="0.2" max="20" value="1" required aria-label="Vertical pinch gap in millimetres">
         <span class="input-group-text">mm</span>
@@ -231,6 +232,7 @@
       <p><kbd>G</kbd> Grab a corner or edge. Brush along the bend in one or more passes or press the full bend. Let go to stop early.</p>
       <p><kbd>H</kbd> Hold up to eight points. Before grabbing, use <kbd>Alt</kbd> (Option) + scroll to see the layers under the pointer. Click or drag there to hold that layer. A Layer selection takes priority. Scroll while dragging to change depth. Click a finger to release it. Auto-lift raises new grips. Set Height before picking up the sheet, with pins and fingers released.</p>
       <p>With one finger, click a visible pin to preview an editable lift toward it, or turn on Path. With two or more, use Together. Drag a numbered finger, scrolling to set depth. Use Add step to keep a point and drag the green target to continue. For an Arc, set one waypoint and drag to the end.</p>
+      <p id="stackGripHelp">In Together, use Grip stack to keep touching layers together within 20 mm of each finger and pin. The extra grip releases when the move ends.</p>
       <p>In Together → Arc, drag each finger onto a pin. Hold Shift on release to pass underneath. Alt + scroll over a numbered finger to reach its waypoint earlier or later.</p>
       <p>Enter applies the move. Escape discards the draft. With one finger, either returns you to direct dragging. Choose Firm for a strong grip or Feather for the lightest touch. Press locally to keep holding. Press down uses the selected strength and releases the fingers.</p>
       <p>While holding a point, choose Press and check Press stack. Tap or drag over the layers. Release the mouse to apply, or press Escape to cancel. Check Keep holding to lower the stack in several passes. Only seated bends take a crease. Uncheck it for a finishing press that releases the fingers and keeps pins.</p>

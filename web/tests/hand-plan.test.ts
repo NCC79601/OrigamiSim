@@ -92,6 +92,35 @@ it('reopens a coordinated gesture without changing redo or losing the earlier st
   expect(path[1]?.[0]?.[0]).toBe(0.05);
 });
 
+it('limits stack support to requested multi-finger moves without changing the path', () => {
+  const plan = new HandPlan();
+  const path: Delta[][] = [
+    [
+      [0.004, 0, 0.005],
+      [0, 0, 0],
+    ],
+  ];
+  const send = vi.fn((_command: unknown) => true);
+  expect(plan.resume(path, 2)).toBe(true);
+  expect(plan.submit(2, send, 'soft', true, true)).toBe(true);
+  const move = {
+    op: 'move',
+    path,
+    touch: 'soft',
+    swept: true,
+    glide: true,
+    forceOnly: true,
+  };
+  expect(send).toHaveBeenCalledWith({ type: 'commit', op: { ...move, stackGrip: true } });
+  expect(plan.restoreRejected(2)).toBe(true);
+  expect(plan.submit(2, send, 'soft')).toBe(true);
+  expect(send).toHaveBeenLastCalledWith({ type: 'commit', op: move });
+  plan.set(0, [0.001, 0, 0]);
+  expect(plan.submit(1, send, undefined, true, true)).toBe(true);
+  expect(send.mock.calls[2]?.[0]).toMatchObject({ op: { packet: true } });
+  expect(send.mock.calls[2]?.[0]).not.toHaveProperty('op.stackGrip');
+});
+
 it('moves drafted fingers in grip order and holds every untouched contact stationary', () => {
   const plan = new HandPlan();
   const send = vi.fn(() => true);

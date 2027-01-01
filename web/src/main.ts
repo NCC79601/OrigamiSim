@@ -87,6 +87,7 @@ const button = (id: string) => element<HTMLButtonElement>(id);
 const input = (id: string) => element<HTMLInputElement>(id);
 const action = element<HTMLSelectElement>('handAction');
 const strength = element<HTMLSelectElement>('touch');
+const stackGrip = input('stackGrip');
 const diagnostics = new Diagnostics(element('readout'));
 const closeInspector = inspectors();
 let tool: Tool = 'grab',
@@ -102,6 +103,15 @@ function hint(message: string) {
   delay = window.setTimeout(() => {
     el.hidden = true;
   }, 4200);
+}
+function showStackGrip() {
+  const available =
+    tool === 'hold' &&
+    scene.together &&
+    !scene.pinching &&
+    (current?.bench.grips?.length ?? 0) >= 2;
+  element('stackGripRow').hidden = !available;
+  if (!available) stackGrip.checked = false;
 }
 function directHold() {
   input('together').checked = false;
@@ -119,6 +129,7 @@ function choose(next: Tool) {
   tool = next;
   scene.configure(tool, input('mountain').checked);
   if (current) describeTool(tool, current.bench, scene.layers, !!scene.flapTip);
+  showStackGrip();
   scene.fold.refresh();
 }
 function show(state: FrameState, mesh: Mesh, start: number) {
@@ -149,6 +160,8 @@ function show(state: FrameState, mesh: Mesh, start: number) {
     `${mesh.positions.length / 3} vertices · ${mesh.indices.length / 3} triangles`;
   element('memory').textContent = b.imprints.length ? `${b.imprints.length} pressed segments` : '';
   if (!state.document) return;
+  // Temporary support belongs to one move. A rejection keeps its editable draft.
+  stackGrip.checked = false;
   showClearance(mesh.positions, b);
   if (!element('heightMenu').hidden) closeInspector();
   const wasHeld = current?.bench.held || current?.bench.hand;
@@ -429,8 +442,10 @@ button('previewFold').onclick = () => {
       action.value = next.op === 'move' ? 'targets' : 'pinch';
       if (next.op === 'move') strength.value = next.touch ?? 'firm';
       refreshHand();
-      if (next.op === 'move') scene.resumeMove(next.path, next.alignSamples);
-      else {
+      if (next.op === 'move') {
+        stackGrip.checked = grips.length >= 2 && next.stackGrip === true;
+        scene.resumeMove(next.path, next.alignSamples);
+      } else {
         input('pinchGap').value = String(Number((next.gap * 1000).toFixed(6)));
         for (const [u, v] of next.pairs.flat())
           scene.pairFinger(grips.findIndex((p) => p[0] === u && p[1] === v));
@@ -629,13 +644,18 @@ function refreshHand() {
   if (!enabled) action.value = 'targets';
   if (current) describeTool(tool, current.bench, scene.layers);
   scene.coordinate(enabled, action.value === 'pinch', action.value === 'arc');
+  showStackGrip();
 }
 input('together').onchange = refreshHand;
 action.onchange = refreshHand;
 strength.onchange = refreshHand;
 button('addStep').onclick = () => scene.addStep();
 button('moveTogether').onclick = () => {
-  scene.moveTogether(touchSetting(strength.value), supportedPickup(current?.document));
+  scene.moveTogether(
+    touchSetting(strength.value),
+    supportedPickup(current?.document),
+    stackGrip.checked,
+  );
 };
 button('pinch').onclick = () => {
   const spacing = input('pinchGap');
@@ -775,6 +795,7 @@ window.addEventListener('keydown', (e) => {
     if (closeInspector()) return;
     hint('');
     const cancelled = scene.cancelGesture();
+    stackGrip.checked = false;
     if (scene.together && current?.bench.grips?.length === 1) {
       directHold();
       choose('hold');
@@ -814,7 +835,11 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (e.altKey || e.repeat) return;
-  if (e.key === 'Enter' && scene.together && !(e.target instanceof HTMLInputElement)) {
+  if (
+    e.key === 'Enter' &&
+    scene.together &&
+    (e.target === stackGrip || !(e.target instanceof HTMLInputElement))
+  ) {
     e.preventDefault();
     button(scene.pinching ? 'pinch' : 'moveTogether').click();
     return;

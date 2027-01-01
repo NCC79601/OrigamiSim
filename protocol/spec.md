@@ -1,6 +1,10 @@
-# OrigamiSim protocol 2.28.0
+# OrigamiSim protocol 2.29.0
 
 A localhost WebSocket at `/ws` carries UTF-8 JSON and little-endian binary mesh snapshots. Each connection owns a separate history. The flat page starts at the origin, front normal +Z. Geometry uses SI units. A positive angle in radians is a valley, a negative angle a mountain. The table is at z = 0.
+
+## Temporary grip across layers
+
+A multi-finger `move` with `swept:true`, `glide:true`, `forceOnly:true` and at least two fingers may include `stackGrip:true`. The default is false. At pickup, sample nearby but materially separate surfaces within 20 mm of the fingers and pins. Carry the closest contact on each side with a compliant tether. The initial spacing can close freely, and relative rotation is unrestricted. Additional support at coincident pinned sites holds a local stack together. These are transient loads for this stroke. They leave no bond, pin, crease or additional motion command. Apply progressive resistance as edge strain approaches the existing 5% limit. Finish with a bounded hold at the final targets. Keep the same swept checks and publish only an accepted move. Existing single-layer strokes and saved paths retain their original behavior.
 
 ## Material spacing for supported arcs
 
@@ -21,7 +25,7 @@ A `move` may include `alignSamples:true` only with `narrow:true`. During a singl
 
 A document is `{"version":2,"paper":"a4","ops":[],"cursor":0}`. The initial paper is square (200 × 200 mm, `"paper":"square"`) or A4. The empty prefix is a blank sheet. The cursor counts applied operations. Redo operations are validated too. Edits truncate redo. The limit is 10,000 operations. Files are limited to 2,000,000 bytes and commands to 2 MiB. Version 1 free folding histories can be imported. Removed operations are rejected without modifying the current sheet.
 
-The server sends `{"type":"hello","version":"2.28.0"}` and an initial snapshot with request id 0. Every command has a positive increasing uint32 id and type. Use commit with one op, undo, redo, seek, cancel to discard previews, or load with a document. A successful command produces one JSON state followed by one binary mesh. State includes id, preview, residual (N), solveMs, bench and on committed states document. Errors send only `{"type":"error","id":1,"message":"..."}`. Reconnect by loading the last acknowledged document. Discard outdated previews. A committed release, press, lower, merge, angle, lift, spread, unfold or flip may include `motion`, up to 24 transient frames of 3V world coordinates (Float32, same vertex order as the binary mesh). These show accepted solver iterates or a rigid turn for display only. The paired binary mesh is always the final state. Loading, undo, redo and seek skip motion.
+The server sends `{"type":"hello","version":"2.29.0"}` and an initial snapshot with request id 0. Every command has a positive increasing uint32 id and type. Use commit with one op, undo, redo, seek, cancel to discard previews, or load with a document. A successful command produces one JSON state followed by one binary mesh. State includes id, preview, residual (N), solveMs, bench and on committed states document. Errors send only `{"type":"error","id":1,"message":"..."}`. Reconnect by loading the last acknowledged document. Discard outdated previews. A committed release, press, lower, merge, angle, lift, spread, unfold or flip may include `motion`, up to 24 transient frames of 3V world coordinates (Float32, same vertex order as the binary mesh). These show accepted solver iterates or a rigid turn for display only. The paired binary mesh is always the final state. Loading, undo, redo and seek skip motion.
 
 `{"type":"seek","cursor":12}` addresses a cached prefix in one request. The cursor is a JSON integer from zero through the number of operations, inclusive. Discard previews, preserve the redo suffix and return one committed state and mesh. An invalid cursor leaves history unchanged. During load, a connection can reuse the identical parsed prefix of its own history on the same stock. Always validate the remaining operations, including those after the cursor.
 

@@ -87,6 +87,12 @@ struct MoveHands
     narrow::Bool
     packet::Bool
     align_samples::Bool
+    stack_grip::Bool
+end
+function MoveHands(path, touch, steady, adaptive, swept, glide,
+        force_only, narrow, packet, align_samples)
+    MoveHands(path, touch, steady, adaptive, swept, glide,
+        force_only, narrow, packet, align_samples, false)
 end
 function MoveHands(path, touch, steady, adaptive, swept, glide, force_only, narrow, packet)
     MoveHands(
