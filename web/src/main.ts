@@ -540,6 +540,16 @@ element<HTMLFormElement>('fraction').onsubmit = (e) => {
   showFraction(false);
   send({ type: 'commit', op: { op: 'anchor', at, panel: false, exact: true } });
 };
+const fan = button('fan');
+fan.onpointerenter = fan.onfocus = () => scene.previewFan(true);
+fan.onpointerleave = fan.onblur = () => scene.previewFan(false);
+fan.onclick = () => {
+  const [pivot, a, b] = current?.bench.anchors ?? [];
+  if (!pivot || !a || !b) return;
+  scene.cancelGesture();
+  scene.previewFan(false);
+  send({ type: 'commit', op: { op: 'fan', points: [pivot.at, a.at, b.at] } });
+};
 button('span').onclick = () => {
   const points = current?.bench.anchors
     .filter((a) => !a.panel)

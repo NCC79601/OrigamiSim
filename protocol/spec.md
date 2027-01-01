@@ -1,6 +1,10 @@
-# OrigamiSim protocol 2.26.0
+# OrigamiSim protocol 2.27.0
 
 A localhost WebSocket at `/ws` carries UTF-8 JSON and little-endian binary mesh snapshots. Each connection owns a separate history. The flat page starts at the origin, front normal +Z. Geometry uses SI units. A positive angle in radians is a valley, a negative angle a mountain. The table is at z = 0.
+
+## Sampling through a stack
+
+- `{"op":"fan","points":[[0.08,0.10],[0.05,0.06],[0.12,0.05]]}` uses exactly three distinct point pins on a sheet resting within the 1 mm support gap. The first pin is the shared origin. Each finite segment to one of the other two pins is projected onto the table. Split crossing edges on every layer using the current positions. A bounded local repair may exchange an unworked, near-flat diagonal only after certifying its swept motion. Preserve all existing vertices, anchor positions and hinge memory. Do not add a score, load or rest angle. Reject the whole operation if a safe conforming patch is unavailable. The input is in material coordinates. Earlier two-point `span` operations keep their original single-panel semantics.
 
 ## Supporting and opening a stack
 
@@ -13,7 +17,7 @@ A localhost WebSocket at `/ws` carries UTF-8 JSON and little-endian binary mesh 
 
 A document is `{"version":2,"paper":"a4","ops":[],"cursor":0}`. The initial paper is square (200 × 200 mm, `"paper":"square"`) or A4. The empty prefix is a blank sheet. The cursor counts applied operations. Redo operations are validated too. Edits truncate redo. The limit is 10,000 operations. Files are limited to 2,000,000 bytes and commands to 2 MiB. Version 1 free folding histories can be imported. Removed operations are rejected without modifying the current sheet.
 
-The server sends `{"type":"hello","version":"2.24.0"}` and an initial snapshot with request id 0. Every command has a positive increasing uint32 id and type. Use commit with one op, undo, redo, seek, cancel to discard previews, or load with a document. A successful command produces one JSON state followed by one binary mesh. State includes id, preview, residual (N), solveMs, bench and on committed states document. Errors send only `{"type":"error","id":1,"message":"..."}`. Reconnect by loading the last acknowledged document. Discard outdated previews. A committed release, press, lower, merge, angle, lift, spread, unfold or flip may include `motion`, up to 24 transient frames of 3V world coordinates (Float32, same vertex order as the binary mesh). These show accepted solver iterates or a rigid turn for display only. The paired binary mesh is always the final state. Loading, undo, redo and seek skip motion.
+The server sends `{"type":"hello","version":"2.27.0"}` and an initial snapshot with request id 0. Every command has a positive increasing uint32 id and type. Use commit with one op, undo, redo, seek, cancel to discard previews, or load with a document. A successful command produces one JSON state followed by one binary mesh. State includes id, preview, residual (N), solveMs, bench and on committed states document. Errors send only `{"type":"error","id":1,"message":"..."}`. Reconnect by loading the last acknowledged document. Discard outdated previews. A committed release, press, lower, merge, angle, lift, spread, unfold or flip may include `motion`, up to 24 transient frames of 3V world coordinates (Float32, same vertex order as the binary mesh). These show accepted solver iterates or a rigid turn for display only. The paired binary mesh is always the final state. Loading, undo, redo and seek skip motion.
 
 `{"type":"seek","cursor":12}` addresses a cached prefix in one request. The cursor is a JSON integer from zero through the number of operations, inclusive. Discard previews, preserve the redo suffix and return one committed state and mesh. An invalid cursor leaves history unchanged. During load, a connection can reuse the identical parsed prefix of its own history on the same stock. Always validate the remaining operations, including those after the cursor.
 

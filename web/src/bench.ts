@@ -166,6 +166,13 @@ export function describeTool(tool: Tool, b: Bench, layers: ToolSelection, canLif
       : 'Press through layers · Releases fingers and keeps pins';
   const { staging, pinching } = describePlan(tool, state.grips);
   if (
+    staging &&
+    element<HTMLSelectElement>('handAction').value === 'arc' &&
+    b.anchors.some((a) => !a.panel)
+  )
+    element('hint').textContent =
+      'Drag to a pin to arc over · Shift to pass under · Alt to skip snapping';
+  if (
     tool === 'hold' &&
     state.grips === 1 &&
     !staging &&
@@ -204,6 +211,11 @@ export function describeTool(tool: Tool, b: Bench, layers: ToolSelection, canLif
   element('span').hidden =
     tool !== 'pin' || !!state.grips || b.anchors.filter((a) => !a.panel).length < 2;
   element('divide').hidden = element('span').hidden;
+  element('fan').hidden =
+    element('span').hidden ||
+    b.anchors.length !== 3 ||
+    b.anchors.some((a) => a.panel) ||
+    !!b.bonds?.length;
   if (element('divide').hidden) {
     element('fraction').hidden = true;
     element('divide').setAttribute('aria-expanded', 'false');

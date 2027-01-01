@@ -113,6 +113,13 @@ export class PaperScene {
   private table = new TableTargets(this.size, false);
   private snapped: UV | null = null;
   private part: UV | null = null;
+  private showingFan = false;
+
+  /** Preview only the projected pin spans while inspecting the command. */
+  previewFan(active: boolean) {
+    this.showingFan = active;
+    this.invalidate();
+  }
   private hoveredPin: UV | null = null;
   private hoveredPanel: UV[] | undefined;
   private wire = false;
@@ -387,6 +394,7 @@ export class PaperScene {
 
   private display(mesh: Mesh, b: Bench, seated = false) {
     this.bench = b;
+    this.showingFan = false;
     this.part = null;
     if (
       !this.preview &&
@@ -558,6 +566,10 @@ export class PaperScene {
       : g?.type === 'bend' && g.hand
         ? g.origin
         : undefined;
+    if (this.tool === 'pin' && this.showingFan && b.anchors.length === 3) {
+      const [p, a, c] = b.anchors.map((anchor) => this.handles.point(m, anchor.at));
+      if (p && a && c) this.handles.fan(p, a, c);
+    }
     const planned = new Map<number, number>();
     if (this.together) {
       for (const [i, uv] of (b.grips ?? []).entries()) {
@@ -983,7 +995,7 @@ export class PaperScene {
           const target = this.handles.point(m, pin.at);
           const plan = this.plan;
           this.callbacks.pinTarget?.();
-          if (plan.aimAtPin(origin, target)) {
+          if (plan.aimAtPin(origin, target, e.shiftKey)) {
             this.callbacks.staged?.(plan.steps);
             this.callbacks.hint(
               'Drag the waypoint to shape the lift · Enter to move · Esc to cancel',
@@ -1203,6 +1215,39 @@ export class PaperScene {
     if (g.type === 'plan') {
       if (Math.hypot(dx, dy) >= 4 || Math.abs(g.depth) >= 1e-6) g.active = true;
       if (g.active) {
+        const grips = this.bench?.grips;
+        if (
+          final &&
+          this.plan.arc &&
+          g.step === undefined &&
+          !e.altKey &&
+          !g.depth &&
+          grips &&
+          this.mesh
+        ) {
+          const pin = this.bench?.anchors[this.handles.pinAt(this.ray(e))];
+          if (
+            pin &&
+            !pin.panel &&
+            this.plan.aimFinger(
+              g.finger,
+              grips.length,
+              g.origin,
+              this.handles.point(this.mesh, pin.at),
+              e.shiftKey,
+            )
+          ) {
+            this.callbacks.staged?.(this.plan.steps);
+            const low = this.plan.goal(g.finger, g.origin, 0);
+            this.callbacks.hint(
+              low && low.z < 0
+                ? 'The arc reaches below the table · Raise the waypoint or lift the sheet first'
+                : 'Drag another finger to a pin · Shift for under · Enter to move',
+            );
+            this.invalidate();
+            return;
+          }
+        }
         const d = new THREE.Vector3(...this.camera.handDelta(dx, dy, g.start, g.depth, false));
         const delta = d.add(g.start).sub(g.origin).clampLength(0, 0.4).toArray();
         if (g.step === undefined) this.plan.set(g.finger, delta);

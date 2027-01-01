@@ -480,6 +480,42 @@ it('aims at a raised pin with an editable waypoint and no immediate send', () =>
   expect(plan.goal(0, start)).toBeUndefined();
 });
 
+it('aims independent upper and lower arcs while leaving other contacts alone', () => {
+  const plan = new HandPlan();
+  const p = new Vector3(0, 0, 0.1);
+  const q = new Vector3(0.08, 0, 0.09);
+  const r = new Vector3(0, 0.12, 0.11);
+  plan.set(2, [0.01, 0, 0]);
+  expect(plan.aimFinger(1, 4, p, q, true)).toBe(true);
+  expect(plan.aimFinger(0, 4, p, r, false)).toBe(true);
+  expect(plan.aimFinger(0, 4, p, p, true)).toBe(false);
+  expect(plan.aimFinger(3, 3, p, r, true)).toBe(false);
+  expect(plan.aimFinger(1, 2, p, r, true)).toBe(false);
+  expect(plan.aimFinger(1, 4, p, new Vector3(Number.NaN, 0, 0), false)).toBe(false);
+  expect(plan.goal(1, p, 0)?.z).toBeCloseTo(0.05);
+  expect(plan.goal(1, p)?.z).toBeCloseTo(0.088);
+  expect(plan.goal(0, p, 0)?.z).toBeCloseTo(0.17);
+  expect(plan.goal(0, p)?.z).toBeCloseTo(0.112);
+  expect(plan.goal(2, p, 0)?.x).toBeCloseTo(0.005);
+  expect(plan.waypoints(3, p)).toEqual([]);
+  const send = vi.fn(() => true);
+  expect(plan.submit(4, send)).toBe(true);
+  expect(send).toHaveBeenCalledWith(
+    expect.objectContaining({
+      op: expect.objectContaining({
+        path: expect.arrayContaining([
+          [
+            [0, 0.06, expect.closeTo(0.07, 6)],
+            [0.04, 0, expect.closeTo(-0.05, 6)],
+            [0.005, 0, 0],
+            [0, 0, 0],
+          ],
+        ]),
+      }),
+    }),
+  );
+});
+
 it('requests the same temporary support for each single-finger path', () => {
   for (const touch of ['light', 'feather'] as const) {
     const plan = new HandPlan();

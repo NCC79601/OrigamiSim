@@ -107,7 +107,12 @@ The support fades where the paper needs to move to reach your target. It ends
 when the drag finishes. Remove the pin to let the whole sheet move.
 
 For an **Arc**, drag to one intermediate point, choose **Set waypoint**
-and drag the green target to its destination.
+and drag the green target to its destination. To aim several fingers at
+pins, drag each numbered finger onto a pin in **Together → Arc**. Hold
+Shift on release to approach from below or Alt to keep a free target.
+Each finger has its own editable waypoint. You can also Shift-click a pin
+with one grip. For travel underneath, lift the free sheet with **Height**
+before pinning so the path clears the table.
 
 The sheet stays still until you choose **Move** or press Enter. Drag a
 small green waypoint to adjust the path. If a move fails, the draft stays
@@ -265,6 +270,13 @@ priority when two overlap. Clear any face selection to reach all locks.
 With two point pins on one face, **Refine span** adds neutral material samples
 between the last two pins and toward the paper corners on that face. Use it
 when a coarse triangle resists bending between your supports.
+
+For sampling across folded layers, use **Hold flat** before placing any
+pins. Pin the common point first, then pin the two ends. Hover over
+**Through layers** to check the dashed path. It follows both segments
+as seen from directly above. Click to refine the mesh. The three pins
+stay put and the new edges carry no new fold memory. If the layers
+cannot be sampled safely, the operation leaves the sheet unchanged.
 
 ## Open a folded corner
 

@@ -50,7 +50,7 @@ function read_op(raw)::Operation
     kind in
     ("palm", "turn", "bench", "score", "mark", "anchor", "unpin", "pull",
         "lower", "press", "angle", "merge", "split",
-        "hold", "move", "subdivide", "carry", "pinch", "seat", "span",
+        "hold", "move", "subdivide", "carry", "pinch", "seat", "span", "fan",
         "dab", "squeeze", "iron", "letgo", "lift", "spread", "refine", "settle",
         "edge", "sweep", "point", "unfold", "flip") ||
         throw(ArgumentError("This operation is unsupported. Open a free folding document."))

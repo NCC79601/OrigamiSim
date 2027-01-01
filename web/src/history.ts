@@ -54,6 +54,8 @@ export function stepName(op: Op): string {
       return op.raised ? 'Release raised pins' : 'Release all pins';
     case 'anchor':
       return op.panel ? 'Toggle clamp' : 'Toggle pin';
+    case 'fan':
+      return 'Refine through layers';
     case 'span':
       return 'Refine between pins';
     case 'carry':

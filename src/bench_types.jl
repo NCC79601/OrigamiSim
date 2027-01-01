@@ -130,6 +130,9 @@ struct Pinch
     contacts::Vector{PointUV}
     gap::Float64
 end
+struct SupportFan
+    points::NTuple{3, PointUV}
+end
 struct SupportSpan
     a::PointUV
     b::PointUV
@@ -325,7 +328,7 @@ function BenchState(s, a, m, moved, count, r, held, back, spread)
 end
 const HandAction = Union{
     Turn, Score, Mark, Anchor, Hold, MoveHands, Squeeze, Iron, MeshLine,
-    CarrySheet, SeatSheet, Pinch, SupportSpan, Dab, LetGo,
+    CarrySheet, SeatSheet, Pinch, SupportSpan, SupportFan, Dab, LetGo,
     MergeFaces, SplitFaces, RefineMesh, LipGrip,
     FacePair, SetAngle, Unpin, Pull, Lower, Press, Settle,
     EdgeGrip, PointGrip, Sweep, Unfold, Flip, Palm}

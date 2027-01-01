@@ -63,17 +63,40 @@ export class HandPlan {
 
   /** Draft a single editable lift to a point pin. Only the finger has a
    * target. Neither the route nor the support implies a hinge in the sheet. */
-  aimAtPin(origin: Vector3, pin: Vector3) {
-    const end = pin.clone().sub(origin);
-    const span = Math.hypot(end.x, end.y);
-    if (span < 0.02) return false;
-    const via: Delta = [end.x / 2, end.y / 2, Math.max(0, end.z) + span / 2];
-    end.z += 0.002;
-    if (Math.hypot(...via) > 0.4 || end.length() > 0.4) return false;
+  aimAtPin(origin: Vector3, pin: Vector3, below = false) {
+    if (Math.hypot(pin.x - origin.x, pin.y - origin.y) < 0.02) return false;
+    const draft = new HandPlan();
+    if (!draft.aimFinger(0, 1, origin, pin, below)) return false;
     this.clear();
     this.arc = true;
-    this.frames = [[via]];
-    this.set(0, end.toArray());
+    this.frames = draft.frames;
+    this.offsets = draft.offsets;
+    return true;
+  }
+
+  /** Set the lift of one finger without changing its neighbours or sampling
+   * a fold axis. The intermediate point of each arc stays editable. */
+  aimFinger(index: number, count: number, origin: Vector3, pin: Vector3, below: boolean) {
+    if (!validCount(count) || !Number.isInteger(index) || index < 0 || index >= count) return false;
+    if (this.steps > 1 || (this.frames[0] && this.frames[0].length !== count)) return false;
+    const end = pin.clone().sub(origin);
+    const span = Math.hypot(end.x, end.y);
+    if (!(span >= 0.004)) return false;
+    const side = below ? -1 : 1;
+    const via: Delta = [end.x / 2, end.y / 2, side * (Math.max(0, side * end.z) + span / 2)];
+    end.z += side * 0.002;
+    if (!(Math.hypot(...via) <= 0.4 && end.length() <= 0.4)) return false;
+    // Other targets drafted before the first snap should still travel straight.
+    const frame =
+      this.frames[0]?.slice() ??
+      Array.from({ length: count }, (_, i): Delta => {
+        const [x, y, z] = this.offsets.get(i) ?? [0, 0, 0];
+        return [x / 2, y / 2, z / 2];
+      });
+    this.arc = true;
+    frame[index] = via;
+    this.frames = [frame];
+    this.set(index, end.toArray());
     return true;
   }
 
