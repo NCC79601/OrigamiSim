@@ -5,7 +5,11 @@ function _bond_members(cells, bonds)
     centres=[sum(p)/length(p) for p in cells]
     group=collect(eachindex(cells))
     for t in bonds
-        ids=findall(at->in_panel(t.left, at) || in_panel(t.right, at), centres)
+        if t.site>0
+            _bond_join!(group, _spot_owner(cells, t.a), _spot_owner(cells, t.b))
+            continue
+        end
+        ids=findall(at->_spot_incident(cells, t, at), centres)
         for i in Iterators.drop(ids, 1)
             _bond_join!(group, first(ids), i)
         end
@@ -62,11 +66,11 @@ function split_bonds(b, points; group = false)
     cells=_bond_cells(b)
     uv, panels=_bond_selection(b, points, cells)
     for at in uv
-        any(t->in_panel(t.left, at) || in_panel(t.right, at), b.bonds) ||
+        any(t->_spot_incident(cells, t, at), b.bonds) ||
             throw(ArgumentError("Select a merged face to split."))
     end
     targets=group ? first(_expand_selection(b, cells, uv, panels)) : uv
     return filter(b.bonds) do t
-        !any(at->in_panel(t.left, at) || in_panel(t.right, at), targets)
+        !any(at->_spot_incident(cells, t, at), targets)
     end
 end

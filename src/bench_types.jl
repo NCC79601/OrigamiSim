@@ -173,12 +173,16 @@ Pull(at, path, refine = false) = Pull(at, path, refine, PointUV[])
 struct MergeFaces
     points::Vector{PointUV}
     stack::Bool
+    spot::Bool
 end
+MergeFaces(points, stack) = MergeFaces(points, stack, false)
 MergeFaces(points) = MergeFaces(points, false)
 struct SplitFaces
     points::Vector{PointUV}
     group::Bool
+    spot::Bool
 end
+SplitFaces(points, group) = SplitFaces(points, group, false)
 struct RefineMesh
     points::Vector{PointUV}
     quality::Bool
@@ -254,7 +258,9 @@ struct FaceBond
     # Oriented UV triangles covering the projected overlap on each side.
     patchA::Vector{PointUV}
     patchB::Vector{PointUV}
+    site::Int
 end
+FaceBond(a, b, s, l, r, p, q) = FaceBond(a, b, s, l, r, p, q, 0)
 struct FacePair
     a::PointUV
     b::PointUV

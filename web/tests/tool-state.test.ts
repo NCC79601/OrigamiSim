@@ -7,6 +7,8 @@ const folded = { spread: false, held: null };
 const at: UV = [0.02, 0.05];
 const selection = (count: number, focused = true): ToolSelection => ({
   merged: undefined,
+  spot: undefined,
+  joined: false,
   selection: { count: 4, index: focused ? 0 : 1 },
   selected: Array.from({ length: count }, (_, i): UV => [at[0] + i * 0.01, at[1]]),
   active: at,
@@ -14,6 +16,8 @@ const selection = (count: number, focused = true): ToolSelection => ({
 });
 const clear: ToolSelection = {
   merged: undefined,
+  spot: undefined,
+  joined: false,
   selection: { count: 0, index: 0 },
   active: undefined,
   isSelected: false,
@@ -26,7 +30,7 @@ describe('tool options', () => {
     expect(first).toMatchObject({
       locked: true,
       toggle: false,
-      merge: true,
+      merge: false,
       canMerge: false,
       lower: true,
     });
@@ -87,6 +91,38 @@ describe('tool options', () => {
     expect(toolState('grab', active, clear).hint).toContain('merged');
     expect(toolState('pick', active, selection(2)).canMerge).toBe(true);
   });
+});
+
+it('keeps local registration distinct from whole-face actions while a hand stays put', () => {
+  const chosen: ToolSelection = {
+    ...selection(1),
+    spot: { op: 'merge', points: [at, [0.19, 0.05]], stack: true, spot: true },
+  };
+  const held = { ...folded, grips: [at] };
+  for (const sheet of [folded, held]) {
+    expect(toolState('pick', sheet, chosen)).toMatchObject({ merge: false, spot: chosen.spot });
+    expect(toolState('hold', sheet, chosen).spot).toBeUndefined();
+    expect(toolState('fold', sheet, chosen).spot).toBeUndefined();
+  }
+  const pair = { ...chosen, selected: selection(2).selected };
+  expect(toolState('pick', folded, pair)).toMatchObject({ merge: true, spot: chosen.spot });
+  expect(toolState('pick', held, pair)).toMatchObject({ merge: false, spot: chosen.spot });
+  expect(toolState('pick', folded, { ...pair, joined: true })).toMatchObject({
+    merge: false,
+    spot: chosen.spot,
+  });
+  const marker: ToolSelection = { ...clear, spot: { op: 'split', points: [at], spot: true } };
+  for (const sheet of [folded, held]) {
+    expect(toolState('pick', sheet, marker)).toMatchObject({
+      locked: true,
+      spot: marker.spot,
+      split: undefined,
+      merge: false,
+      lower: false,
+      flatten: false,
+      lift: false,
+    });
+  }
 });
 
 it('gives a hand on the flap priority over the older paper selection', () => {

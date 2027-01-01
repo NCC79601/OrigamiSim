@@ -111,9 +111,17 @@ function read_hand(raw, kind)
         (haskey(raw, "a") || haskey(raw, "b")) &&
             throw(ArgumentError("Use a single face selection."))
         points=layer_hits(raw, "points", 8)
-        kind=="split" && return SplitFaces(points, flag(raw, "group"))
+        spot=flag(raw, "spot")
+        if kind=="split"
+            group=flag(raw, "group")
+            spot && (group || length(points)!=1) &&
+                throw(ArgumentError("Choose a single point to split here."))
+            return SplitFaces(points, group, spot)
+        end
         length(points)>=2 || throw(ArgumentError("Select at least two faces."))
-        return MergeFaces(points, flag(raw, "stack"))
+        stack=flag(raw, "stack")
+        spot && !stack && throw(ArgumentError("A local connection requires a stack."))
+        return MergeFaces(points, stack, spot)
     elseif kind=="refine"
         values=field(raw, "points")
         points=values isa AbstractVector && isempty(values) ? PointUV[] :
@@ -151,6 +159,8 @@ function read_hand(raw, kind)
                 throw(ArgumentError("Keep the fold within 175 degrees."))
             return SetAngle(a, b, theta, flag(raw, "stack"))
         end
+        flag(raw, "spot") &&
+            throw(ArgumentError("A local connection requires a point list."))
         return FacePair(a, b, kind=="split")
     end
     kind=="unpin" && return Unpin(flag(raw, "raised"))
@@ -212,8 +222,14 @@ function record(s::Sweep)
     return isempty(s.breaks) ? item : merge(item, (; s.breaks))
 end
 record(a::LipGrip) = (; op = a.spread ? "spread" : "lift", at = Tuple(a.at), a.progress)
-record(a::MergeFaces) = _stack_op((; op = "merge", points = map(Tuple, a.points)), a.stack)
-record(a::SplitFaces) = (; op = "split", points = map(Tuple, a.points), a.group)
+function record(a::MergeFaces)
+    r=_stack_op((; op = "merge", points = map(Tuple, a.points)), a.stack)
+    return a.spot ? merge(r, (; spot = true)) : r
+end
+function record(a::SplitFaces)
+    r=(; op = "split", points = map(Tuple, a.points), a.group)
+    return a.spot ? merge(r, (; spot = true)) : r
+end
 function record(a::Hold)
     op=(; op = "hold", at = Tuple(a.at), path = map(Tuple, a.path))
     return a.interactive ? merge(op, (; interactive = true)) : op
@@ -299,7 +315,8 @@ function bench_info(b::BenchState)
                                                               record(b.held),
         anchors = [anchor_info(b.mesh, a) for a in b.anchors], b.moved, b.back, b.spread, b.contacts,
         creases = [crease_info(b.mesh, es) for es in crease_runs(b.mesh)],
-        bonds = [(; a = Tuple(t.a), b = Tuple(t.b)) for t in b.bonds],
+        bonds = [t.site==0 ? (; a = Tuple(t.a), b = Tuple(t.b)) :
+                 (; a = Tuple(t.a), b = Tuple(t.b), spot = true, t.site) for t in b.bonds],
         panels = cells, stacks = bond_groups(b, cells), fixed = map(Tuple, b.mesh.rest_uv[b.mesh.pinned]),
         var"local" = any(s->s.bounded, b.scores))
 end
@@ -333,14 +350,16 @@ function advance(b::BenchState, a::Unfold, motion = nothing)
     unfold(free_sheet(b), motion, a.quality)
 end
 function advance(b::BenchState, a::MergeFaces, motion = nothing)
-    free_sheet(b)
+    free_sheet(b; allow_fingers = a.spot)
+    a.spot && return _attach_spot(b, a.points)
     m, bonds=a.stack ? apply_bonds(b, a.points, motion; stack = true) :
              apply_bonds(b, a.points, motion)
     return measure_sheet(b.scores, b.anchors, m, true,
         ShellWork(m, b; bonds, gap = min(b.gap, SEATED_GAP)); back = b.back, bonds)
 end
 function advance(b::BenchState, op::SplitFaces)
-    free_sheet(b)
+    free_sheet(b; allow_fingers = op.spot)
+    op.spot && return _detach_spot(b, only(op.points))
     bonds=split_bonds(b, op.points; group = op.group)
     return measure_sheet(b.scores, b.anchors, b.mesh, true,
         ShellWork(b.mesh, b; bonds); back = b.back, bonds)
@@ -368,12 +387,12 @@ end
 function advance(b::BenchState, op::FacePair, motion = nothing)
     free_sheet(b)
     if op.split
-        pair=findfirst(t->(t.a==op.a && t.b==op.b)||(t.b==op.a && t.a==op.b), b.bonds)
+        pair=findfirst(t->t.site==0 && ((t.a==op.a && t.b==op.b)||(t.b==op.a && t.a==op.b)), b.bonds)
         isnothing(pair) && throw(ArgumentError("Select a merged pair to split."))
         bonds=deleteat!(copy(b.bonds), pair)
         m=b.mesh
     else
-        length(b.bonds)<16 ||
+        length(b.bonds)<64 && count(t->t.site==0, b.bonds)<16 ||
             throw(ArgumentError("Split a merged pair before adding another."))
         m, bonds=apply_bond(b, op.a, op.b, motion)
     end

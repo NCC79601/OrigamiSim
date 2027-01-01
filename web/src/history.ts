@@ -87,8 +87,10 @@ export function stepName(op: Op): string {
     case 'refine':
       return op.path ? 'Refine with brush' : 'Refine mesh';
     case 'merge':
+      if ('spot' in op) return `Merge here · ${op.points.length} layers`;
       return 'points' in op ? `Merge ${op.points.length} faces` : 'Merge two faces';
     case 'split':
+      if ('spot' in op) return 'Split here';
       return 'points' in op ? (op.group ? 'Split stack' : 'Detach face') : 'Split faces';
     case 'angle':
       return `Crease angle · ${Math.round((180 * op.angle) / Math.PI)}°`;

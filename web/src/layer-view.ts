@@ -232,6 +232,7 @@ export class LayerView {
   private readonly material = markerMaterial(false, '#008477');
   private readonly partner = markerMaterial(false, '#365de1');
   private readonly active = markerMaterial(false, '#e8930f');
+  private readonly site = markerMaterial('site', '#006958');
   private readonly dots: THREE.Sprite[] = [];
   private count = 0;
   private readonly washes: PanelWash[] = [];
@@ -286,11 +287,15 @@ export class LayerView {
   }
 
   /** A guide, focused material point or an earlier member of the selection. */
-  dot(p: THREE.Vector3 | undefined, radius: number, role: 'active' | 'member' | 'guide' = 'guide') {
+  dot(
+    p: THREE.Vector3 | undefined,
+    radius: number,
+    role: 'active' | 'member' | 'guide' | 'site' = 'guide',
+  ) {
     this.marker(
       p,
       radius,
-      role === 'active' ? this.active : role === 'member' ? this.partner : this.material,
+      role === 'guide' ? this.material : role === 'member' ? this.partner : this[role],
     );
   }
 
@@ -304,7 +309,8 @@ export class LayerView {
       this.world.add(dot);
     }
     dot.material = material;
-    dot.renderOrder = material === this.partner ? 7 : 6;
+    dot.name = material === this.site ? 'Local join' : '';
+    dot.renderOrder = material === this.site ? 8 : material === this.partner ? 7 : 6;
     dot.position.copy(p);
     dot.scale.setScalar(radius);
     dot.visible = true;
@@ -319,7 +325,7 @@ export class LayerView {
     this.world.remove(...this.lines, ...this.dots);
     for (const layer of this.washes) layer.dispose();
     for (const entry of this.tints) entry.dispose();
-    for (const m of [this.material, this.active, this.partner]) {
+    for (const m of [this.material, this.active, this.partner, this.site]) {
       m.map?.dispose();
       m.dispose();
     }

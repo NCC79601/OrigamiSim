@@ -61,7 +61,8 @@ function _bond_tree(b, points; stack = false, retry = false)
     allequal(group) ||
         throw(ArgumentError("Choose one stack of overlapping faces, including the layers between them."))
     isempty(selected) && throw(ArgumentError("These faces are already merged."))
-    length(b.bonds)+length(selected)<=16 ||
+    length(b.bonds)+length(selected)<=64 &&
+    count(t->t.site==0, b.bonds)+length(selected)<=16 ||
         throw(ArgumentError("Split an existing pair before merging more faces."))
     return selected
 end

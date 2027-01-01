@@ -21,7 +21,7 @@ const tips: Record<Tool, string> = {
 /** Material focus and selection are distinct when inspecting hidden layers. */
 export type ToolSelection = Pick<
   LayerEditor,
-  'selection' | 'isSelected' | 'selected' | 'active' | 'merged'
+  'selection' | 'isSelected' | 'selected' | 'active' | 'merged' | 'joined' | 'spot'
 >;
 
 /** Material grips that restrict tool changes while a hand is active. */
@@ -60,13 +60,24 @@ export function toolState(
   const pinning = pinTool(tool);
   const guiding = tool === 'align' || tool === 'through';
   const turning = tool === 'angle';
-  const locked = !turning && !painting && !b.held && !hand && (hasFocus || count > 0);
-  const actions = !folding && locked && !held && !guiding && !pinning && !b.spread;
+  // Point joins never move a held sheet. Full-face operations still need free hands.
+  const spot = picking && !b.held && !hand ? layers.spot : undefined;
+  const site = spot?.op === 'split';
+  const locked = !turning && !painting && !b.held && !hand && (hasFocus || count > 0 || site);
+  const actions = !folding && locked && !held && !guiding && !pinning && !b.spread && !site;
   const split = actions && picking && layers.isSelected ? layers.merged : undefined;
-  const merge = actions && picking && (!split || count > 1);
+  const merge = actions && picking && count > 1 && !layers.joined;
   const context = tool === 'hold' || folding || painting || turning || guiding || pinning || locked;
   let hint = tips[tool];
-  if (grips && painting) hint = 'Paint to refine while holding · Press M to return to Hold';
+  if (site) hint = 'Split here releases only the marked connection';
+  else if (spot)
+    hint =
+      count > 1
+        ? 'Merge here joins the selected layers at this point'
+        : 'Join touching layers here · Use Next and Add to choose fewer';
+  else if (picking && !hasFocus && b.bonds?.some((bond) => bond.spot))
+    hint = 'Click a teal marker to split here or select a face';
+  else if (grips && painting) hint = 'Paint to refine while holding · Press M to return to Hold';
   else if (grips && pinning) hint = 'Click a lock to release it · H to return to Hold';
   else if (grips) {
     hint = picking
@@ -113,6 +124,8 @@ export function toolState(
           : 'Click another face to select it';
   } else if (tool === 'grab') {
     if (locked) hint = 'Drag the selected layer to lift it';
+    else if (b.bonds?.some((bond) => bond.spot))
+      hint = 'Choose Layer and click a teal marker to release it';
     else if (b.bonds?.length) hint = 'Drag a merged face to move the stack';
     else if (!b.spread) hint = '';
   } else if (tool === 'brush' && b.spread) hint = 'Bend the sheet before pressing a crease';
@@ -127,11 +140,12 @@ export function toolState(
     context,
     merge,
     split,
+    spot,
     grips,
     painting,
     toggle: (picking || folding) && locked && hasFocus && !layers.isSelected,
     canToggle: layers.isSelected || count < 8,
-    canMerge: count >= 2 && count <= 8,
+    canMerge: merge && count <= 8,
     lift: hand
       ? hand.lift < 1 && hand.spread === 0
       : actions && picking && !split && canLift && count <= 1,
@@ -143,6 +157,7 @@ export function toolState(
       !folding &&
       !painting &&
       !split &&
+      !site &&
       !turning &&
       !held &&
       !pinning &&
